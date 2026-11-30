@@ -12,6 +12,8 @@ metadata:
 
 # Datadog Anthropic Usage and Costs Integration
 
+**Estimated time:** < 5 minutes
+
 This skill connects the Anthropic usage and cost data feed. To trace LLM calls
 made by an application, use `dd-instrument-llmo` instead.
 
