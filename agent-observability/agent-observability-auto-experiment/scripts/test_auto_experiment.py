@@ -301,6 +301,26 @@ class TestLoopHelper(unittest.TestCase):
         cfg.write_text(json.dumps(cfg_data))
         self.assertEqual(_run_helper(["verify-final", "--config", str(cfg)]).returncode, 0)
 
+        # verify-final accepts scored case_count < split_case_count (when rows were excluded/errored)
+        # while still rejecting case_count > split_case_count or test.dataset_id == select_dataset_id
+        cfg_excl = json.loads(cfg.read_text())
+        cfg_excl["test_case_count"] = 12  # 2 rows were excluded; pool-confirm scored 10
+        cfg_excl["select_dataset_id"] = "s1"
+        cfg.write_text(json.dumps(cfg_excl))
+        self.assertEqual(_run_helper(["verify-final", "--config", str(cfg)]).returncode, 0)
+
+        cfg_over = json.loads(cfg.read_text())
+        cfg_over["test_case_count"] = 8  # scored 10 > split size 8 -> must fail
+        cfg.write_text(json.dumps(cfg_over))
+        self.assertNotEqual(_run_helper(["verify-final", "--config", str(cfg)]).returncode, 0)
+
+        cfg_sel_leak = json.loads(cfg.read_text())
+        cfg_sel_leak["test_case_count"] = 12
+        cfg_sel_leak["test_dataset_id"] = None
+        cfg_sel_leak["final_result"]["test"]["dataset_id"] = "s1"
+        cfg.write_text(json.dumps(cfg_sel_leak))
+        self.assertNotEqual(_run_helper(["verify-final", "--config", str(cfg)]).returncode, 0)
+
         # verify-final in all_rows mode rejects missing final_result.all and accepts a complete block
         cfg_all = self.tdir / "cfg_all.json"
         cfg_all.write_text(json.dumps({

@@ -1024,6 +1024,7 @@ def cmd_pool_confirm(args: argparse.Namespace) -> None:
         "target": target,
         "dataset_id": args.dataset_id,
         "case_count": len(set(base_pcm) & set(best_pcm)),
+        "scored_case_count": len(set(base_pcm) & set(best_pcm)),
         "baseline_case_count": len(base_pcm),
         "best_case_count": len(best_pcm),
         "baseline_score": round(base_mean, 6),
@@ -1511,14 +1512,24 @@ def cmd_verify_final(args: argparse.Namespace) -> None:
         if fr.get(key) in (None, "", {}):
             errors.append(f"final_result.{key} is missing")
 
+    def _check_case_count(blk: dict, expected_n: object, label: str) -> None:
+        actual = blk.get("case_count")
+        if not isinstance(actual, int) or actual <= 0:
+            errors.append(f"{label}.case_count ({actual}) must be a positive integer")
+            return
+        if isinstance(expected_n, int) and actual > expected_n:
+            errors.append(f"{label}.case_count ({actual}) exceeds expected split size ({expected_n})")
+        split_n = blk.get("split_case_count")
+        if isinstance(expected_n, int) and split_n is not None and split_n != expected_n:
+            errors.append(f"{label}.split_case_count ({split_n}) != expected ({expected_n})")
+
     if cfg.get("split_mode") == "all_rows":
         all_blk = fr.get("all") or {}
         if not all_blk:
             errors.append("final_result.all is missing for split_mode=all_rows")
         else:
             expected_n = cfg.get("val_case_count") or cfg.get("case_count")
-            if isinstance(expected_n, int) and all_blk.get("case_count") != expected_n:
-                errors.append(f"final_result.all.case_count ({all_blk.get('case_count')}) != expected ({expected_n})")
+            _check_case_count(all_blk, expected_n, "final_result.all")
             for sub in ("baseline_score", "best_score", "delta", "n_moved"):
                 if all_blk.get(sub) is None:
                     errors.append(f"final_result.all.{sub} is missing")
@@ -1530,8 +1541,7 @@ def cmd_verify_final(args: argparse.Namespace) -> None:
         else:
             if cfg.get("val_dataset_id") and val.get("dataset_id") != cfg["val_dataset_id"]:
                 errors.append(f"final_result.val.dataset_id ({val.get('dataset_id')}) != config.val_dataset_id ({cfg['val_dataset_id']})")
-            if isinstance(cfg.get("val_case_count"), int) and val.get("case_count") != cfg["val_case_count"]:
-                errors.append(f"final_result.val.case_count ({val.get('case_count')}) != config.val_case_count ({cfg['val_case_count']})")
+            _check_case_count(val, cfg.get("val_case_count"), "final_result.val")
             for sub in ("baseline_score", "best_score", "delta"):
                 if val.get(sub) is None:
                     errors.append(f"final_result.val.{sub} is missing")
@@ -1540,10 +1550,11 @@ def cmd_verify_final(args: argparse.Namespace) -> None:
         else:
             if test.get("dataset_id") and val.get("dataset_id") and test["dataset_id"] == val["dataset_id"]:
                 errors.append("final_result.test.dataset_id equals final_result.val.dataset_id")
+            if cfg.get("select_dataset_id") and test.get("dataset_id") == cfg["select_dataset_id"]:
+                errors.append("final_result.test.dataset_id equals config.select_dataset_id")
             if cfg.get("test_dataset_id") and test.get("dataset_id") != cfg["test_dataset_id"]:
                 errors.append(f"final_result.test.dataset_id ({test.get('dataset_id')}) != config.test_dataset_id ({cfg['test_dataset_id']})")
-            if isinstance(cfg.get("test_case_count"), int) and test.get("case_count") != cfg["test_case_count"]:
-                errors.append(f"final_result.test.case_count ({test.get('case_count')}) != config.test_case_count ({cfg['test_case_count']})")
+            _check_case_count(test, cfg.get("test_case_count"), "final_result.test")
             for sub in ("baseline_score", "best_score", "delta", "n_moved", "pooled_runs_per_side"):
                 if test.get(sub) is None:
                     errors.append(f"final_result.test.{sub} is missing")
