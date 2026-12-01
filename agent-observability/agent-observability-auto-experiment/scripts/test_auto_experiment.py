@@ -211,18 +211,20 @@ class TestLoopHelper(unittest.TestCase):
     def test_decide_audit_record_stop_check_payloads_and_climbability(self) -> None:
         pcm0 = {f"c{i}": (0.0 if i < 6 else 1.0) for i in range(10)}
         pcm1 = {f"c{i}": (0.0 if i < 2 else 1.0) for i in range(10)}
-        base = {"dataset_id": "d1", "mean": 0.4, "stdev": 0.01, "runs": 5, "scored": 10, "excluded": 0, "errored": 0, "errored_cases": 0, "truncated": 0, "per_case_means": pcm0, "usage": {"latency_ms_mean": 100.0, "latency_ms_p95": 150.0, "input_tokens_mean": 40.0, "output_tokens_mean": 10.0, "cost_usd_mean": 0.01}}
-        cand = {**base, "mean": 0.8, "per_case_means": pcm1}
+        base = {"dataset_id": "d1", "mean": 0.4, "stdev": 0.01, "runs": 5, "scored": 10, "excluded": 0, "errored": 0, "errored_cases": 0, "truncated": 0, "latency_p50": 1.25, "latency_p95": 1.8, "per_case_means": pcm0, "usage": {"latency_ms_mean": 100.0, "latency_ms_p95": 150.0, "input_tokens_mean": 40.0, "output_tokens_mean": 10.0, "cost_usd_mean": 0.01}}
+        cand = {**base, "mean": 0.8, "latency_p50": 0.95, "latency_p95": 1.4, "per_case_means": pcm1}
         bv = self._wj("bv.json", base)
         cv = self._wj("cv.json", cand)
         bt = self._wj("bt.json", {**base, "dataset_id": "t1"})
         ct_up = self._wj("ct_up.json", {**cand, "dataset_id": "t1"})
         ct_flat = self._wj("ct_flat.json", {**base, "dataset_id": "t1"})
 
-        # Kept + significant with lever_layer
+        # Kept + significant with lever_layer (and latency_p50 forwarded for render-narrative)
         r_keep = _run_helper(["decide", "--best-val", bv, "--cand-val", cv, "--best-test", bt, "--cand-test", ct_up, "--min-delta", "0.02", "--lever-layer", "retrieval"])
         dec = json.loads(r_keep.stdout)
         self.assertEqual((dec["decision"], dec["basis"], dec["n_moved"], dec["lever_layer"]), ("kept", "significant", 4, "retrieval"))
+        self.assertEqual(dec["latency_p50"], 0.95)
+        self.assertEqual(dec["latency_p95"], 1.4)
         res_path = self._wj("result.json", dec)
 
         # Overfit veto

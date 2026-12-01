@@ -762,6 +762,8 @@ def cmd_decide(args: argparse.Namespace) -> None:
             "overfit_gap": None,
             "guardrails": guardrails,
             "usage": cand_a.get("usage", {}),
+            "latency_p50": cand_a.get("latency_p50"),
+            "latency_p95": cand_a.get("latency_p95"),
             "score_distribution": compute_distribution(score_stats["per_case_means"], "case_means_all"),
             "decision": decision,
             "significant": bool(sig),
@@ -896,6 +898,8 @@ def cmd_decide(args: argparse.Namespace) -> None:
         "overfit_gap": round(dir_sign(val_delta) - dir_sign(test_delta), 6),
         "guardrails": guardrails,
         "usage": cand_test.get("usage", {}),
+        "latency_p50": cand_test.get("latency_p50"),
+        "latency_p95": cand_test.get("latency_p95"),
         # Always compute score_distribution from case QUALITY scores (not cost/latency)
         "score_distribution": compute_distribution(headline_score_stats["per_case_means"], f"case_means_{headline_key}"),
         "decision": decision,
