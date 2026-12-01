@@ -5,7 +5,7 @@ Run from anywhere:
 
 Covers:
   1. scripts/stats.py — paired bootstrap, paired case t-test, two-sample t-test, Wilson, noise_floor
-  2. scripts/loop_helper.py — all 17 subcommands (happy paths, vetoes, edge cases, failure exits)
+  2. scripts/loop_helper.py — all 18 subcommands (happy paths, vetoes, edge cases, failure exits)
   3. references/eval_harness_template.{py,mjs} — split/env/count guards, redaction, full-output
      AUTO_EXP_REGRADE=1, AUTO_EXP_WORKERS=4 deterministic ordering, 3-way `select` split, and
      strict Python <-> Node stdout / result-row / error-row parity.

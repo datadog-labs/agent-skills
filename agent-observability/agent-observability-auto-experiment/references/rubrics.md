@@ -69,9 +69,11 @@ object:
 }
 ```
 
-- **`text` stays must-ask and verbatim.** `target`/`direction`/`hold` come from their own
-  `AskUserQuestion` with four options: raise `score`; cut `cost_usd` holding `score`; cut
-  `latency_s` holding `score`; cut both holding `score`. Never infer them from `text`.
+- **`text` stays must-ask and verbatim.** Unless the user mentions cost or latency (or trade-offs
+  are ambiguous — in which case ask explicitly via `AskUserQuestion` with options: raise `score`;
+  cut `cost_usd` holding `score`; cut `latency_s` holding `score`; cut both holding `score`),
+  propose the default `{target: "score", direction: "higher", hold: []}` visibly in the intake
+  recap for explicit confirmation rather than silently inferring a non-score target.
 - When `target != "score"`, `hold` defaults to `["score"]` — a cost win that wrecks quality is not a
   win.
 - When `target == "score"`, `hold` defaults to **`[]`**, and cost and latency are **reported every

@@ -371,8 +371,8 @@ synthesizes emergent buckets against `code_map`, tagging each bucket with **`lik
 
 ### Step 2.6 — Gate 3 (Climbability, `references/eval_audit.md`)
 
-Run `python .auto_experiment/loop_helper.py check-climbability --val-stdout … --test-stdout … --min-shippable-delta <d>`
-and present: (1) `test` noise floor (`stats.noise_floor`), headroom, and `min_shippable_delta`; (2)
+Run `python .auto_experiment/loop_helper.py check-climbability --val-stdout … --test-stdout … --min-shippable-delta <d> --target <goal.target> --direction <dir> --split-mode <split_mode>`
+(in `three_way` mode, pass `select`'s stdout as `--test-stdout`) and present: (1) `test` noise floor (`stats.noise_floor`), headroom, and `min_shippable_delta`; (2)
 saturation class; (3) `val` vs `test` population check (`|val − test| ≤ 2·SE_diff`, allowing **at
 most one** split re-draw here before iteration 1); (4) selection-bias disclosure (`test` selects
 winners every round; pooled confirm shrinks rerun noise, not case-selection bias). Record
@@ -406,7 +406,7 @@ which layer changed. Commit on the scratch branch, then run before spending a fu
    same `runs`, `AUTO_EXP_ITERATION=<n>`, verify raw-row mean recomputation to `1e-9`, price rows,
    and evaluate `goal.hold[]` guardrails.
 3. Run `python .auto_experiment/loop_helper.py audit --best … --candidate …` (id-keyed flip diff on
-   `val`) and `python .auto_experiment/loop_helper.py decide --split-mode <val_test|three_way|all_rows> …`
+   `val`) and `python .auto_experiment/loop_helper.py decide --split-mode <val_test|three_way|all_rows> [--hold-floors-json '<guardrail_floors>'] …`
    (passing `--best-select`/`--cand-select` in `three_way` mode) to apply the 3-valued mechanism
    audit, keep/discard matrix (`test` decides, `val` vetoes `overfit`, `guardrail_regression`,
    `memorized`, `audit_failed`, `void_error_profile`), `stats.py` confidence labels (`t_two_sample`,
@@ -443,7 +443,8 @@ which layer changed. Commit on the scratch branch, then run before spending a fu
 Run `python .auto_experiment/loop_helper.py stop-check --config .auto_experiment/config.json` after
 every iteration to evaluate the exact state machine (`continue` | `stall_triage` | `stop`):
 
-- **Budget:** stop when `iteration == max_iterations`.
+- **Budget:** stop when improvement iterations done (`imp_done`, excluding `stall_triage`) reaches
+  `max_iterations`.
 - **Plateau (`plateau_discard_streak == 3`):** increment on every `decision:discarded` scored
   iteration; reset to `0` on every `decision:kept` (including `within_noise` keeps); `no_change`
   neither increments nor resets.
@@ -476,7 +477,7 @@ every iteration to evaluate the exact state machine (`continue` | `stall_triage`
    - Best code: `git checkout <best_sha> -- <files_to_optimize>` → run with
      `AUTO_EXP_RESULTS=.auto_experiment/holdout/confirm_best.test.jsonl`.
    - Pool each side with its existing `test` runs via
-     `python .auto_experiment/loop_helper.py pool-confirm --baseline-results … --best-results … --target <goal.target> --min-delta <d> --direction <dir> [--hold-score-min-delta <floor>] --dataset-id <test_id>`,
+     `python .auto_experiment/loop_helper.py pool-confirm --baseline-results … --best-results … --target <goal.target> --min-delta <d> --direction <dir> [--hold-floors-json '<guardrail_floors>'] [--hold-score-min-delta <floor>] --dataset-id <test_id>`,
      which computes `paired_bootstrap_delta`, `paired_case_test`, `t_two_sample`, `wilson` (if
      binary score), `n_moved`, held-score guardrail check, and `merge_recommendation` deterministically.
    - *(3-way split: hydrate `test_dataset_id` now for the first and only time, run baseline vs best

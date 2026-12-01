@@ -25,7 +25,7 @@ decision tag is `decision:baseline`).
 
 Immediately after this submission, **recompute `estimated_duration_time`** (the ETA in seconds to
 the end of the whole run — `avg_iteration_elapsed × iterations_left`, → `0` after the last
-iteration; see **Setup** step 5) and `update_llmobs_experiment` — one call, re-sending
+iteration; see **Setup** step 4) and `update_llmobs_experiment` — one call, re-sending
 `repo`/`branch`/`model` unchanged.
 
 Shape of the single iteration-level metric:
@@ -35,13 +35,16 @@ Shape of the single iteration-level metric:
 - `metrics`: an array containing exactly one object with these fields and no others:
   - `label`: always the literal string `auto_experiment_score`.
   - `metric_type`: `score`.
-  - `score_value`: **this iteration's `test` score** (`result.json.test.after`, or `all.after` in
-    `split_mode: all_rows`) — the number computed by the harness, never a literal or a
-    rounded-for-display value. Because the holdout is scored every iteration, `score_value` is the
-    held-out `test` score, **not** `val`. Do not mix pre-holdout (`val`-only) and holdout-era runs
-    in one experiment. Still **exactly one `auto_experiment_score` event per iteration** — two
-    events sharing an `iteration:<n>` tag would be collapsed by the dedup rule below, so the `val`
-    score travels as a tag (`val_score:<X.XXXX>`), not as a second metric.
+  - `score_value`: **this iteration's headline quality score** (`result.json.test.after`,
+    `select.after` in `split_mode: three_way`, `all.after` in `split_mode: all_rows`, or
+    `result.json.quality_scores[headline_split]` when `goal.target` is `cost_usd`/`latency_s` so
+    dollars/seconds are never published as a quality score) — the number computed by the harness,
+    never a literal or a rounded-for-display value. Because the holdout is scored every iteration,
+    `score_value` is the held-out `test` (or `select`) score, **not** `val`. Do not mix pre-holdout
+    (`val`-only) and holdout-era runs in one experiment. Still **exactly one `auto_experiment_score`
+    event per iteration** — two events sharing an `iteration:<n>` tag would be collapsed by the
+    dedup rule below, so the `val` score travels as a tag (`val_score:<X.XXXX>`), not as a second
+    metric.
   - `timestamp_ms`: the current wall-clock time as an epoch timestamp in **milliseconds**.
   - `tags`: start with `["iteration:<n>", "git.commit.sha:<sha>", "decision:<decision>"]` and
     **also add the decision-legibility, split, goal/guardrail, distribution, usage, and integrity
@@ -96,13 +99,15 @@ Shape of the single iteration-level metric:
     - `n_moved:<int>` — how many paired `test` cases actually changed (`d_i ≠ 0`) vs previous best.
     - **Iteration 0 omits `delta_vs_best`, `delta_sign`, `t_stat`, `significant`, `n_moved`, and
       `overfit_gap`** — there is no previous best to compare against. Absent is honest.
-    - **Split tags (required on every scored iteration):** `split:<test|all>` names which split
-      `score_value` came from; `split_mode:<val_test|all_rows>` (so `all_rows` in-sample scores are
-      never read as held-out); in `val_test` mode also `val_score:<X.XXXX>`, `test_score:<X.XXXX>`,
+    - **Split tags (required on every scored iteration):** `split:<test|select|all>` names which
+      split `score_value` came from; `split_mode:<val_test|three_way|all_rows>` (so `all_rows`
+      in-sample scores are never read as held-out); in `val_test` mode also `val_score:<X.XXXX>`,
+      `test_score:<X.XXXX>` (in `three_way`, `val_score:<X.XXXX>`, `select_score:<X.XXXX>`),
       and (on iterations ≥ 1) `overfit_gap:<X.XXXX>` (**absolute value, no sign character**) plus
-      `overfit_gap_sign:<pos|neg|zero>` for `val_delta − test_delta`.
+      `overfit_gap_sign:<pos|neg|zero>` for direction-adjusted `val_delta − headline_delta`.
     - **Goal and guardrail tags:** `goal_target:<score|cost_usd|latency_s>` and
-      `goal_direction:<higher|lower>`, plus per held metric `hold_<metric>_ratio:<X.XXXX>` and
+      `goal_direction:<higher|lower>`, plus `objective_<target>:<X.XXXXXX>` when `goal_target !=
+      "score"`, plus per held metric `hold_<metric>_ratio:<X.XXXX>` and
       `hold_<metric>_status:<ok|within_noise|regressed>`.
     - **Integrity & lever tags:** `suspicious:<true|false>` (the concern sentence goes in
       `reasoning`), `lever_layer:<retrieval|tool_io|preprocessing|control_flow|postprocessing|model_params|prompt>`
@@ -147,7 +152,7 @@ Example arguments for iteration 5, whose harness scored `0.72` on `test` and `0.
       "score_value": 0.72,
       "reasoning": "KEPT — significant on test (Δvs_best +0.048, bootstrap CI [0.021, 0.074], n_moved=5/34, t=3.1). Rewrote the retrieval query builder to include entity synonyms (targeting the 'missed-retrieval' census bucket); val moved with test (gap +0.006), the mechanism audit passed on the paired set, and no held metric regressed.",
       "timestamp_ms": 1752430000000,
-      "tags": ["iteration:5", "git.commit.sha:33ec6e0959bd46b0ea9c337cf6a28a763d3eeb0a", "decision:kept", "basis:significant", "split:test", "split_mode:val_test", "val_score:0.7500", "test_score:0.7200", "overfit_gap:0.0060", "overfit_gap_sign:pos", "delta_vs_best:0.0480", "delta_sign:pos", "t_stat:3.1", "significant:true", "n_moved:5", "goal_target:score", "goal_direction:higher", "hold_cost_usd_ratio:1.0400", "hold_cost_usd_status:ok", "suspicious:false", "grader_version:1", "time_start_ms:1753194667000", "time_end_ms:1753195132000", "dist_basis:case_means_test", "dist_n:34", "dist_zero:5", "dist_perfect:26", "dist_min:0.0000", "dist_q1:1.0000", "dist_median:1.0000", "dist_q3:1.0000", "dist_max:1.0000", "latency_ms_mean:19500", "latency_ms_p95:28400", "tokens_per_case:2140", "cost_usd_per_case:0.030000"]
+      "tags": ["iteration:5", "git.commit.sha:33ec6e0959bd46b0ea9c337cf6a28a763d3eeb0a", "decision:kept", "basis:significant", "split:test", "split_mode:val_test", "val_score:0.7500", "test_score:0.7200", "overfit_gap:0.0060", "overfit_gap_sign:pos", "delta_vs_best:0.0480", "delta_sign:pos", "t_stat:3.1", "significant:true", "n_moved:5", "goal_target:score", "goal_direction:higher", "hold_cost_usd_ratio:1.0400", "hold_cost_usd_status:ok", "suspicious:false", "lever_layer:retrieval", "grader_version:1", "time_start_ms:1753194667000", "time_end_ms:1753195132000", "dist_basis:case_means_test", "dist_n:34", "dist_zero:5", "dist_perfect:26", "dist_min:0.0000", "dist_q1:1.0000", "dist_median:1.0000", "dist_q3:1.0000", "dist_max:1.0000", "latency_ms_mean:19500", "latency_ms_p95:28400", "tokens_per_case:2140", "cost_usd_per_case:0.030000"]
     }
   ]
 }
@@ -172,9 +177,10 @@ Rules:
   keeping the event with the latest `timestamp_ms`** — equivalently, a
   `promoted:higher_power_confirmation` or `basis:regraded` event supersedes any earlier decision for
   the same `iteration:<n>`. Do not average or count both.
-- `score_value` must always match `result.json.test.after` (or `all.after` in `all_rows` mode),
-  except a `no_change` iteration, which carries forward `best_score` as a `decision:no_change`
-  marker.
+- `score_value` must always match the headline quality score (`result.json.test.after`,
+  `select.after` in `three_way`, `all.after` in `all_rows`, or `quality_scores[headline_split]` for
+  non-score targets), except a `no_change` iteration, which carries forward `best_score` as a
+  `decision:no_change` marker.
 
 ---
 
@@ -194,7 +200,7 @@ harness did not score.
 - `metric_type`: `score`; `score_value`: that case's `per_case_means[id]` from the harness.
 - `span_id`: the case's experiment span id **when one exists** (discover ids with
   `list_llmobs_experiment_events`). With no experiment span, **omit `span_id`** — never invent one.
-- `tags`: `["iteration:<n>", "split:<val|test|all>", "case_id:<eval-set id>",
+- `tags`: `["iteration:<n>", "split:<val|select|test|all>", "case_id:<eval-set id>",
   "git.commit.sha:<sha>", "grader_version:<int>"]`, plus `trace_id:<id>` / `case_span_id:<id>` when
   the harness captured the code-under-test's trace linkage (present only when instrumented).
   Tag-normalization rules apply unchanged.
