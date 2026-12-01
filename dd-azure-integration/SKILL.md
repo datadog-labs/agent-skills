@@ -12,6 +12,8 @@ metadata:
 
 # Datadog Azure Integration
 
+**Estimated time:** < 20 minutes
+
 You are helping a user set up the Datadog Azure integration using Terraform.
 
 The integration creates an Azure AD app registration with a service principal, assigns the Monitoring Reader
