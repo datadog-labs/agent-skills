@@ -110,15 +110,25 @@ ERRORS = (
 # Re-grade stored outputs instead of running the code under test. See the module docstring.
 REGRADE = os.environ.get("AUTO_EXP_REGRADE", "").strip() not in ("", "0", "false", "False")
 
+def _parse_int_env(name: str, default: int) -> int:
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise SystemExit(f"{name} must be an integer, got {raw!r}") from exc
+
+
 # How many times to re-run the full eval to estimate the noise floor. Floor of 3 (the pilot value)
 # so the loop can tell a real move from run-to-run wiggle; the orchestrator owns the upper cap
 # (`max_runs`, default 5 — the test split is the smaller and noisier one, and it is the split the
 # keep decision is made on). Same value across every iteration and both splits.
-RUNS = max(3, int(os.environ.get("AUTO_EXP_RUNS", "3")))
+RUNS = max(3, _parse_int_env("AUTO_EXP_RUNS", 3))
 
 # Optional per-pass concurrency (default 1 = sequential). Set AUTO_EXP_WORKERS=4..8 for I/O-bound
 # LLM calls so agents do not have to rewrite this harness for concurrency. Row order is preserved.
-WORKERS = max(1, int(os.environ.get("AUTO_EXP_WORKERS", "1")))
+WORKERS = max(1, _parse_int_env("AUTO_EXP_WORKERS", 1))
 
 # The EVALUATOR text (config `evaluators` field), copied from .auto_experiment/config.json and used
 # verbatim as the judge rubric so scoring is reproducible. This is the `evaluators` field, NOT
@@ -756,7 +766,7 @@ def main() -> None:
         by_rep: dict = {}
         for row in results:
             by_rep.setdefault(row.get("rep", 0), []).append(row["score"])
-        run_means = [sum(v) / len(v) for v in by_rep.values() if v]
+        run_means = [sum(v) / len(v) for _, v in sorted(by_rep.items()) if v]
     else:
         # Re-run the whole eval RUNS times; each pass re-invokes the (stochastic) code under
         # test + grader, so the spread across passes is the run-to-run noise floor.

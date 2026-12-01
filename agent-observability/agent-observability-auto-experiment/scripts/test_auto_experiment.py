@@ -667,7 +667,10 @@ class TestHarnessTemplateParity(unittest.TestCase):
                 self.assertNotEqual(run(cmd, {"AUTO_EXP_SPLIT": "test", "AUTO_EXP_DATASET_ID": "ds-test", "AUTO_EXP_RUNS": "abc"}).returncode, 0)
                 self.assertNotEqual(run(cmd, {"AUTO_EXP_SPLIT": "test", "AUTO_EXP_DATASET_ID": "ds-test", "AUTO_EXP_WORKERS": "abc"}).returncode, 0)
 
-                # Full run with AUTO_EXP_WORKERS=4 on test + select
+                # Full run with AUTO_EXP_WORKERS=4 on test + select (and empty AUTO_EXP_RUNS falls back to default 3)
+                r_empty_env = run(cmd, {"AUTO_EXP_SPLIT": "test", "AUTO_EXP_DATASET_ID": "ds-test", "AUTO_EXP_RUNS": "", "AUTO_EXP_WORKERS": ""})
+                self.assertEqual(r_empty_env.returncode, 0, f"{label} empty env: {r_empty_env.stderr}")
+                self.assertEqual(json.loads(r_empty_env.stdout)["runs"], 3)
                 for sp, ds in (("test", "ds-test"), ("select", "ds-sel")):
                     res = run(cmd, {"AUTO_EXP_SPLIT": sp, "AUTO_EXP_DATASET_ID": ds, "AUTO_EXP_RUNS": "3", "AUTO_EXP_WORKERS": "4", "AUTO_EXP_ITERATION": "1"})
                     self.assertEqual(res.returncode, 0, f"{label}/{sp}: {res.stderr}")

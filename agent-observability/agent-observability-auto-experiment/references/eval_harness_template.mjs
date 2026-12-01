@@ -662,7 +662,8 @@ async function main() {
       if (!byRep.has(key)) byRep.set(key, []);
       byRep.get(key).push(row.score);
     }
-    runMeans = [...byRep.values()].filter((v) => v.length).map(mean);
+    const repKeys = [...byRep.keys()].sort((a, b) => a - b);
+    runMeans = repKeys.map((k) => byRep.get(k)).filter((v) => v.length).map(mean);
   } else {
     const excludedPerRep = [];
     for (let rep = 0; rep < RUNS; rep += 1) {
