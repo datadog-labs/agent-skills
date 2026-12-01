@@ -569,14 +569,20 @@ def cmd_calibrate(args: argparse.Namespace) -> None:
     for metric, info in guardrails_in.items():
         base = abs(float(info["baseline"]))
         sd = abs(float(info.get("stdev", 0.0)))
-        guardrail_floors[metric] = round(max(0.02 * base, sd * math.sqrt(8.0 / max_runs)), 6)
+        raw_floor = max(0.02 * base, sd * math.sqrt(8.0 / max_runs))
+        rounded_floor = round(raw_floor, 6)
+        guardrail_floors[metric] = rounded_floor if (rounded_floor != 0.0 or raw_floor == 0.0) else float(f"{raw_floor:.6g}")
 
     if raw_min_delta > base_floor and sigma > 0:
         double_runs = max_runs * 2
-        if target == "score":
-            tighter = round(max(base_floor, flip, sigma * math.sqrt(8.0 / double_runs)), digits)
-        else:
-            tighter = round(max(base_floor, sigma * math.sqrt(8.0 / double_runs)), digits)
+        raw_tighter = (
+            max(base_floor, flip, sigma * math.sqrt(8.0 / double_runs))
+            if target == "score"
+            else max(base_floor, sigma * math.sqrt(8.0 / double_runs))
+        )
+        tighter = round(raw_tighter, digits)
+        if tighter == 0.0 and raw_tighter > 0.0:
+            tighter = float(f"{raw_tighter:.6g}")
         note = (
             f"this metric's noise (target={target}, sigma={sigma:.{digits}f}"
             + (f", judge_flip_rate={flip:.4f}" if target == "score" else "")

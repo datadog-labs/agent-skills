@@ -203,6 +203,11 @@ class TestLoopHelper(unittest.TestCase):
         self.assertEqual(r_cal_lat.returncode, 0, r_cal_lat.stderr)
         self.assertAlmostEqual(json.loads(r_cal_lat.stdout)["min_delta"], 0.4, places=6)
 
+        # Sub-microdollar guardrail floor must not round down to 0.0
+        r_cal_micro = _run_helper(["calibrate", "--val-stdev", "0.0", "--test-stdev", "0.0", "--max-runs", "5", "--guardrails-json", '{"cost_usd":{"baseline":0.00002,"stdev":0.0}}'])
+        self.assertEqual(r_cal_micro.returncode, 0, r_cal_micro.stderr)
+        self.assertAlmostEqual(json.loads(r_cal_micro.stdout)["guardrail_floors"]["cost_usd"], 4e-7, places=10)
+
         r_dist = _run_helper(["distribution", "--per-case-json", '{"a":0.0,"b":0.0,"c":0.667,"d":1.0,"e":1.0,"f":1.0}'])
         dist = json.loads(r_dist.stdout)
         self.assertEqual((dist["q1"], dist["median"], dist["zero"], dist["perfect"]), (0.0, 0.667, 2, 3))
