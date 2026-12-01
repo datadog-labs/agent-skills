@@ -1186,8 +1186,9 @@ def _build_tags_list(
     if decision == "no_change":
         return tags
 
-    split = res.get("headline_split", "test")
-    sm = res.get("split_mode", split_mode)
+    sm = res.get("split_mode") or split_mode
+    default_split = "all" if sm == "all_rows" else ("select" if sm == "three_way" else "test")
+    split = res.get("headline_split") or default_split
     target = str(res.get("target") or goal_target or "score").lower()
     q_scores = res.get("quality_scores") if isinstance(res.get("quality_scores"), dict) else {}
     tags.extend([f"split:{split}", f"split_mode:{sm}"])
@@ -1202,12 +1203,12 @@ def _build_tags_list(
         tags.append(f"val_score:{float(val_q):.4f}")
         tags.append(f"select_score:{float(sel_q):.4f}")
     if target != "score":
-        tblock_obj = res[split] if split in res else res.get("test") or res.get("all") or {}
+        tblock_obj = res[split] if split in res else res.get("select") or res.get("test") or res.get("all") or {}
         if isinstance(tblock_obj.get("after"), (int, float)):
             tags.append(f"objective_{target}:{float(tblock_obj['after']):.6f}")
 
     if iteration > 0:
-        tblock = res[split] if split in res else res.get("test") or res.get("all") or {}
+        tblock = res[split] if split in res else res.get("select") or res.get("test") or res.get("all") or {}
         delta = float(tblock.get("delta", 0.0))
         sign = "pos" if delta > FLOAT_EPS else ("neg" if delta < -FLOAT_EPS else "zero")
         t_stat = "null" if tblock.get("t_stat") is None else f"{tblock['t_stat']:.4f}"
@@ -1471,7 +1472,9 @@ def cmd_submit_payload(args: argparse.Namespace) -> None:
             raise SystemExit("no_change requires --best-score (carried-forward marker, never 0)")
         score_value = float(args.best_score)
     else:
-        split = res.get("headline_split", "test")
+        sm = res.get("split_mode") or args.split_mode
+        default_split = "all" if sm == "all_rows" else ("select" if sm == "three_way" else "test")
+        split = res.get("headline_split") or default_split
         target = str(res.get("target") or args.goal_target or "score").lower()
         q_scores = res.get("quality_scores") if isinstance(res.get("quality_scores"), dict) else {}
         if target != "score":
@@ -1482,7 +1485,7 @@ def cmd_submit_payload(args: argparse.Namespace) -> None:
                 )
             score_value = float(q_scores[split])
         else:
-            tblock = res[split] if split in res else res.get("test") or res.get("all") or {}
+            tblock = res[split] if split in res else res.get("select") or res.get("test") or res.get("all") or {}
             score_value = float(tblock["after"])
 
     extra = [t for t in (args.extra_tag or []) if t]

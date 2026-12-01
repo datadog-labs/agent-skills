@@ -280,6 +280,15 @@ class TestLoopHelper(unittest.TestCase):
         self.assertIn("split:test", tags)
         self.assertIn("lever_layer:retrieval", tags)
 
+        # submit-payload in three_way baseline without explicit headline_split uses select (not test)
+        base3_path = self._wj("base3.json", {"basis": "baseline", "val": {"after": 0.5}, "select": {"after": 0.55}})
+        r_sp3 = _run_helper(["submit-payload", "--experiment-id", "exp-1", "--result", base3_path, "--split-mode", "three_way", "--iteration", "0", "--sha", "0" * 40, "--decision", "baseline", "--reasoning", "baseline", "--time-start-ms", "1000", "--time-end-ms", "2000"])
+        self.assertEqual(r_sp3.returncode, 0, r_sp3.stderr)
+        sp3 = json.loads(r_sp3.stdout)["metrics"][0]
+        self.assertEqual(sp3["score_value"], 0.55)
+        self.assertIn("split:select", sp3["tags"])
+        self.assertIn("select_score:0.5500", sp3["tags"])
+
         # summarize-signals contrasts passing vs failing rows and lists failing trace_ids
         sig_jsonl = self.tdir / "sig.jsonl"
         sig_jsonl.write_text("\n".join([
