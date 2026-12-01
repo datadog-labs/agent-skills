@@ -666,6 +666,35 @@ def _extract_target_stats(stdout_obj: dict, target: str, label: str) -> dict:
     }
 
 
+def _evaluate_guardrails_from_stdouts(
+    stats_mod, best_obj: dict, cand_obj: dict, hold_floors: dict[str, float]
+) -> list[dict]:
+    """Deterministically evaluate held guardrails from best/candidate harness stdout objects."""
+    out: list[dict] = []
+    for metric, raw_floor in sorted(hold_floors.items()):
+        floor = float(raw_floor)
+        higher_is_better = metric == "score"
+        b_m = _extract_target_stats(best_obj, metric, f"best[{metric}]")
+        c_m = _extract_target_stats(cand_obj, metric, f"cand[{metric}]")
+        before, after = b_m["mean"], c_m["mean"]
+        delta = after - before
+        ratio = round(after / before, 4) if abs(before) > FLOAT_EPS else None
+        t_g = stats_mod.t_two_sample(after, c_m["stdev"], before, b_m["stdev"], c_m["runs"], b_m["runs"])
+        wrong_way = (delta < -FLOAT_EPS) if higher_is_better else (delta > FLOAT_EPS)
+        outside_noise = abs(delta) >= floor and (t_g is None or t_g["t_stat"] >= 2.0)
+        status = "regressed" if (wrong_way and outside_noise) else ("within_noise" if wrong_way else "ok")
+        out.append({
+            "metric": metric,
+            "before": round(before, 6),
+            "after": round(after, 6),
+            "ratio": ratio,
+            "min_delta": floor,
+            "t_stat": t_g["t_stat"] if t_g else None,
+            "status": status,
+        })
+    return out
+
+
 def cmd_decide(args: argparse.Namespace) -> None:
     stats = _load_stats()
     min_delta = float(args.min_delta)
@@ -676,15 +705,22 @@ def cmd_decide(args: argparse.Namespace) -> None:
     def dir_sign(delta: float) -> float:
         return delta if higher else -delta
 
-    guardrails = json.loads(args.guardrails_json) if args.guardrails_json else []
-    guardrail_regressed = any(g.get("status") == "regressed" for g in guardrails)
+    manual_guardrails = json.loads(args.guardrails_json) if args.guardrails_json else []
+    hold_floors = json.loads(args.hold_floors_json) if args.hold_floors_json else {}
     memorized = args.memorization_verdict == "memorized"
+
+    def _merge_guardrails(best_obj: dict, cand_obj: dict) -> tuple[list[dict], bool]:
+        computed = _evaluate_guardrails_from_stdouts(stats, best_obj, cand_obj, hold_floors) if hold_floors else []
+        seen = {g.get("metric") for g in computed}
+        merged = computed + [g for g in manual_guardrails if g.get("metric") not in seen]
+        return merged, any(g.get("status") == "regressed" for g in merged)
 
     if split_mode == "all_rows":
         if not args.best_all or not args.cand_all:
             raise SystemExit("--split-mode all_rows requires --best-all and --cand-all")
         best_a = json.loads(Path(args.best_all).read_text())
         cand_a = json.loads(Path(args.cand_all).read_text())
+        guardrails, guardrail_regressed = _merge_guardrails(best_a, cand_a)
         ba_t = _extract_target_stats(best_a, target, "best_all")
         ca_t = _extract_target_stats(cand_a, target, "cand_all")
         delta = ca_t["mean"] - ba_t["mean"]
@@ -789,6 +825,7 @@ def cmd_decide(args: argparse.Namespace) -> None:
     cand_val = json.loads(Path(args.cand_val).read_text())
     best_test = json.loads(Path(best_h_path).read_text())
     cand_test = json.loads(Path(cand_h_path).read_text())
+    guardrails, guardrail_regressed = _merge_guardrails(best_test, cand_test)
 
     bv_t = _extract_target_stats(best_val, target, "best_val")
     cv_t = _extract_target_stats(cand_val, target, "cand_val")
@@ -1006,25 +1043,47 @@ def cmd_pool_confirm(args: argparse.Namespace) -> None:
         if target == "score" and stats.is_binary(best_pcm) else None
     )
 
-    # Optional quality guardrail check when optimizing cost_usd / latency_s
+    # Evaluate held guardrails across pooled files (supports arbitrary hold_floors + legacy --hold-score-min-delta)
+    hold_floors = json.loads(args.hold_floors_json) if args.hold_floors_json else {}
+    if target != "score" and args.hold_score_min_delta is not None and "score" not in hold_floors:
+        hold_floors["score"] = float(args.hold_score_min_delta)
+
     held_score_check = None
-    held_score_regressed = False
-    if target != "score" and args.hold_score_min_delta is not None:
-        sb_runs, _ = _pool_jsonl_files(args.baseline_results, target="score")
-        sg_runs, _ = _pool_jsonl_files(args.best_results, target="score")
-        sb_m, sg_m = sum(sb_runs) / len(sb_runs), sum(sg_runs) / len(sg_runs)
-        sb_sd, sg_sd = _pstdev(sb_runs), _pstdev(sg_runs)
-        s_delta = sg_m - sb_m
-        s_t = stats.t_two_sample(sg_m, sg_sd, sb_m, sb_sd, len(sg_runs), len(sb_runs))
-        s_floor = float(args.hold_score_min_delta)
-        held_score_regressed = s_delta < 0 and abs(s_delta) >= s_floor and (s_t is None or s_t["t_stat"] >= 2.0)
-        held_score_check = {
-            "baseline_score": round(sb_m, 6),
-            "best_score": round(sg_m, 6),
-            "delta": round(s_delta, 6),
-            "t_stat": s_t["t_stat"] if s_t else None,
-            "regressed": held_score_regressed,
+    guardrails_out: list[dict] = []
+    any_guardrail_regressed = False
+    for g_metric, raw_floor in sorted(hold_floors.items()):
+        g_floor = float(raw_floor)
+        g_higher = g_metric == "score"
+        gb_runs, _ = _pool_jsonl_files(args.baseline_results, target=g_metric, prices=prices)
+        gg_runs, _ = _pool_jsonl_files(args.best_results, target=g_metric, prices=prices)
+        gb_m, gg_m = sum(gb_runs) / len(gb_runs), sum(gg_runs) / len(gg_runs)
+        gb_sd, gg_sd = _pstdev(gb_runs), _pstdev(gg_runs)
+        g_delta = gg_m - gb_m
+        g_t = stats.t_two_sample(gg_m, gg_sd, gb_m, gb_sd, len(gg_runs), len(gb_runs))
+        wrong_way = (g_delta < -FLOAT_EPS) if g_higher else (g_delta > FLOAT_EPS)
+        outside_noise = abs(g_delta) >= g_floor and (g_t is None or g_t["t_stat"] >= 2.0)
+        g_reg = wrong_way and outside_noise
+        if g_reg:
+            any_guardrail_regressed = True
+        g_entry = {
+            "metric": g_metric,
+            "before": round(gb_m, 6),
+            "after": round(gg_m, 6),
+            "delta": round(g_delta, 6),
+            "ratio": round(gg_m / gb_m, 4) if abs(gb_m) > FLOAT_EPS else None,
+            "min_delta": g_floor,
+            "t_stat": g_t["t_stat"] if g_t else None,
+            "status": "regressed" if g_reg else ("within_noise" if wrong_way else "ok"),
         }
+        guardrails_out.append(g_entry)
+        if g_metric == "score":
+            held_score_check = {
+                "baseline_score": round(gb_m, 6),
+                "best_score": round(gg_m, 6),
+                "delta": round(g_delta, 6),
+                "t_stat": g_t["t_stat"] if g_t else None,
+                "regressed": g_reg,
+            }
 
     paired_delta, full_case_delta, paired_vs_full_gap = _paired_full_disagreement(base_pcm, best_pcm)
     denominator_artifact = paired_vs_full_gap > min_delta
@@ -1043,7 +1102,7 @@ def cmd_pool_confirm(args: argparse.Namespace) -> None:
         and abs(paired_delta) >= min_delta
     )
 
-    if dir_delta <= FLOAT_EPS or dir_paired_delta <= FLOAT_EPS or held_score_regressed or denominator_artifact:
+    if dir_delta <= FLOAT_EPS or dir_paired_delta <= FLOAT_EPS or any_guardrail_regressed or denominator_artifact:
         rec = "do_not_merge_regression"
     elif not case_sig:
         rec = "do_not_merge_within_noise"
@@ -1074,6 +1133,7 @@ def cmd_pool_confirm(args: argparse.Namespace) -> None:
         "paired_case": paired,
         "wilson_baseline": wilson_base,
         "wilson_best": wilson_best,
+        "guardrails": guardrails_out,
         "held_score_guardrail": held_score_check,
         "n_moved": n_moved,
         "merge_recommendation": rec,
@@ -1147,7 +1207,8 @@ def _build_tags_list(
 
     for g in res.get("guardrails") or []:
         m = str(g["metric"]).lower()
-        tags.append(f"hold_{m}_ratio:{float(g['ratio']):.4f}")
+        if isinstance(g.get("ratio"), (int, float)):
+            tags.append(f"hold_{m}_ratio:{float(g['ratio']):.4f}")
         tags.append(f"hold_{m}_status:{str(g['status']).lower()}")
 
     tags.append(f"suspicious:{str(bool(res.get('suspicious'))).lower()}")
@@ -1682,6 +1743,7 @@ def main() -> None:
     dec.add_argument("--direction", choices=("higher", "lower"), default="higher")
     dec.add_argument("--target-ceiling", type=float)
     dec.add_argument("--guardrails-json")
+    dec.add_argument("--hold-floors-json", help="JSON dict of {metric: min_delta} to evaluate guardrails from metric_stats")
     dec.add_argument("--memorization-verdict", choices=("clean", "explained", "memorized"), default="clean")
     dec.add_argument(
         "--lever-layer",
@@ -1697,6 +1759,7 @@ def main() -> None:
     pc.add_argument("--direction", choices=("higher", "lower"), default="higher")
     pc.add_argument("--prices-json")
     pc.add_argument("--hold-score-min-delta", type=float)
+    pc.add_argument("--hold-floors-json", help="JSON dict of {metric: min_delta} held guardrails across pooled files")
     pc.add_argument("--dataset-id")
     pc.set_defaults(func=cmd_pool_confirm)
 

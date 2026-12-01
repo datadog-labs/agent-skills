@@ -461,6 +461,19 @@ class TestLoopHelper(unittest.TestCase):
         r_tr = _run_helper(["decide", "--target", "cost_usd", "--direction", "lower", "--best-val", bv, "--cand-val", cv, "--best-test", bt, "--cand-test", ct_trunc, "--min-delta", "0.005"])
         self.assertTrue(json.loads(r_tr.stdout)["truncation_warnings"])
 
+        # --hold-floors-json computes guardrails automatically inside decide (vetoing quality drop on cost win)
+        cv_cheap_badq = mk_std("v1", cost_lo, lat_lo, q_mean=0.4)
+        ct_cheap_badq = mk_std("t1", cost_lo, lat_lo, q_mean=0.4)
+        r_hold_auto = _run_helper([
+            "decide", "--target", "cost_usd", "--direction", "lower",
+            "--best-val", bv, "--cand-val", cv_cheap_badq, "--best-test", bt, "--cand-test", ct_cheap_badq,
+            "--min-delta", "0.005", "--hold-floors-json", '{"score": 0.02}',
+        ])
+        self.assertEqual(r_hold_auto.returncode, 0, r_hold_auto.stderr)
+        ha = json.loads(r_hold_auto.stdout)
+        self.assertEqual((ha["decision"], ha["basis"]), ("discarded", "guardrail_regression"))
+        self.assertEqual(ha["guardrails"][0]["status"], "regressed")
+
         # Quality regression with UNCHANGED cost_usd must NOT be kept as a cost win!
         cv_badq = mk_std("v1", cost_hi, lat_hi, q_mean=0.2)
         ct_badq = mk_std("t1", cost_hi, lat_hi, q_mean=0.2)
@@ -487,6 +500,19 @@ class TestLoopHelper(unittest.TestCase):
 
         r_pc_reg = _run_helper(["pool-confirm", "--target", "cost_usd", "--direction", "lower", "--baseline-results", str(b_rows), "--best-results", str(badq_rows), "--min-delta", "0.005", "--hold-score-min-delta", "0.02"])
         self.assertEqual(json.loads(r_pc_reg.stdout)["merge_recommendation"], "do_not_merge_regression")
+
+        # pool-confirm --hold-floors-json enforces cost_usd guardrail on a score target
+        score_hi_cost = self.tdir / "score_hi_cost.jsonl"
+        score_hi_cost.write_text("".join(json.dumps({"id": k, "rep": r, "score": 1.0, "latency_s": lat_hi[k], "usage": {"cost_usd": cost_hi[k] * 3}}) + "\n" for r in range(3) for k in cost_hi))
+        r_pc_cost_guard = _run_helper([
+            "pool-confirm", "--target", "score", "--direction", "higher",
+            "--baseline-results", str(b_rows), "--best-results", str(score_hi_cost),
+            "--min-delta", "0.02", "--hold-floors-json", '{"cost_usd": 0.01}',
+        ])
+        self.assertEqual(r_pc_cost_guard.returncode, 0, r_pc_cost_guard.stderr)
+        pc_cg = json.loads(r_pc_cost_guard.stdout)
+        self.assertEqual(pc_cg["merge_recommendation"], "do_not_merge_regression")
+        self.assertEqual(pc_cg["guardrails"][0]["status"], "regressed")
 
         # pool-confirm token pricing includes cache_read_tokens & cache_write_tokens
         cache_b = self.tdir / "cache_base.jsonl"
