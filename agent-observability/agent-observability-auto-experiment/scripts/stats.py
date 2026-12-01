@@ -40,6 +40,7 @@ import random
 # Same constant as the sibling skill's scorer, so two runs (and two skills) agree to the digit.
 BOOTSTRAP_SEED = 20260917
 BOOTSTRAP_RESAMPLES = 2000
+FLOAT_EPS = 1e-12
 
 
 def paired_bootstrap_delta(
@@ -66,7 +67,7 @@ def paired_bootstrap_delta(
     pairs = [(best[i], candidate[i]) for i in ids]
     diffs = [c - b for b, c in pairs]
     observed = _mean(diffs)
-    n_moved = sum(1 for d in diffs if d != 0)
+    n_moved = sum(1 for d in diffs if abs(d) > FLOAT_EPS)
 
     rng = random.Random(BOOTSTRAP_SEED)
     n = len(pairs)
@@ -110,7 +111,7 @@ def paired_case_test(best: dict, candidate: dict) -> "dict | None":
     sd_d = math.sqrt(var_d)
     se_case = sd_d / math.sqrt(n)
     t_case = round(abs(mean_d) / se_case, 4) if se_case > 0 else None
-    n_moved = sum(1 for d in diffs if d != 0)
+    n_moved = sum(1 for d in diffs if abs(d) > FLOAT_EPS)
     return {
         "mean_d": _round_metric(mean_d),
         "sd_d": _round_metric(sd_d),
@@ -205,7 +206,7 @@ def noise_floor(per_case_means: dict, resamples: int = BOOTSTRAP_RESAMPLES) -> "
 
 def _round_metric(val: float, decimals: int = 6) -> float:
     """Round metric values without collapsing small non-zero cost_usd values to 0.0."""
-    if val == 0.0:
+    if abs(val) < FLOAT_EPS:
         return 0.0
     rounded = round(val, decimals)
     if rounded != 0.0:

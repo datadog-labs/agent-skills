@@ -97,6 +97,13 @@ class TestStats(unittest.TestCase):
         self.assertLess(b_micro["ci_95"][1], 0.0)
         self.assertGreater(self.stats.noise_floor(micro_base), 0.0)
 
+        # IEEE-754 float dust (~1e-16) must snap to 0.0 and count n_moved == 0
+        dust_a = {f"c{i}": 0.3 for i in range(6)}
+        dust_b = {f"c{i}": 0.1 + 0.2 for i in range(6)}
+        b_dust = self.stats.paired_bootstrap_delta(dust_a, dust_b)
+        self.assertEqual((b_dust["delta"], b_dust["ci_95"], b_dust["n_moved"]), (0.0, (0.0, 0.0), 0))
+        self.assertEqual(self.stats.paired_case_test(dust_a, dust_b)["n_moved"], 0)
+
 
 class TestLoopHelper(unittest.TestCase):
     def setUp(self) -> None:
