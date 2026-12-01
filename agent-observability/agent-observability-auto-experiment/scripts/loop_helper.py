@@ -1194,10 +1194,12 @@ def _load_per_case_means(path: Path) -> dict[str, float]:
     raw = path.read_text().strip()
     if not raw:
         return {}
-    if raw.startswith("{") and "\n" not in raw:
+    try:
         obj = json.loads(raw)
-        if "per_case_means" in obj:
-            return {str(k): float(v) for k, v in obj["per_case_means"].items()}
+    except json.JSONDecodeError:
+        obj = None
+    if isinstance(obj, dict) and "per_case_means" in obj:
+        return {str(k): float(v) for k, v in obj["per_case_means"].items()}
     rows = [json.loads(line) for line in raw.splitlines() if line.strip()]
     grouped: dict[str, list[float]] = {}
     for row in rows:

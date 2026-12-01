@@ -255,9 +255,14 @@ class TestLoopHelper(unittest.TestCase):
         r_all = _run_helper(["decide", "--split-mode", "all_rows", "--best-all", bv, "--cand-all", cv, "--min-delta", "0.02"])
         self.assertTrue(json.loads(r_all.stdout)["in_sample_warning"])
 
-        # id-keyed audit
+        # id-keyed audit (also supports pretty-printed multi-line JSON stdout files)
         r_aud = _run_helper(["audit", "--best", bv, "--candidate", cv, "--best-excluded", "0", "--cand-excluded", "0"])
         self.assertEqual(len(json.loads(r_aud.stdout)["flipped_up"]), 4)
+        bv_pretty = self.tdir / "bv_pretty.json"
+        bv_pretty.write_text(json.dumps(base, indent=2))
+        r_aud_p = _run_helper(["audit", "--best", str(bv_pretty), "--candidate", cv])
+        self.assertEqual(r_aud_p.returncode, 0, r_aud_p.stderr)
+        self.assertEqual(len(json.loads(r_aud_p.stdout)["flipped_up"]), 4)
 
         # submit-payload carries lever_layer tag and no leading '+'
         r_sp = _run_helper(["submit-payload", "--experiment-id", "exp-1", "--result", res_path, "--iteration", "1", "--sha", "a" * 40, "--decision", "kept", "--reasoning", "KEPT sig", "--time-start-ms", "1000", "--time-end-ms", "2000"])
