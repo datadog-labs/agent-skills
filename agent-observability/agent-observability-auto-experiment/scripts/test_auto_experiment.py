@@ -169,6 +169,17 @@ class TestLoopHelper(unittest.TestCase):
         self.assertEqual(cal["runs"], 5)
         self.assertGreaterEqual(cal["min_delta"], 0.063)
 
+        # Non-score targets use relative 2% baseline floor (not hardcoded 0.02 or judge_flip_rate)
+        self.assertNotEqual(_run_helper(["calibrate", "--target", "cost_usd", "--val-stdev", "0.0001", "--test-stdev", "0.0001", "--max-runs", "5"]).returncode, 0)
+        r_cal_cost = _run_helper(["calibrate", "--target", "cost_usd", "--baseline", "0.01", "--val-stdev", "0.00005", "--test-stdev", "0.00005", "--max-runs", "5", "--judge-flip-rate", "0.10"])
+        self.assertEqual(r_cal_cost.returncode, 0, r_cal_cost.stderr)
+        cal_cost = json.loads(r_cal_cost.stdout)
+        self.assertAlmostEqual(cal_cost["min_delta"], 0.0002, places=6)
+        self.assertEqual(cal_cost["runs"], 3)
+        r_cal_lat = _run_helper(["calibrate", "--target", "latency_s", "--baseline", "20.0", "--val-stdev", "0.1", "--test-stdev", "0.1", "--max-runs", "5"])
+        self.assertEqual(r_cal_lat.returncode, 0, r_cal_lat.stderr)
+        self.assertAlmostEqual(json.loads(r_cal_lat.stdout)["min_delta"], 0.4, places=6)
+
         r_dist = _run_helper(["distribution", "--per-case-json", '{"a":0.0,"b":0.0,"c":0.667,"d":1.0,"e":1.0,"f":1.0}'])
         dist = json.loads(r_dist.stdout)
         self.assertEqual((dist["q1"], dist["median"], dist["zero"], dist["perfect"]), (0.0, 0.667, 2, 3))

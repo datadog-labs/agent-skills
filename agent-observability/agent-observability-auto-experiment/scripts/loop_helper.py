@@ -522,14 +522,30 @@ def cmd_check_climbability(args: argparse.Namespace) -> None:
 
 
 def cmd_calibrate(args: argparse.Namespace) -> None:
+    target = args.target
     sigma = max(float(args.val_stdev), float(args.test_stdev))
     max_runs = max(3, int(args.max_runs))
     flip = max(0.0, float(args.judge_flip_rate))
-    min_delta = round(max(0.02, flip, sigma * math.sqrt(8.0 / max_runs)), 4)
-    if sigma == 0.0:
+
+    if target == "score":
+        base_floor = 0.02
+        raw_min_delta = max(base_floor, flip, sigma * math.sqrt(8.0 / max_runs))
+        min_delta = round(raw_min_delta, 4)
+        digits = 4
+    else:
+        if args.baseline is None:
+            raise SystemExit(f"calibrate --target {target} requires --baseline to compute the relative 2% floor")
+        base_floor = 0.02 * abs(float(args.baseline))
+        raw_min_delta = max(base_floor, sigma * math.sqrt(8.0 / max_runs))
+        min_delta = round(raw_min_delta, 6)
+        if min_delta == 0.0 and raw_min_delta > 0.0:
+            min_delta = raw_min_delta
+        digits = 6
+
+    if sigma == 0.0 or raw_min_delta == 0.0:
         runs = 3
     else:
-        raw_runs = math.ceil(8.0 * ((sigma / min_delta) ** 2))
+        raw_runs = math.ceil(8.0 * ((sigma / raw_min_delta) ** 2))
         runs = max(3, min(max_runs, raw_runs))
 
     guardrails_in = json.loads(args.guardrails_json) if args.guardrails_json else {}
@@ -539,20 +555,25 @@ def cmd_calibrate(args: argparse.Namespace) -> None:
         sd = abs(float(info.get("stdev", 0.0)))
         guardrail_floors[metric] = round(max(0.02 * base, sd * math.sqrt(8.0 / max_runs)), 6)
 
-    if min_delta > 0.02 and sigma > 0:
+    if raw_min_delta > base_floor and sigma > 0:
         double_runs = max_runs * 2
-        tighter = round(max(0.02, flip, sigma * math.sqrt(8.0 / double_runs)), 4)
+        if target == "score":
+            tighter = round(max(base_floor, flip, sigma * math.sqrt(8.0 / double_runs)), digits)
+        else:
+            tighter = round(max(base_floor, sigma * math.sqrt(8.0 / double_runs)), digits)
         note = (
-            f"this metric's noise (sigma={sigma:.4f}, judge_flip_rate={flip:.4f}) means the run "
-            f"can only confirm effects >= {min_delta:.4f} at max_runs={max_runs}; raising max_runs "
-            f"to {double_runs} would tighten that to {tighter:.4f}"
+            f"this metric's noise (target={target}, sigma={sigma:.{digits}f}"
+            + (f", judge_flip_rate={flip:.4f}" if target == "score" else "")
+            + f") means the run can only confirm effects >= {min_delta:.{digits}f} at max_runs={max_runs}; "
+            f"raising max_runs to {double_runs} would tighten that to {tighter:.{digits}f}"
         )
     else:
-        note = f"baseline noise (sigma={sigma:.4f}) resolves the 0.0200 floor at runs={runs}"
+        note = f"baseline noise (target={target}, sigma={sigma:.{digits}f}) resolves the {base_floor:.{digits}f} floor at runs={runs}"
 
     print(json.dumps({
+        "target": target,
         "sigma": round(sigma, 6),
-        "judge_flip_rate": flip,
+        "judge_flip_rate": flip if target == "score" else 0.0,
         "min_delta": min_delta,
         "runs": runs,
         "max_runs": max_runs,
@@ -1610,6 +1631,8 @@ def main() -> None:
     cal.add_argument("--val-stdev", type=float, required=True)
     cal.add_argument("--test-stdev", type=float, required=True)
     cal.add_argument("--max-runs", type=int, required=True)
+    cal.add_argument("--target", choices=("score", "cost_usd", "latency_s"), default="score")
+    cal.add_argument("--baseline", type=float, help="baseline mean of target (required for cost_usd/latency_s)")
     cal.add_argument("--judge-flip-rate", type=float, default=0.0)
     cal.add_argument("--guardrails-json")
     cal.set_defaults(func=cmd_calibrate)

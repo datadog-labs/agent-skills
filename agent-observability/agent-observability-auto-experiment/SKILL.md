@@ -346,10 +346,10 @@ bump `grader_version`).
 
 ### Step 2.4 — Derive `runs`, `min_delta`, and `guardrail_floors`
 
-Run `python .auto_experiment/loop_helper.py calibrate --val-stdev <sv> --test-stdev <st> --max-runs <max_runs> --judge-flip-rate <flip> [--guardrails-json …]`.
+Run `python .auto_experiment/loop_helper.py calibrate --val-stdev <sv> --test-stdev <st> --max-runs <max_runs> --target <goal.target> [--baseline <baseline_mean>] --judge-flip-rate <flip> [--guardrails-json …]`.
 This computes the resolvable derivation:
 - `σ = max(stdev_val, stdev_test)`
-- `min_delta = max(0.02, judge_flip_rate, σ · √(8 / max_runs))`
+- `min_delta = max(0.02, judge_flip_rate, σ · √(8 / max_runs))` for `target: "score"`, or `max(0.02 × |baseline|, σ · √(8 / max_runs))` for `cost_usd` / `latency_s`
 - `runs = clamp(ceil(8 · (σ / min_delta)²), 3, max_runs)`
 - `min_delta_h = max(0.02 × baseline_h, stdev_h · √(8 / max_runs))`
 
