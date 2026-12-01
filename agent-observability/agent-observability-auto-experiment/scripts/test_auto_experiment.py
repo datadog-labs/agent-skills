@@ -272,6 +272,20 @@ class TestLoopHelper(unittest.TestCase):
         _run_helper(["record", "--config", str(cfg), "--row", json.dumps({"iteration": 3, "lever_layer": "prompt", "decision": "discarded", "basis": "overfit", "sha": "3" * 40, "val": {"after": 0.5}, "test": {"after": 0.4, "delta": 0.0, "scored": 10, "excluded": 0, "errored": 0}})])
         self.assertEqual(json.loads(_run_helper(["stop-check", "--config", str(cfg)]).stdout)["action"], "stall_triage")
 
+        # Continuing stall_triage dispatches (e.g. structural breadth_pass) reset discard_streak;
+        # terminal dispatches (variance / out_of_scope) stop immediately.
+        cfg_st = self.tdir / "cfg_stall.json"
+        cfg_st.write_text(cfg.read_text())
+        _run_helper(["record", "--config", str(cfg_st), "--row", json.dumps({"iteration": 4, "decision": "no_change", "basis": "stall_triage", "stall_dispatch": "structural", "sha": "3" * 40})])
+        sc_struct = json.loads(_run_helper(["stop-check", "--config", str(cfg_st)]).stdout)
+        self.assertEqual((sc_struct["action"], sc_struct["plateau_discard_streak"]), ("continue", 0))
+
+        cfg_var = self.tdir / "cfg_var.json"
+        cfg_var.write_text(cfg.read_text())
+        _run_helper(["record", "--config", str(cfg_var), "--row", json.dumps({"iteration": 4, "decision": "no_change", "basis": "stall_triage", "stall_dispatch": "variance", "sha": "3" * 40})])
+        sc_var = json.loads(_run_helper(["stop-check", "--config", str(cfg_var)]).stdout)
+        self.assertEqual((sc_var["action"], sc_var["stop_reason"]), ("stop", "noise floor reached (stall: variance)"))
+
         # pool-confirm
         b_jsonl = self.tdir / "b_test.jsonl"
         g_jsonl = self.tdir / "g_test.jsonl"

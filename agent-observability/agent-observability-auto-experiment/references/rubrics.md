@@ -684,7 +684,10 @@ structure, or plain variance. The trigger is **3 consecutive discarded scored it
 On the first 3-discard streak (at most once per run, and only if ≥2 iterations remain), spend **one**
 iteration categorizing instead of changing (`decision:no_change`, `basis:stall_triage`). Reuse the
 census machinery — fresh describer sub-agents over the remaining `val` failures, bucketed by root
-cause rather than behaviour — and write the counts to `census.json.stall_buckets`:
+cause rather than behaviour — write the counts to `census.json.stall_buckets`, and record
+`stall_dispatch` (`artifact_gap` | `grader_disagreement` | `harness_infra` | `structural` |
+`out_of_scope` | `variance`) on the `iteration_results` row so `loop_helper.py stop-check` resets
+the discard streak for continuing dispatches and stops immediately on `variance` or `out_of_scope`:
 
 | bucket | tell | dispatch |
 |---|---|---|

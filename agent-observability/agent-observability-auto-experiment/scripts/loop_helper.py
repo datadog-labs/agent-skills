@@ -1304,15 +1304,22 @@ def cmd_stop_check(args: argparse.Namespace) -> None:
     discard_streak = 0
     no_change_streak = 0
     prompt_discard_streak = 0
+    terminal_stall_stop = None
     for r in imp_rows:
         dec = r.get("decision")
         basis = r.get("basis")
         if basis == "stall_triage":
-            # Reset streak when stall triage dispatched artifact_gap to keep searching
-            if r.get("stall_dispatch") == "artifact_gap":
+            dispatch = str(r.get("stall_dispatch") or "").strip().lower()
+            if dispatch in ("artifact_gap", "structural", "grader_disagreement", "harness_infra"):
                 discard_streak = 0
                 prompt_discard_streak = 0
+                terminal_stall_stop = None
+            elif dispatch == "variance":
+                terminal_stall_stop = "noise floor reached (stall: variance)"
+            elif dispatch in ("out_of_scope", "structural_out_of_scope"):
+                terminal_stall_stop = "lever out of files_to_optimize scope (stall: structural)"
             continue
+        terminal_stall_stop = None
         if dec == "kept":
             discard_streak = 0
             no_change_streak = 0
@@ -1336,7 +1343,9 @@ def cmd_stop_check(args: argparse.Namespace) -> None:
         for f in scope
     )
 
-    if imp_done >= max_iters:
+    if terminal_stall_stop:
+        out = {"action": "stop", "stop_reason": terminal_stall_stop}
+    elif imp_done >= max_iters:
         out = {"action": "stop", "stop_reason": "reached max_iterations"}
     elif no_change_streak >= 5:
         out = {"action": "stop", "stop_reason": "no_change streak (5 consecutive)"}

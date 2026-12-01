@@ -448,11 +448,14 @@ every iteration to evaluate the exact state machine (`continue` | `stall_triage`
   iteration; reset to `0` on every `decision:kept` (including `within_noise` keeps); `no_change`
   neither increments nor resets.
   - On the **first** streak of 3 discards (once per run, if ≥2 iterations remain), run **Stall
-    taxonomy** (`rubrics.md`, `decision:no_change`, `basis:stall_triage`) and dispatch:
+    taxonomy** (`rubrics.md`, `decision:no_change`, `basis:stall_triage`) and record
+    `stall_dispatch` on that `iteration_results` row so `stop-check` updates the streak
+    deterministically:
     `artifact_gap` (reset streak & continue), `grader_disagreement` (user approval → snapshot →
-    `AUTO_EXP_REGRADE=1` → check ranking flip → `basis:regraded`), `harness_infra` (fix &
-    void/re-run), `structural` (reorganize / `breadth_pass` / or stop if lever is out of scope),
-    `variance` (stop: `"noise floor reached (stall: variance)"`).
+    `AUTO_EXP_REGRADE=1` → check ranking flip → `basis:regraded`, reset streak if continuing),
+    `harness_infra` (fix & void/re-run, reset streak), `structural` (reorganize / `breadth_pass`,
+    reset streak; or record `stall_dispatch: "out_of_scope"` to stop if the lever sits outside
+    `files_to_optimize`), `variance` (stop: `"noise floor reached (stall: variance)"`).
   - Otherwise stop with `stop_reason: "plateau (3 consecutive discards)"`. Always record
     `plateau_discard_streak` in `final_result`.
 - **`no_change` streak:** stop after **5 consecutive `no_change`** iterations. Every `no_change`
