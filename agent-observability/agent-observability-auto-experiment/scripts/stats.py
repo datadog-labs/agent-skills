@@ -82,8 +82,8 @@ def paired_bootstrap_delta(
     share_le0 = sum(d <= 0 for d in deltas) / resamples
     share_ge0 = sum(d >= 0 for d in deltas) / resamples
     return {
-        "delta": round(observed, 4),
-        "ci_95": (round(lo, 4), round(hi, 4)),
+        "delta": _round_metric(observed),
+        "ci_95": (_round_metric(lo), _round_metric(hi)),
         "p_two_sided": round(min(1.0, 2 * min(share_le0, share_ge0)), 4),
         "n_paired": n,
         "n_moved": n_moved,
@@ -112,9 +112,9 @@ def paired_case_test(best: dict, candidate: dict) -> "dict | None":
     t_case = round(abs(mean_d) / se_case, 4) if se_case > 0 else None
     n_moved = sum(1 for d in diffs if d != 0)
     return {
-        "mean_d": round(mean_d, 4),
-        "sd_d": round(sd_d, 4),
-        "se_case": round(se_case, 6),
+        "mean_d": _round_metric(mean_d),
+        "sd_d": _round_metric(sd_d),
+        "se_case": _round_metric(se_case),
         "t_case": t_case,
         "n_cases": n,
         "n_moved": n_moved,
@@ -152,8 +152,8 @@ def t_two_sample(
         return None
     delta = after_mean - best_mean
     return {
-        "delta": round(delta, 4),
-        "se_diff": round(se_diff, 6),
+        "delta": _round_metric(delta),
+        "se_diff": _round_metric(se_diff),
         "t_stat": round(abs(delta) / se_diff, 4),
         "scope": "two-sample over run means — is the mean different across reps?",
     }
@@ -200,7 +200,17 @@ def noise_floor(per_case_means: dict, resamples: int = BOOTSTRAP_RESAMPLES) -> "
     means.sort()
     lo = means[int(0.025 * resamples)]
     hi = means[min(resamples - 1, int(0.975 * resamples))]
-    return round((hi - lo) / 2, 4)
+    return _round_metric((hi - lo) / 2)
+
+
+def _round_metric(val: float, decimals: int = 6) -> float:
+    """Round metric values without collapsing small non-zero cost_usd values to 0.0."""
+    if val == 0.0:
+        return 0.0
+    rounded = round(val, decimals)
+    if rounded != 0.0:
+        return rounded
+    return float(f"{val:.6g}")
 
 
 def _mean(values: list) -> float:

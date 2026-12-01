@@ -90,6 +90,13 @@ class TestStats(unittest.TestCase):
         self.assertEqual(self.stats.noise_floor({"a": 0.5, "b": 0.5, "c": 0.5}), 0.0)
         self.assertGreater(self.stats.noise_floor({"a": 0.0, "b": 1.0, "c": 0.0, "d": 1.0}), 0.0)
 
+        # Sub-millicent cost_usd metrics must not round to 0.0 in ci_95 or noise_floor
+        micro_base = {f"c{i}": 0.00008 + 0.000005 * (i % 2) for i in range(10)}
+        micro_best = {f"c{i}": 0.00004 + 0.000002 * (i % 2) for i in range(10)}
+        b_micro = self.stats.paired_bootstrap_delta(micro_base, micro_best)
+        self.assertLess(b_micro["ci_95"][1], 0.0)
+        self.assertGreater(self.stats.noise_floor(micro_base), 0.0)
+
 
 class TestLoopHelper(unittest.TestCase):
     def setUp(self) -> None:
