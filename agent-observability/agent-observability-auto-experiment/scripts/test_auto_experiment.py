@@ -679,6 +679,37 @@ class TestHarnessTemplateParity(unittest.TestCase):
                 self.assertAlmostEqual(tok_j["metric_stats"]["cost_usd"]["mean"], 0.002, places=6)
                 self.assertAlmostEqual(tok_j["usage"]["cost_usd_mean"], 0.002, places=6)
 
+            # Verify all-error rep flushes errors.<split>.jsonl before exiting non-zero on BOTH runtimes
+            py_allerr = py_src.replace(
+                'raise NotImplementedError("wire generate to the real code under test")',
+                'raise HarnessError("serving_error", "all-fail boom")',
+            ).replace(
+                'raise NotImplementedError("wire grade to a real ground-truth check or LLM-as-judge call")',
+                'return (1.0, "ok")',
+            )
+            mjs_allerr = mjs_src.replace(
+                'throw new Error("wire generate to the real code under test");',
+                'throw new HarnessError("serving_error", "all-fail boom");',
+            ).replace(
+                'throw new Error("wire grade to a real ground-truth check or LLM-as-judge call");',
+                'return [1.0, "ok"];',
+            )
+            (tdir / "eval_harness_allerr.py").write_text(py_allerr)
+            (tdir / "eval_harness_allerr.mjs").write_text(mjs_allerr)
+            ae_cmds = [("py", [sys.executable, "eval_harness_allerr.py"])]
+            if node_bin:
+                ae_cmds.append(("mjs", [node_bin, "eval_harness_allerr.mjs"]))
+            for label, cmd in ae_cmds:
+                err_file = tdir / "holdout" / "errors.test.jsonl"
+                if err_file.exists():
+                    err_file.unlink()
+                r_ae = run(cmd, {"AUTO_EXP_SPLIT": "test", "AUTO_EXP_DATASET_ID": "ds-test", "AUTO_EXP_RUNS": "3"})
+                self.assertNotEqual(r_ae.returncode, 0)
+                self.assertTrue(err_file.exists(), f"{label}: errors sidecar not flushed on all-error rep")
+                ae_rows = [json.loads(l) for l in err_file.read_text().splitlines() if l.strip()]
+                self.assertEqual(len(ae_rows), 5)
+                self.assertTrue(all(e["failure_class"] == "serving_error" for e in ae_rows))
+
             if node_bin:
                 for sp in ("test", "select"):
                     py_j, mjs_j = outputs[("py", sp)], outputs[("mjs", sp)]

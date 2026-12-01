@@ -737,6 +737,15 @@ def main() -> None:
     run_means: list[float] = []
     excluded = 0
 
+    def _flush_errors(errs: list[dict]) -> None:
+        if errs:
+            ERRORS.parent.mkdir(parents=True, exist_ok=True)
+            with ERRORS.open("w") as out:
+                for row in errs:
+                    out.write(json.dumps(row) + "\n")
+        elif ERRORS.exists():
+            ERRORS.unlink()  # a clean run must not leave a previous run's errors behind
+
     if REGRADE:
         results, errors = _regrade(RESULTS)
         all_results, all_errors = results, errors
@@ -750,7 +759,9 @@ def main() -> None:
         excluded_per_rep: list[int] = []
         for rep in range(RUNS):
             results, errors, rep_excluded = _one_pass(lines, rep)
+            all_errors.extend(errors)
             if not results:
+                _flush_errors(all_errors)
                 raise SystemExit(
                     f"no scoreable lines on rep {rep} — cannot compute a mean (do NOT fabricate "
                     f"one); {len(errors)} attempts errored, {rep_excluded} lines excluded"
@@ -758,8 +769,8 @@ def main() -> None:
             excluded_per_rep.append(rep_excluded)
             run_means.append(sum(r["score"] for r in results) / len(results))
             all_results.extend(results)
-            all_errors.extend(errors)
         if len(set(excluded_per_rep)) > 1:
+            _flush_errors(all_errors)
             raise SystemExit(
                 f"inconsistent excluded counts across reps ({excluded_per_rep}): `excluded` is "
                 "non-target filtering and must be deterministic across passes (raise HarnessError "
@@ -768,6 +779,7 @@ def main() -> None:
         excluded = excluded_per_rep[0]
 
     if not run_means:
+        _flush_errors(all_errors)
         raise SystemExit("no usable passes — cannot compute a mean (do NOT fabricate one)")
 
     # EVERY rep's rows are kept, not just the last pass's. During AUTO_EXP_REGRADE=1, if any row
@@ -782,12 +794,7 @@ def main() -> None:
     with write_target.open("w") as out:
         for row in all_results:
             out.write(json.dumps(row) + "\n")
-    if all_errors:
-        with ERRORS.open("w") as out:
-            for row in all_errors:
-                out.write(json.dumps(row) + "\n")
-    elif ERRORS.exists():
-        ERRORS.unlink()  # a clean run must not leave a previous run's errors behind
+    _flush_errors(all_errors)
 
     # Per-case mean across that case's USABLE reps. A case whose reps all errored is absent here,
     # and therefore out of the denominator for this variant — the mechanism audit compares the

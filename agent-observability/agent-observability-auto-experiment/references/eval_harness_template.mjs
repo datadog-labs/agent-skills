@@ -630,6 +630,15 @@ async function main() {
   let runMeans = [];
   let excluded = 0;
 
+  const flushErrors = (errs) => {
+    if (errs.length) {
+      fs.mkdirSync(path.dirname(ERRORS), { recursive: true });
+      fs.writeFileSync(ERRORS, errs.map((r) => JSON.stringify(r)).join("\n") + "\n");
+    } else if (fs.existsSync(ERRORS)) {
+      fs.unlinkSync(ERRORS);
+    }
+  };
+
   if (REGRADE) {
     const [results, errors] = await regrade(RESULTS);
     allResults = results;
@@ -645,7 +654,9 @@ async function main() {
     const excludedPerRep = [];
     for (let rep = 0; rep < RUNS; rep += 1) {
       const [results, errors, exc] = await onePass(lines, rep);
+      allErrors = allErrors.concat(errors);
       if (results.length === 0) {
+        flushErrors(allErrors);
         console.error(
           `no scoreable lines on rep ${rep} — cannot compute a mean (do NOT fabricate one); ` +
             `${errors.length} attempts errored, ${exc} lines excluded`,
@@ -655,9 +666,9 @@ async function main() {
       excludedPerRep.push(exc);
       runMeans.push(mean(results.map((r) => r.score)));
       allResults = allResults.concat(results);
-      allErrors = allErrors.concat(errors);
     }
     if (new Set(excludedPerRep).size > 1) {
+      flushErrors(allErrors);
       console.error(
         `inconsistent excluded counts across reps (${JSON.stringify(excludedPerRep)}): \`excluded\` ` +
           "is non-target filtering and must be deterministic across passes (throw HarnessError for " +
@@ -669,6 +680,7 @@ async function main() {
   }
 
   if (runMeans.length === 0) {
+    flushErrors(allErrors);
     console.error("no usable passes — cannot compute a mean (do NOT fabricate one)");
     process.exit(1);
   }
@@ -681,11 +693,7 @@ async function main() {
       ? path.join(path.dirname(RESULTS), `${path.basename(RESULTS, path.extname(RESULTS))}.regrade_partial.jsonl`)
       : RESULTS;
   fs.writeFileSync(writeTarget, allResults.map((r) => JSON.stringify(r)).join("\n") + "\n");
-  if (allErrors.length) {
-    fs.writeFileSync(ERRORS, allErrors.map((r) => JSON.stringify(r)).join("\n") + "\n");
-  } else if (fs.existsSync(ERRORS)) {
-    fs.unlinkSync(ERRORS);
-  }
+  flushErrors(allErrors);
 
   const perCase = new Map();
   for (const row of allResults) {
