@@ -702,7 +702,9 @@ def cmd_decide(args: argparse.Namespace) -> None:
                 f"all truncated increased ({best_a.get('truncated', 0)} -> {cand_a.get('truncated', 0)}) — check clipping"
             )
         case_count = max(1, best_a["scored"] + best_a.get("errored_cases", 0))
-        if cand_a["errored"] > best_a["errored"] + max(1, int(0.05 * case_count)):
+        b_err_cases = best_a.get("errored_cases", best_a["errored"])
+        c_err_cases = cand_a.get("errored_cases", cand_a["errored"])
+        if c_err_cases > b_err_cases + max(1, int(0.05 * case_count)):
             void_error = True
         _, _, diff_gap = _paired_full_disagreement(ba_t["per_case_means"], ca_t["per_case_means"])
         if diff_gap > min_delta:
@@ -814,7 +816,9 @@ def cmd_decide(args: argparse.Namespace) -> None:
                 f"{name} truncated increased ({b.get('truncated', 0)} -> {c.get('truncated', 0)}) — check clipping"
             )
         case_count = max(1, b["scored"] + b.get("errored_cases", 0))
-        if c["errored"] > b["errored"] + max(1, int(0.05 * case_count)):
+        b_err_cases = b.get("errored_cases", b["errored"])
+        c_err_cases = c.get("errored_cases", c["errored"])
+        if c_err_cases > b_err_cases + max(1, int(0.05 * case_count)):
             void_error = True
         _, _, diff_gap = _paired_full_disagreement(bt_m["per_case_means"], ct_m["per_case_means"])
         if diff_gap > min_delta:

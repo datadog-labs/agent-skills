@@ -229,6 +229,16 @@ class TestLoopHelper(unittest.TestCase):
         r_ov = _run_helper(["decide", "--best-val", bv, "--cand-val", cv, "--best-test", bt, "--cand-test", ct_flat, "--min-delta", "0.02"])
         self.assertEqual(json.loads(r_ov.stdout)["basis"], "overfit")
 
+        # void_error_profile compares distinct errored_cases against case_count (not multi-rep attempts):
+        # 1 flaky case failing on 3 reps (errored=3, errored_cases=1) on a 10-case split stays <= max(1, 0.05*10),
+        # while 2 distinct errored cases (errored_cases=2) voids the iteration.
+        ct_flaky1 = self._wj("ct_flaky1.json", {**cand, "dataset_id": "t1", "errored": 3, "errored_cases": 1})
+        r_f1 = _run_helper(["decide", "--best-val", bv, "--cand-val", cv, "--best-test", bt, "--cand-test", ct_flaky1, "--min-delta", "0.02"])
+        self.assertEqual(json.loads(r_f1.stdout)["decision"], "kept")
+        ct_flaky2 = self._wj("ct_flaky2.json", {**cand, "dataset_id": "t1", "errored": 2, "errored_cases": 2})
+        r_f2 = _run_helper(["decide", "--best-val", bv, "--cand-val", cv, "--best-test", bt, "--cand-test", ct_flaky2, "--min-delta", "0.02"])
+        self.assertEqual(json.loads(r_f2.stdout)["basis"], "void_error_profile")
+
         # all_rows mode
         r_all = _run_helper(["decide", "--split-mode", "all_rows", "--best-all", bv, "--cand-all", cv, "--min-delta", "0.02"])
         self.assertTrue(json.loads(r_all.stdout)["in_sample_warning"])

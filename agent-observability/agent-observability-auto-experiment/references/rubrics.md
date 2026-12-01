@@ -660,7 +660,7 @@ artifact:
 - **Denominator guard, three-valued:**
   - **`excluded` must be identical** across best and candidate on both splits. A change in
     `excluded` means the code dropped hard cases out of the eval set → discard (`basis:audit_failed`).
-  - **`errored` may differ**, but if `errored_candidate > errored_best + max(1, 0.05 × case_count)`,
+  - **`errored` may differ**, but if `errored_cases_candidate > errored_cases_best + max(1, 0.05 × case_count)`,
     the error profile diverged grossly → void and re-run; if the re-run also diverges, record
     `no_change` with `basis:void_error_profile`.
   - **Diff on the paired set.** Compute the delta over `ids_scored_best ∩ ids_scored_candidate`
