@@ -184,6 +184,9 @@ class TestLoopHelper(unittest.TestCase):
         dup_split = self.tdir / "dup_id.jsonl"
         dup_split.write_text(json.dumps({"id": "same", "input": "a"}) + "\n" + json.dumps({"id": "same", "input": "b"}) + "\n")
         self.assertNotEqual(_run_helper(["audit-corpus", "--splits", f"val={dup_split}"]).returncode, 0)
+        empty_split = self.tdir / "empty.jsonl"
+        empty_split.write_text("")
+        self.assertNotEqual(_run_helper(["audit-corpus", "--splits", f"val={empty_split}"]).returncode, 0)
 
     def test_calibrate_distribution_memorization_and_verify_mean(self) -> None:
         r = _run_helper(["calibrate", "--val-stdev", "0.02", "--test-stdev", "0.05", "--max-runs", "5", "--judge-flip-rate", "0.01", "--guardrails-json", '{"cost_usd":{"baseline":0.02,"stdev":0.001}}'])
@@ -417,6 +420,11 @@ class TestLoopHelper(unittest.TestCase):
         cfg_sel_leak["test_dataset_id"] = None
         cfg_sel_leak["final_result"]["test"]["dataset_id"] = "s1"
         cfg.write_text(json.dumps(cfg_sel_leak))
+        self.assertNotEqual(_run_helper(["verify-final", "--config", str(cfg)]).returncode, 0)
+
+        cfg_bool = json.loads(cfg.read_text())
+        cfg_bool["final_result"]["test"]["case_count"] = True
+        cfg.write_text(json.dumps(cfg_bool))
         self.assertNotEqual(_run_helper(["verify-final", "--config", str(cfg)]).returncode, 0)
 
         # verify-final in all_rows mode rejects missing final_result.all and accepts a complete block

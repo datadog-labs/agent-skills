@@ -281,6 +281,8 @@ def cmd_audit_corpus(args: argparse.Namespace) -> None:
             raise SystemExit(f"expected name=path for --splits, got {spec!r}")
         name, path_str = spec.split("=", 1)
         rows = _read_jsonl(Path(path_str))
+        if not rows:
+            errors.append(f"{name}: split file is empty (0 rows)")
         ids: set[str] = set()
         dup_ids: set[str] = set()
         missing_id = 0
@@ -1594,7 +1596,7 @@ def cmd_render_narrative(args: argparse.Namespace) -> None:
     for row in rows:
         it = row.get("iteration", 0)
         layer = str(row.get("lever_layer") or "—")
-        change = str(row.get("change") or ("baseline" if it == 0 else "")).replace("|", "/")[:60]
+        change = str(row.get("change") or ("baseline" if it == 0 else "")).replace("\r", " ").replace("\n", " ").replace("|", "/")[:60]
         basis = row.get("basis") or row.get("decision") or "—"
         sha = str(row.get("sha") or "")[:7] or "—"
         usage = row.get("usage") or {}
@@ -1643,13 +1645,13 @@ def cmd_verify_final(args: argparse.Namespace) -> None:
 
     def _check_case_count(blk: dict, expected_n: object, label: str) -> None:
         actual = blk.get("case_count")
-        if not isinstance(actual, int) or actual <= 0:
+        if isinstance(actual, bool) or not isinstance(actual, int) or actual <= 0:
             errors.append(f"{label}.case_count ({actual}) must be a positive integer")
             return
-        if isinstance(expected_n, int) and actual > expected_n:
+        if isinstance(expected_n, int) and not isinstance(expected_n, bool) and actual > expected_n:
             errors.append(f"{label}.case_count ({actual}) exceeds expected split size ({expected_n})")
         split_n = blk.get("split_case_count")
-        if isinstance(expected_n, int) and split_n is not None and split_n != expected_n:
+        if isinstance(expected_n, int) and not isinstance(expected_n, bool) and split_n is not None and (isinstance(split_n, bool) or split_n != expected_n):
             errors.append(f"{label}.split_case_count ({split_n}) != expected ({expected_n})")
 
     if cfg.get("split_mode") == "all_rows":
