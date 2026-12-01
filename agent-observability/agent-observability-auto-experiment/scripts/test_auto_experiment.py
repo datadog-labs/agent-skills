@@ -231,6 +231,16 @@ class TestLoopHelper(unittest.TestCase):
         r_ov = _run_helper(["decide", "--best-val", bv, "--cand-val", cv, "--best-test", bt, "--cand-test", ct_flat, "--min-delta", "0.02"])
         self.assertEqual(json.loads(r_ov.stdout)["basis"], "overfit")
 
+        # Float-dust delta (~1e-16) must stay flat (discarded/within_noise, delta_sign:zero)
+        cv_dust = self._wj("cv_dust.json", {**base, "mean": base["mean"] + 1e-16})
+        ct_dust = self._wj("ct_dust.json", {**base, "dataset_id": "t1", "mean": base["mean"] + 1e-16})
+        r_dust = _run_helper(["decide", "--best-val", bv, "--cand-val", cv_dust, "--best-test", bt, "--cand-test", ct_dust, "--min-delta", "0.02"])
+        dec_dust = json.loads(r_dust.stdout)
+        self.assertEqual((dec_dust["decision"], dec_dust["basis"]), ("discarded", "within_noise"))
+        dust_path = self._wj("dust_res.json", {**dec_dust, "test": {**dec_dust["test"], "delta": 1e-16}})
+        r_bt_dust = _run_helper(["build-tags", "--result", dust_path, "--iteration", "1", "--sha", "a" * 40, "--decision", "discarded", "--time-start-ms", "1000", "--time-end-ms", "2000"])
+        self.assertIn("delta_sign:zero", json.loads(r_bt_dust.stdout))
+
         # void_error_profile compares distinct errored_cases against case_count (not multi-rep attempts):
         # 1 flaky case failing on 3 reps (errored=3, errored_cases=1) on a 10-case split stays <= max(1, 0.05*10),
         # while 2 distinct errored cases (errored_cases=2) voids the iteration.

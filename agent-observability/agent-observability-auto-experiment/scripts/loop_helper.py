@@ -43,6 +43,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 REFERENCE_FIELDS = ("expected_output", "reference", "gold", "label")
 WORD_RE = re.compile(r"[a-z0-9_]+")
+FLOAT_EPS = 1e-12
 
 
 def _load_stats():
@@ -710,8 +711,8 @@ def cmd_decide(args: argparse.Namespace) -> None:
         if diff_gap > min_delta:
             audit_failed_reasons.append(f"all paired-vs-full delta gap {diff_gap:.4f} > min_delta {min_delta:.4f}")
 
-        up = dir_sign(delta) > 0
-        down_sig = dir_sign(delta) < 0 and sig
+        up = dir_sign(delta) > FLOAT_EPS
+        down_sig = dir_sign(delta) < -FLOAT_EPS and sig
         if void_error:
             decision, is_best, basis = "no_change", False, "void_error_profile"
         elif audit_failed_reasons:
@@ -827,9 +828,9 @@ def cmd_decide(args: argparse.Namespace) -> None:
             audit_failed_reasons.append(f"{name} paired-vs-full delta gap {diff_gap:.4f} > min_delta {min_delta:.4f}")
 
     # Precedence: audit_failed > guardrail_regression > memorized > regression > overfit > unreplicated > significant > within_noise
-    val_up = dir_sign(val_delta) > 0
-    test_up = dir_sign(test_delta) > 0
-    test_down_sig = dir_sign(test_delta) < 0 and test_sig
+    val_up = dir_sign(val_delta) > FLOAT_EPS
+    test_up = dir_sign(test_delta) > FLOAT_EPS
+    test_down_sig = dir_sign(test_delta) < -FLOAT_EPS and test_sig
 
     if void_error:
         decision, is_best, basis = "no_change", False, "void_error_profile"
@@ -1042,7 +1043,7 @@ def cmd_pool_confirm(args: argparse.Namespace) -> None:
         and abs(paired_delta) >= min_delta
     )
 
-    if dir_delta <= 0 or dir_paired_delta <= 0 or held_score_regressed or denominator_artifact:
+    if dir_delta <= FLOAT_EPS or dir_paired_delta <= FLOAT_EPS or held_score_regressed or denominator_artifact:
         rec = "do_not_merge_regression"
     elif not case_sig:
         rec = "do_not_merge_within_noise"
@@ -1130,7 +1131,7 @@ def _build_tags_list(
     if iteration > 0:
         tblock = res[split] if split in res else res.get("test") or res.get("all") or {}
         delta = float(tblock.get("delta", 0.0))
-        sign = "pos" if delta > 0 else ("neg" if delta < 0 else "zero")
+        sign = "pos" if delta > FLOAT_EPS else ("neg" if delta < -FLOAT_EPS else "zero")
         t_stat = "null" if tblock.get("t_stat") is None else f"{tblock['t_stat']:.4f}"
         tags.extend([
             f"delta_vs_best:{abs(delta):.4f}",
@@ -1141,7 +1142,7 @@ def _build_tags_list(
         ])
         if sm in ("val_test", "three_way"):
             gap = float(res.get("overfit_gap", 0.0))
-            gsign = "pos" if gap > 0 else ("neg" if gap < 0 else "zero")
+            gsign = "pos" if gap > FLOAT_EPS else ("neg" if gap < -FLOAT_EPS else "zero")
             tags.extend([f"overfit_gap:{abs(gap):.4f}", f"overfit_gap_sign:{gsign}"])
 
     for g in res.get("guardrails") or []:
