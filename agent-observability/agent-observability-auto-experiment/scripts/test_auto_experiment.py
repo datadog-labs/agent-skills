@@ -629,11 +629,13 @@ class TestHarnessTemplateParity(unittest.TestCase):
 
             outputs = {}
             for label, cmd in cmds:
-                # Guards must fail
+                # Guards must fail (including invalid non-numeric AUTO_EXP_RUNS / AUTO_EXP_WORKERS)
                 self.assertNotEqual(run(cmd, {"AUTO_EXP_DATASET_ID": "ds-test"}).returncode, 0)
                 self.assertNotEqual(run(cmd, {"AUTO_EXP_SPLIT": "test", "AUTO_EXP_DATASET_ID": "ds-test", "AUTO_EXP_DATA": str(tdir / "holdout/cache/ds-test.jsonl")}).returncode, 0)
                 self.assertNotEqual(run(cmd, {"AUTO_EXP_SPLIT": "test", "AUTO_EXP_DATASET_ID": "ds-val"}).returncode, 0)
                 self.assertNotEqual(run(cmd, {"AUTO_EXP_SPLIT": "select", "AUTO_EXP_DATASET_ID": "ds-test"}).returncode, 0)
+                self.assertNotEqual(run(cmd, {"AUTO_EXP_SPLIT": "test", "AUTO_EXP_DATASET_ID": "ds-test", "AUTO_EXP_RUNS": "abc"}).returncode, 0)
+                self.assertNotEqual(run(cmd, {"AUTO_EXP_SPLIT": "test", "AUTO_EXP_DATASET_ID": "ds-test", "AUTO_EXP_WORKERS": "abc"}).returncode, 0)
 
                 # Full run with AUTO_EXP_WORKERS=4 on test + select
                 for sp, ds in (("test", "ds-test"), ("select", "ds-sel")):
@@ -681,13 +683,14 @@ class TestHarnessTemplateParity(unittest.TestCase):
                 self.assertEqual(len(orig_rows), 9, f"{label}: partial regrade overwrote stored outputs!")
                 self.assertTrue((tdir / "holdout" / "eval_results.test.regrade_partial.jsonl").exists())
 
-                # Same protection when AUTO_EXP_RESULTS points at a custom path!
+                # Same protection when AUTO_EXP_RESULTS points at a custom path (errors sidecar stays adjacent too)!
                 custom_rg = tdir / "holdout" / f"custom_{label}.jsonl"
                 shutil.copy(tdir / "holdout" / "eval_results.test.jsonl", custom_rg)
                 rg_cust = run(cmd, {"AUTO_EXP_SPLIT": "test", "AUTO_EXP_DATASET_ID": "ds-test", "AUTO_EXP_REGRADE": "1", "AUTO_EXP_RESULTS": str(custom_rg)})
                 self.assertEqual(rg_cust.returncode, 0, rg_cust.stderr)
                 self.assertEqual(len([l for l in custom_rg.read_text().splitlines() if l.strip()]), 9)
                 self.assertTrue((tdir / "holdout" / f"custom_{label}.regrade_partial.jsonl").exists())
+                self.assertTrue((tdir / "holdout" / f"custom_{label}.errors.jsonl").exists())
 
             # Verify out-of-range / NaN / plain exception from grade() is recorded as judge_error (not harness_error or crash)
             py_badscore = py_wired.replace(

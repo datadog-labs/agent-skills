@@ -73,16 +73,28 @@ const DATA =
   DATA_OVERRIDE || (DATASET_ID ? path.join(OUT_DIR, "cache", `${DATASET_ID}.jsonl`) : "");
 const RESULTS_OVERRIDE = (process.env.AUTO_EXP_RESULTS || "").trim();
 const RESULTS = RESULTS_OVERRIDE || path.join(OUT_DIR, `eval_results.${SPLIT}.jsonl`);
-const ERRORS = path.join(OUT_DIR, `errors.${SPLIT}.jsonl`);
+const ERRORS = RESULTS_OVERRIDE
+  ? path.join(path.dirname(RESULTS), `${path.basename(RESULTS, path.extname(RESULTS))}.errors.jsonl`)
+  : path.join(OUT_DIR, `errors.${SPLIT}.jsonl`);
 
 const REGRADE = !["", "0", "false", "False"].includes((process.env.AUTO_EXP_REGRADE || "").trim());
 
+function parsePositiveIntEnv(name, defaultVal) {
+  const raw = (process.env[name] || "").trim();
+  if (!raw) return defaultVal;
+  if (!/^-?\d+$/.test(raw)) {
+    console.error(`${name} must be an integer, got ${JSON.stringify(raw)}`);
+    process.exit(1);
+  }
+  return parseInt(raw, 10);
+}
+
 // Floor of 3 (the pilot value); the orchestrator owns the upper cap (`max_runs`, default 5).
-const RUNS = Math.max(3, parseInt(process.env.AUTO_EXP_RUNS || "3", 10));
+const RUNS = Math.max(3, parsePositiveIntEnv("AUTO_EXP_RUNS", 3));
 
 // Optional per-pass concurrency (default 1 = sequential). Set AUTO_EXP_WORKERS=4..8 for I/O-bound
 // LLM calls so agents do not have to rewrite this harness for concurrency. Row order is preserved.
-const WORKERS = Math.max(1, parseInt(process.env.AUTO_EXP_WORKERS || "1", 10));
+const WORKERS = Math.max(1, parsePositiveIntEnv("AUTO_EXP_WORKERS", 1));
 
 // The EVALUATOR text (config `evaluators` field) — NEVER `goal`.
 const EVALUATORS =
@@ -280,6 +292,7 @@ function referenceText(line) {
     const value = line[field];
     if (value === undefined || value === null || value === "") continue;
     if (Array.isArray(value) && value.length === 0) continue;
+    if (typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0) continue;
     return typeof value === "string" ? value : JSON.stringify(value);
   }
   return null;

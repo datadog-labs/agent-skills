@@ -966,20 +966,23 @@ def _row_metric_value(row: dict, target: str, prices: dict | None = None) -> flo
         return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
     if target == "cost_usd":
         usage = row.get("usage") if isinstance(row.get("usage"), dict) else {}
-        if isinstance(usage.get("cost_usd"), (int, float)):
+        if isinstance(usage.get("cost_usd"), (int, float)) and not isinstance(usage.get("cost_usd"), bool):
             return float(usage["cost_usd"])
-        if prices and row.get("model") in prices:
-            rate = prices[row["model"]]
+        rate = prices.get(row.get("model")) if isinstance(prices, dict) and row.get("model") else None
+        if isinstance(rate, dict):
             in_tok = usage.get("input_tokens")
             out_tok = usage.get("output_tokens")
-            if isinstance(in_tok, (int, float)) and isinstance(out_tok, (int, float)):
+            if (
+                isinstance(in_tok, (int, float)) and not isinstance(in_tok, bool)
+                and isinstance(out_tok, (int, float)) and not isinstance(out_tok, bool)
+            ):
                 total = (
                     float(in_tok) * float(rate.get("input_per_token", 0.0))
                     + float(out_tok) * float(rate.get("output_per_token", 0.0))
                 )
-                if isinstance(usage.get("cache_read_tokens"), (int, float)):
+                if isinstance(usage.get("cache_read_tokens"), (int, float)) and not isinstance(usage.get("cache_read_tokens"), bool):
                     total += float(usage["cache_read_tokens"]) * float(rate.get("cache_read_per_token", 0.0))
-                if isinstance(usage.get("cache_write_tokens"), (int, float)):
+                if isinstance(usage.get("cache_write_tokens"), (int, float)) and not isinstance(usage.get("cache_write_tokens"), bool):
                     total += float(usage["cache_write_tokens"]) * float(rate.get("cache_write_per_token", 0.0))
                 return total
         return None

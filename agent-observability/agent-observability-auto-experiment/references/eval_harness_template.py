@@ -101,7 +101,11 @@ DATA = (
 )
 _RESULTS_OVERRIDE = (os.environ.get("AUTO_EXP_RESULTS") or "").strip()
 RESULTS = Path(_RESULTS_OVERRIDE) if _RESULTS_OVERRIDE else (OUT_DIR / f"eval_results.{SPLIT}.jsonl")
-ERRORS = OUT_DIR / f"errors.{SPLIT}.jsonl"
+ERRORS = (
+    RESULTS.with_name(f"{RESULTS.stem}.errors.jsonl")
+    if _RESULTS_OVERRIDE
+    else (OUT_DIR / f"errors.{SPLIT}.jsonl")
+)
 
 # Re-grade stored outputs instead of running the code under test. See the module docstring.
 REGRADE = os.environ.get("AUTO_EXP_REGRADE", "").strip() not in ("", "0", "false", "False")
