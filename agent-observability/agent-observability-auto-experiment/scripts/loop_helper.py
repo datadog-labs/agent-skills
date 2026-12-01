@@ -153,6 +153,9 @@ def cmd_split(args: argparse.Namespace) -> None:
         }))
         return
 
+    if not args.val_out or not args.test_out:
+        raise SystemExit("val_test/three_way split requires --val-out and --test-out")
+
     strat_key, strata_labels = _pick_stratify_key(rows, args.stratify_by)
     grouped: dict[str, list[dict]] = {}
     for row, label in zip(rows, strata_labels):
@@ -235,7 +238,7 @@ def cmd_split(args: argparse.Namespace) -> None:
             group,
             key=lambda r: hashlib.sha256(f"{args.seed}:{r.get('id')}".encode()).hexdigest(),
         )
-        n_test = max(1, round(len(ranked) * (1.0 - ratio))) if len(ranked) >= 2 else 0
+        n_test = min(len(ranked) - 1, max(1, round(len(ranked) * (1.0 - ratio)))) if len(ranked) >= 2 else 0
         n_val = len(ranked) - n_test
         g_val = [{**r, "split": "val"} for r in ranked[:n_val]]
         g_test = [{**r, "split": "test"} for r in ranked[n_val:]]
@@ -1673,9 +1676,9 @@ def main() -> None:
 
     sp = sub.add_parser("split")
     sp.add_argument("--input", required=True)
-    sp.add_argument("--val-out", required=True)
+    sp.add_argument("--val-out")
     sp.add_argument("--select-out")
-    sp.add_argument("--test-out", required=True)
+    sp.add_argument("--test-out")
     sp.add_argument("--all-out")
     sp.add_argument("--seed", type=int, default=0)
     sp.add_argument("--stratify-by")

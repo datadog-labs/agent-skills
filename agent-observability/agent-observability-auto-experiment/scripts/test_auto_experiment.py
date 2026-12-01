@@ -118,15 +118,24 @@ class TestLoopHelper(unittest.TestCase):
         r = _run_helper(["split", "--input", str(tiny), "--val-out", str(self.tdir / "v.jsonl"), "--test-out", str(self.tdir / "t.jsonl")])
         self.assertNotEqual(r.returncode, 0)
 
-        # 10-29 -> all_rows: omitting --all-out must error; passing --all-out writes the file
+        # 10-29 -> all_rows: omitting --all-out must error; passing --all-out alone works (no --val-out/--test-out required)
         small = self.tdir / "small.jsonl"
         small.write_text("".join(json.dumps({"id": f"i{i}", "input": "x"}) + "\n" for i in range(20)))
-        r_no_out = _run_helper(["split", "--input", str(small), "--val-out", str(self.tdir / "v.jsonl"), "--test-out", str(self.tdir / "t.jsonl")])
+        r_no_out = _run_helper(["split", "--input", str(small)])
         self.assertNotEqual(r_no_out.returncode, 0)
-        r = _run_helper(["split", "--input", str(small), "--val-out", str(self.tdir / "v.jsonl"), "--test-out", str(self.tdir / "t.jsonl"), "--all-out", str(self.tdir / "a.jsonl")])
+        r = _run_helper(["split", "--input", str(small), "--all-out", str(self.tdir / "a.jsonl")])
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout)["split_mode"], "all_rows")
         self.assertTrue((self.tdir / "a.jsonl").exists())
+
+        # Low --ratio on 2-row strata still guarantees n_val >= 1 per stratum
+        pairs_corp = self.tdir / "pairs.jsonl"
+        pairs_corp.write_text("".join(json.dumps({"id": f"p{i}", "input": "x", "grp": f"g{i // 2}"}) + "\n" for i in range(30)))
+        r_low = _run_helper(["split", "--input", str(pairs_corp), "--stratify-by", "grp", "--ratio", "0.05", "--val-out", str(self.tdir / "lv.jsonl"), "--test-out", str(self.tdir / "lt.jsonl")])
+        self.assertEqual(r_low.returncode, 0, r_low.stderr)
+        sp_low = json.loads(r_low.stdout)
+        self.assertGreater(sp_low["val_case_count"], 0)
+        self.assertGreater(sp_low["test_case_count"], 0)
 
         # 120 -> three-way stratified, AND explicit --ratio 0.7 is honored (not rewritten to 0.5)
         corp = self.tdir / "corp.jsonl"
