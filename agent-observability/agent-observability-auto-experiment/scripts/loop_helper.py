@@ -482,12 +482,24 @@ def cmd_check_climbability(args: argparse.Namespace) -> None:
         val_mean = float(v_stats["mean"])
         gap = abs(val_mean - test_mean)
         t_pop = stats.t_two_sample(test_mean, float(t_stats["stdev"]), val_mean, float(v_stats["stdev"]), int(t_stats["runs"]), int(v_stats["runs"]))
-        if t_pop is not None:
-            threshold = round(2.0 * t_pop["se_diff"], 6)
+        se_runs = float(t_pop["se_diff"]) if t_pop is not None else 0.0
+        # val and test are independent draws of CASES, so baseline agreement must account for
+        # case-to-case sampling error (not only run-to-run jitter).
+        v_vals = [float(v) for v in v_stats["per_case_means"].values()]
+        t_vals = [float(v) for v in pcm.values()]
+        if len(v_vals) >= 2 and len(t_vals) >= 2:
+            vm = sum(v_vals) / len(v_vals)
+            tm = sum(t_vals) / len(t_vals)
+            v_var = sum((x - vm) ** 2 for x in v_vals) / (len(v_vals) - 1)
+            t_var = sum((x - tm) ** 2 for x in t_vals) / (len(t_vals) - 1)
+            se_cases = math.sqrt(v_var / len(v_vals) + t_var / len(t_vals))
+            threshold = round(2.0 * max(se_cases, se_runs), 6)
+        elif t_pop is not None:
+            threshold = round(2.0 * se_runs, 6)
         else:
             nf_val = stats.noise_floor(v_stats["per_case_means"]) or 0.0
             threshold = round(max(nf_val, nf_test or 0.0), 6)
-        agree = gap <= threshold
+        agree = gap <= threshold + FLOAT_EPS
         pop_check = {
             "agree": agree,
             "val_mean": round(val_mean, 6),

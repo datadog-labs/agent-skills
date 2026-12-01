@@ -293,9 +293,18 @@ class TestLoopHelper(unittest.TestCase):
         self.assertEqual(sig["failing"]["numeric_means"]["retrieved_count"], 0.0)
         self.assertEqual(sig["failing_traces_to_inspect"][0]["apm_trace_id"], "apm_99")
 
-        # check-climbability
+        # check-climbability: normal 1-case sampling difference between val and test with small
+        # run-to-run stdev (0.002) must still agree via case-level SE (not false-fail on run SE)
         r_cc = _run_helper(["check-climbability", "--val-stdout", bv, "--test-stdout", bt, "--min-shippable-delta", "0.50"])
         self.assertEqual(json.loads(r_cc.stdout)["preflight"], "GO")
+        v_pop = self._wj("v_pop.json", {**base, "mean": 0.60, "stdev": 0.002, "per_case_means": {f"v{i}": (1.0 if i < 18 else 0.0) for i in range(30)}})
+        t_pop_ok = self._wj("t_pop_ok.json", {**base, "dataset_id": "t1", "mean": 0.65, "stdev": 0.002, "per_case_means": {f"t{i}": (1.0 if i < 13 else 0.0) for i in range(20)}})
+        t_pop_bad = self._wj("t_pop_bad.json", {**base, "dataset_id": "t1", "mean": 0.15, "stdev": 0.002, "per_case_means": {f"t{i}": (1.0 if i < 3 else 0.0) for i in range(20)}})
+        cc_ok = json.loads(_run_helper(["check-climbability", "--val-stdout", v_pop, "--test-stdout", t_pop_ok, "--min-shippable-delta", "0.35"]).stdout)
+        self.assertTrue(cc_ok["population_check"]["agree"])
+        cc_bad = json.loads(_run_helper(["check-climbability", "--val-stdout", v_pop, "--test-stdout", t_pop_bad, "--min-shippable-delta", "0.35"]).stdout)
+        self.assertFalse(cc_bad["population_check"]["agree"])
+        self.assertTrue(cc_bad["population_check"]["needs_redraw"])
 
         # record + stop-check (2 prompt discards with code in scope -> require_non_prompt_lever=True!)
         cfg = self.tdir / "config.json"
