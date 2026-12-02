@@ -28,7 +28,7 @@ eval harness, and Datadog MCP or `pup`).
 | `references/eval_audit.md` | Read at Step 2.2 | Three pre-climb gates: Gate 1 (harness trust), Gate 2 (zero triage), Gate 3 (climbability) |
 | `references/reporting.md` | Read at Step 2.4 / Final Report | LLM-Obs `auto_experiment_score` + per-case `auto_experiment_case_score` contracts, tag normalization, `narrative.md`, final report |
 | `references/eval_harness_template.{py,mjs}` | Copy only the matching runtime at Step 2 | Language-parity harness skeletons (`generate` on redacted row, `grade` on full row, `AUTO_EXP_SPLIT`, `AUTO_EXP_WORKERS`, `AUTO_EXP_REGRADE`) |
-| `scripts/stats.py` & `scripts/loop_helper.py` | **Copy with `cp` — never `Read` their source code; use `loop_helper.py <subcmd> --help` for flags** | Deterministic CLI for `split`, `audit-corpus`, `summarize-signals`, `verify-mean`, `check-climbability`, `calibrate`, `check-memorization`, `distribution`, `audit`, `decide`, `pool-confirm`, `record`, `stop-check`, `build-tags`, `submit-payload`, `case-payloads`, `render-narrative`, `verify-final` |
+| `scripts/stats.py` & `scripts/loop_helper.py` | **Copy with `cp` — never `Read` their source code; use `loop_helper.py <subcmd> --help` for flags** | Deterministic CLI for `split`, `audit-corpus`, `summarize-signals`, `verify-mean`, `check-climbability`, `calibrate`, `check-memorization`, `distribution`, `audit`, `decide`, `pool-confirm`, `record`, `stop-check`, `build-tags`, `submit-payload`, `case-payloads`, `render-narrative`, `finish-iteration`, `verify-final` |
 
 **Split vocabulary:** This skill names the two splits **`val`** (the 70% search/analysis split —
 equivalent to **`train`** in standard ML / Anthropic's `eval-hillclimb.md`, read by census,
@@ -405,20 +405,22 @@ which layer changed. Commit on the scratch branch, then run before spending a fu
    leaving `test` untouched until Final Report Step 2; `AUTO_EXP_SPLIT=all` in `all_rows` mode),
    same `runs`, `AUTO_EXP_ITERATION=<n>`, verify raw-row mean recomputation to `1e-9`, price rows,
    and evaluate `goal.hold[]` guardrails.
-3. Run `python .auto_experiment/loop_helper.py audit --best … --candidate …` (id-keyed flip diff on
-   `val`) and `python .auto_experiment/loop_helper.py decide --split-mode <val_test|three_way|all_rows> [--hold-floors-json '<guardrail_floors>'] …`
-   (passing `--best-select`/`--cand-select` in `three_way` mode) to apply the 3-valued mechanism
-   audit, keep/discard matrix (`test` decides, `val` vetoes `overfit`, `guardrail_regression`,
-   `memorized`, `audit_failed`, `void_error_profile`), `stats.py` confidence labels (`t_two_sample`,
-   `paired_bootstrap_delta`, `paired_case_test`, `n_moved`), suspicion trigger, and `score_distribution`.
-   If `suspicious` fires, hand-check 3–5 flipped **`val`** rows before accepting.
-4. Write `result.json`, atomically update `config.json` + advance `best_sha`/`best_score` + compute
-   ETA via `python .auto_experiment/loop_helper.py record --config .auto_experiment/config.json --row-file …`,
-   render `narrative.md` (`loop_helper.py render-narrative`), and commit (keeping `holdout/` gitignored).
-5. Build the exact LLM-Obs payloads via `loop_helper.py submit-payload` and
-   `loop_helper.py case-payloads`, submit them, refresh `estimated_duration_time`, and run
-   `loop_helper.py stop-check --config .auto_experiment/config.json` to decide `continue` /
-   `stall_triage` / `stop` (see `references/reporting.md`).
+3. **Preferred single-call finish (`finish-iteration`):** run
+   `python .auto_experiment/loop_helper.py finish-iteration --config .auto_experiment/config.json --iteration <n> --sha <sha> --change "<one-line>" --time-start <iso> --best-val … --cand-val … --best-test … --cand-test … [--cand-val-jsonl … --cand-test-jsonl …] --lever-layer <layer>`
+   (pass `--best-select`/`--cand-select` in `three_way` mode or `--best-all`/`--cand-all` in
+   `all_rows` mode; `split_mode`, `goal.target`, `goal.direction`, `min_delta`, `guardrail_floors`,
+   and `dd_auto_experiment_id` are read automatically from `config.json`). In **one** call this
+   chains `verify-mean` (to `1e-9`) → id-keyed `audit` → `decide` (keep/discard matrix,
+   `stats.py` confidence labels, suspicion guard) → write `result.json` → atomic `record` into
+   `config.json` → `render-narrative` → build `submit_payload` → `stop-check`. If
+   `status: "needs_suspicion_check"` is returned, hand-check 3–5 flipped **`val`** rows and re-run
+   with `--suspicion-checked` (or discard). *(The individual subcommands `audit`, `decide`,
+   `record`, `render-narrative`, `submit-payload`, and `stop-check` remain available when needed.)*
+4. Commit `.auto_experiment/result.json`, `config.json`, and `narrative.md` (keeping `holdout/`
+   gitignored).
+5. Submit `submit_payload` (plus batched `loop_helper.py case-payloads`), refresh
+   `estimated_duration_time` from `record.estimated_duration_time`, and act on `stop_check.action`
+   (`continue` / `stall_triage` / `stop` — see `references/reporting.md`).
 
 ---
 

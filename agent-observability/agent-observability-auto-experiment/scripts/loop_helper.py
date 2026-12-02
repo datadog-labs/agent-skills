@@ -24,13 +24,14 @@ Subcommands:
   submit-payload      Complete ready-to-send MCP / pup payload for auto_experiment_score
   case-payloads       Batched ready-to-send payloads for auto_experiment_case_score
   render-narrative    Deterministic status table for .auto_experiment/narrative.md
+  finish-iteration    Composite single-call Step 4: verify-mean -> audit -> decide -> record -> narrative -> payload -> stop-check
   verify-final        Final verification gate before marking experiment completed
 """
 
 from __future__ import annotations
 
 import argparse
-from datetime import datetime
+from datetime import datetime, timezone
 import hashlib
 import importlib.util
 import json
@@ -423,26 +424,30 @@ def cmd_summarize_signals(args: argparse.Namespace) -> None:
     }, indent=2))
 
 
-def cmd_verify_mean(args: argparse.Namespace) -> None:
-    rows = _read_jsonl(Path(args.results_jsonl))
+def _verify_mean_check(results_jsonl: Path, printed_mean: float) -> dict:
+    rows = _read_jsonl(results_jsonl)
     if not rows:
-        raise SystemExit(f"no rows in {args.results_jsonl}")
+        raise SystemExit(f"no rows in {results_jsonl}")
     by_rep: dict[int, list[float]] = {}
     for row in rows:
         by_rep.setdefault(int(row.get("rep", 0)), []).append(float(row["score"]))
     rep_means = [sum(v) / len(v) for _, v in sorted(by_rep.items()) if v]
     recomputed = sum(rep_means) / len(rep_means)
-    printed = float(args.printed_mean)
-    diff = abs(recomputed - printed)
+    diff = abs(recomputed - printed_mean)
     ok = diff <= 1e-9
-    print(json.dumps({
+    return {
         "ok": ok,
         "recomputed_mean": recomputed,
-        "printed_mean": printed,
+        "printed_mean": printed_mean,
         "abs_diff": diff,
         "reps": len(rep_means),
-    }))
-    if not ok:
+    }
+
+
+def cmd_verify_mean(args: argparse.Namespace) -> None:
+    res = _verify_mean_check(Path(args.results_jsonl), float(args.printed_mean))
+    print(json.dumps(res))
+    if not res["ok"]:
         raise SystemExit(1)
 
 
@@ -729,7 +734,7 @@ def _evaluate_guardrails_from_stdouts(
     return out
 
 
-def cmd_decide(args: argparse.Namespace) -> None:
+def _decide_dict(args: argparse.Namespace) -> dict:
     stats = _load_stats()
     min_delta = float(args.min_delta)
     higher = args.direction == "higher"
@@ -806,7 +811,7 @@ def cmd_decide(args: argparse.Namespace) -> None:
             suspicious_reason = f"in-sample {target} delta {delta:+.4f} exceeds targeted bucket ceiling ({float(args.target_ceiling):.4f})"
 
         score_stats = _extract_target_stats(cand_a, "score", "cand_all")
-        print(json.dumps({
+        return {
             "headline_split": "all",
             "split_mode": "all_rows",
             "target": target,
@@ -846,8 +851,7 @@ def cmd_decide(args: argparse.Namespace) -> None:
             "suspicion_checked": False,
             "lever_layer": args.lever_layer,
             "n_moved": (boot or {}).get("n_moved", 0),
-        }, indent=2))
-        return
+        }
 
     headline_key = "select" if split_mode == "three_way" else "test"
     best_h_path = args.best_select if split_mode == "three_way" else args.best_test
@@ -931,7 +935,7 @@ def cmd_decide(args: argparse.Namespace) -> None:
 
     val_score_stats = _extract_target_stats(cand_val, "score", "cand_val")
     headline_score_stats = _extract_target_stats(cand_test, "score", f"cand_{headline_key}")
-    out = {
+    return {
         "headline_split": headline_key,
         "split_mode": split_mode,
         "target": target,
@@ -985,7 +989,10 @@ def cmd_decide(args: argparse.Namespace) -> None:
         "lever_layer": args.lever_layer,
         "n_moved": (boot_test or {}).get("n_moved", 0),
     }
-    print(json.dumps(out, indent=2))
+
+
+def cmd_decide(args: argparse.Namespace) -> None:
+    print(json.dumps(_decide_dict(args), indent=2))
 
 
 def _row_metric_value(row: dict, target: str, prices: dict | None = None) -> float | None:
@@ -1306,9 +1313,9 @@ def _load_per_case_means(path: Path) -> dict[str, float]:
     return {k: round(sum(v) / len(v), 6) for k, v in grouped.items()}
 
 
-def cmd_audit(args: argparse.Namespace) -> None:
-    best = _load_per_case_means(Path(args.best))
-    cand = _load_per_case_means(Path(args.candidate))
+def _audit_files(best_path: Path, cand_path: Path, best_excluded: int | None = None, cand_excluded: int | None = None) -> dict:
+    best = _load_per_case_means(best_path)
+    cand = _load_per_case_means(cand_path)
     shared = sorted(set(best) & set(cand))
     missing_in_cand = sorted(set(best) - set(cand))
     missing_in_best = sorted(set(cand) - set(best))
@@ -1323,10 +1330,10 @@ def cmd_audit(args: argparse.Namespace) -> None:
         else:
             unchanged += 1
     excluded_match = None
-    if args.best_excluded is not None and args.cand_excluded is not None:
-        excluded_match = int(args.best_excluded) == int(args.cand_excluded)
+    if best_excluded is not None and cand_excluded is not None:
+        excluded_match = int(best_excluded) == int(cand_excluded)
     denominator_ok = (not missing_in_cand) and (not missing_in_best) and (excluded_match is not False)
-    print(json.dumps({
+    return {
         "best_scored": len(best),
         "cand_scored": len(cand),
         "shared": len(shared),
@@ -1337,17 +1344,19 @@ def cmd_audit(args: argparse.Namespace) -> None:
         "unchanged": unchanged,
         "missing_in_cand": missing_in_cand,
         "missing_in_best": missing_in_best,
-    }, indent=2))
+    }
+
+
+def cmd_audit(args: argparse.Namespace) -> None:
+    print(json.dumps(_audit_files(Path(args.best), Path(args.candidate), args.best_excluded, args.cand_excluded), indent=2))
 
 
 def _iso_to_seconds(ts: str) -> float:
     return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
 
 
-def cmd_record(args: argparse.Namespace) -> None:
-    cfg_path = Path(args.config)
+def _record_row(cfg_path: Path, row: dict) -> dict:
     cfg = json.loads(cfg_path.read_text())
-    row = json.loads(Path(args.row_file).read_text()) if args.row_file else json.loads(args.row)
     rows = cfg.setdefault("iteration_results", [])
     rows.append(row)
 
@@ -1389,7 +1398,7 @@ def cmd_record(args: argparse.Namespace) -> None:
     eta_s = round((sum(durations) / len(durations)) * iters_left) if durations else None
 
     cfg_path.write_text(json.dumps(cfg, indent=2) + "\n")
-    print(json.dumps({
+    return {
         "best_iteration": cfg.get("best_iteration"),
         "best_sha": cfg.get("best_sha"),
         "best_score": cfg.get("best_score"),
@@ -1398,11 +1407,15 @@ def cmd_record(args: argparse.Namespace) -> None:
         "improvement_iterations_done": imp_done,
         "iterations_left": iters_left,
         "estimated_duration_time": eta_s,
-    }))
+    }
 
 
-def cmd_stop_check(args: argparse.Namespace) -> None:
-    cfg = json.loads(Path(args.config).read_text())
+def cmd_record(args: argparse.Namespace) -> None:
+    row = json.loads(Path(args.row_file).read_text()) if args.row_file else json.loads(args.row)
+    print(json.dumps(_record_row(Path(args.config), row)))
+
+
+def _stop_check_cfg(cfg: dict) -> dict:
     rows = cfg.get("iteration_results") or []
     max_iters = int(cfg.get("max_iterations", 8))
 
@@ -1476,25 +1489,45 @@ def cmd_stop_check(args: argparse.Namespace) -> None:
         "no_change_streak": no_change_streak,
         "stall_triage_ran": stall_triage_ran,
     })
-    print(json.dumps(out))
+    return out
 
 
-def cmd_submit_payload(args: argparse.Namespace) -> None:
-    if not args.experiment_id:
+def cmd_stop_check(args: argparse.Namespace) -> None:
+    cfg = json.loads(Path(args.config).read_text())
+    print(json.dumps(_stop_check_cfg(cfg)))
+
+
+def _submit_payload_dict(
+    experiment_id: str,
+    res: dict,
+    iteration: int,
+    sha: str,
+    decision: str,
+    time_start_ms: int,
+    time_end_ms: int,
+    goal_target: str = "score",
+    goal_direction: str = "higher",
+    split_mode: str = "val_test",
+    best_score: float | None = None,
+    reasoning: str | None = None,
+    timestamp_ms: int | None = None,
+    promoted: bool = False,
+    regraded: bool = False,
+    extra_tags: list[str] | None = None,
+) -> dict:
+    if not experiment_id:
         raise SystemExit("experiment_id is required")
-    res = json.loads(Path(args.result).read_text()) if args.result else {"basis": args.basis or args.decision}
-    it = int(args.iteration)
-    now_ms = int(args.timestamp_ms) if args.timestamp_ms is not None else int(time.time() * 1000)
+    now_ms = int(timestamp_ms) if timestamp_ms is not None else int(time.time() * 1000)
 
-    if args.decision == "no_change":
-        if args.best_score is None:
+    if decision == "no_change":
+        if best_score is None:
             raise SystemExit("no_change requires --best-score (carried-forward marker, never 0)")
-        score_value = float(args.best_score)
+        score_value = float(best_score)
     else:
-        sm = res.get("split_mode") or args.split_mode
+        sm = res.get("split_mode") or split_mode
         default_split = "all" if sm == "all_rows" else ("select" if sm == "three_way" else "test")
         split = res.get("headline_split") or default_split
-        target = str(res.get("target") or args.goal_target or "score").lower()
+        target = str(res.get("target") or goal_target or "score").lower()
         q_scores = res.get("quality_scores") if isinstance(res.get("quality_scores"), dict) else {}
         if target != "score":
             if split not in q_scores:
@@ -1507,32 +1540,55 @@ def cmd_submit_payload(args: argparse.Namespace) -> None:
             tblock = res[split] if split in res else res.get("select") or res.get("test") or res.get("all") or {}
             score_value = float(tblock["after"])
 
-    extra = [t for t in (args.extra_tag or []) if t]
-    if args.promoted:
+    extra = [t for t in (extra_tags or []) if t]
+    if promoted:
         res = {**res, "basis": "promoted"}
         extra.append("promoted:higher_power_confirmation")
-    if args.regraded:
+    if regraded:
         res = {**res, "basis": "regraded"}
 
     tags = _build_tags_list(
-        res, it, args.sha, args.decision,
-        int(args.time_start_ms), int(args.time_end_ms),
-        args.goal_target, args.goal_direction, args.split_mode,
+        res, iteration, sha, decision,
+        int(time_start_ms), int(time_end_ms),
+        goal_target, goal_direction, split_mode,
         extra_tags=extra,
     )
-    reasoning = args.reasoning or res.get("reasoning") or ""
-    if not reasoning:
+    final_reasoning = reasoning or res.get("reasoning") or ""
+    if not final_reasoning:
         raise SystemExit("reasoning is required for LLM-Obs metric submission")
 
     metric = {
         "label": "auto_experiment_score",
         "metric_type": "score",
         "score_value": score_value,
-        "reasoning": reasoning,
+        "reasoning": final_reasoning,
         "timestamp_ms": now_ms,
         "tags": tags,
     }
-    print(json.dumps({"experiment_id": args.experiment_id, "metrics": [metric]}, indent=2))
+    return {"experiment_id": experiment_id, "metrics": [metric]}
+
+
+def cmd_submit_payload(args: argparse.Namespace) -> None:
+    res = json.loads(Path(args.result).read_text()) if args.result else {"basis": args.basis or args.decision}
+    payload = _submit_payload_dict(
+        experiment_id=args.experiment_id,
+        res=res,
+        iteration=int(args.iteration),
+        sha=args.sha,
+        decision=args.decision,
+        time_start_ms=int(args.time_start_ms),
+        time_end_ms=int(args.time_end_ms),
+        goal_target=args.goal_target,
+        goal_direction=args.goal_direction,
+        split_mode=args.split_mode,
+        best_score=args.best_score,
+        reasoning=args.reasoning,
+        timestamp_ms=args.timestamp_ms,
+        promoted=args.promoted,
+        regraded=args.regraded,
+        extra_tags=args.extra_tag,
+    )
+    print(json.dumps(payload, indent=2))
 
 
 def cmd_case_payloads(args: argparse.Namespace) -> None:
@@ -1583,8 +1639,7 @@ def cmd_case_payloads(args: argparse.Namespace) -> None:
     }, indent=2))
 
 
-def cmd_render_narrative(args: argparse.Namespace) -> None:
-    cfg = json.loads(Path(args.config).read_text())
+def _render_narrative_file(cfg: dict, out_path: Path, summary: str | None = None) -> str:
     rows = cfg.get("iteration_results") or []
     split_mode = cfg.get("split_mode")
     all_rows = split_mode == "all_rows"
@@ -1640,9 +1695,186 @@ def cmd_render_narrative(args: argparse.Namespace) -> None:
             vs = f"{v['after']:.4f}" if isinstance(v.get("after"), (int, float)) else "—"
             lines.append(f"| {it} | {layer} | {change}{warn} | {ts} | {vs} | {delta_s} | {n_moved} | {basis} | {cost_s} | {p50_s} | {counts} | {sha} |")
 
-    content = "\n".join(lines) + "\n\n" + (args.summary or "_Summary pending._") + "\n"
-    Path(args.out).write_text(content)
-    print(f"wrote {args.out}")
+    content = "\n".join(lines) + "\n\n" + (summary or "_Summary pending._") + "\n"
+    out_path.write_text(content)
+    return str(out_path)
+
+
+def cmd_render_narrative(args: argparse.Namespace) -> None:
+    cfg = json.loads(Path(args.config).read_text())
+    written = _render_narrative_file(cfg, Path(args.out), args.summary)
+    print(f"wrote {written}")
+
+
+def cmd_finish_iteration(args: argparse.Namespace) -> None:
+    """Single-call composite Step 4: verify-mean -> audit -> decide -> result.json -> record -> narrative -> submit-payload -> stop-check."""
+    cfg_path = Path(args.config)
+    cfg = json.loads(cfg_path.read_text())
+    cfg_dir = cfg_path.parent
+
+    goal_cfg = cfg.get("goal") if isinstance(cfg.get("goal"), dict) else {}
+    split_mode = args.split_mode or cfg.get("split_mode") or "val_test"
+    target = args.target or goal_cfg.get("target") or "score"
+    direction = args.direction or goal_cfg.get("direction") or ("lower" if target in ("cost_usd", "latency_s") else "higher")
+    min_delta = args.min_delta if args.min_delta is not None else cfg.get("min_delta")
+    if min_delta is None:
+        raise SystemExit("finish-iteration requires --min-delta or config.json.min_delta")
+    exp_id = args.experiment_id or cfg.get("dd_auto_experiment_id")
+
+    hold_floors_json = args.hold_floors_json
+    if hold_floors_json is None and isinstance(cfg.get("guardrail_floors"), dict) and cfg["guardrail_floors"]:
+        hold_floors_json = json.dumps(cfg["guardrail_floors"])
+
+    # 1. Verify raw-row means to 1e-9 before mutating any state
+    verify_checks: dict[str, dict] = {}
+    verify_pairs: list[tuple[str, str | None, str | None]] = []
+    if split_mode == "all_rows":
+        verify_pairs.append(("all", args.cand_all_jsonl or args.cand_headline_jsonl, args.cand_all))
+    else:
+        verify_pairs.append(("val", args.cand_val_jsonl, args.cand_val))
+        h_name = "select" if split_mode == "three_way" else "test"
+        h_jsonl = args.cand_select_jsonl if split_mode == "three_way" else args.cand_test_jsonl
+        h_std = args.cand_select if split_mode == "three_way" else args.cand_test
+        verify_pairs.append((h_name, h_jsonl or args.cand_headline_jsonl, h_std))
+    for sname, jpath, spath in verify_pairs:
+        if jpath and spath:
+            printed = float(json.loads(Path(spath).read_text())["mean"])
+            vm = _verify_mean_check(Path(jpath), printed)
+            verify_checks[sname] = vm
+            if not vm["ok"]:
+                print(json.dumps({"ok": False, "stage": "verify_mean", "split": sname, "verify_mean": vm}, indent=2), file=sys.stderr)
+                raise SystemExit(1)
+
+    # 2. ID-keyed audit diff on val (or all in all_rows mode)
+    if split_mode == "all_rows":
+        if not (args.best_all and args.cand_all):
+            raise SystemExit("finish-iteration (--split-mode all_rows) requires --best-all and --cand-all")
+        b_aud, c_aud = json.loads(Path(args.best_all).read_text()), json.loads(Path(args.cand_all).read_text())
+        audit_out = _audit_files(Path(args.best_all), Path(args.cand_all), b_aud.get("excluded"), c_aud.get("excluded"))
+    else:
+        if not (args.best_val and args.cand_val):
+            raise SystemExit(f"finish-iteration (--split-mode {split_mode}) requires --best-val and --cand-val")
+        b_aud, c_aud = json.loads(Path(args.best_val).read_text()), json.loads(Path(args.cand_val).read_text())
+        audit_out = _audit_files(Path(args.best_val), Path(args.cand_val), b_aud.get("excluded"), c_aud.get("excluded"))
+
+    # 3. Run decide
+    dec_ns = argparse.Namespace(
+        split_mode=split_mode,
+        best_val=args.best_val,
+        cand_val=args.cand_val,
+        best_select=args.best_select,
+        cand_select=args.cand_select,
+        best_test=args.best_test,
+        cand_test=args.cand_test,
+        best_all=args.best_all,
+        cand_all=args.cand_all,
+        min_delta=min_delta,
+        target=target,
+        direction=direction,
+        target_ceiling=args.target_ceiling,
+        guardrails_json=args.guardrails_json,
+        hold_floors_json=hold_floors_json,
+        memorization_verdict=args.memorization_verdict,
+        lever_layer=args.lever_layer,
+    )
+    res = _decide_dict(dec_ns)
+
+    # Guard suspicion check mechanically: pause before committing a suspicious jump unless checked
+    if res.get("suspicious") and not args.suspicion_checked:
+        print(json.dumps({
+            "status": "needs_suspicion_check",
+            "suspicious": res["suspicious"],
+            "verify_mean": verify_checks,
+            "audit": audit_out,
+            "result": res,
+        }, indent=2))
+        return
+
+    res["suspicion_checked"] = bool(args.suspicion_checked)
+    if args.change_class:
+        res["change_class"] = args.change_class
+
+    time_start = args.time_start
+    time_end = args.time_end or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    time_start_ms = int(round(_iso_to_seconds(time_start) * 1000))
+    time_end_ms = int(round(_iso_to_seconds(time_end) * 1000))
+
+    h_split = res["headline_split"]
+    h_blk = res.get(h_split) or {}
+    boot = h_blk.get("bootstrap") or {}
+    ci = boot.get("ci_95")
+    ci_s = f"[{ci[0]}, {ci[1]}]" if ci else "N/A"
+    auto_lead = (
+        f"{res['decision'].upper()} — {res['basis']} on {h_split} "
+        f"(Δvs_best {h_blk.get('delta', 0.0):+.4f}, bootstrap CI {ci_s}, "
+        f"n_moved={res.get('n_moved', 0)}/{h_blk.get('scored', 0)}, t={h_blk.get('t_stat')})."
+    )
+    reasoning = args.reasoning or f"{auto_lead} {args.change}."
+    res["reasoning"] = reasoning
+
+    if args.dry_run:
+        print(json.dumps({
+            "status": "dry_run",
+            "verify_mean": verify_checks,
+            "audit": audit_out,
+            "result": res,
+        }, indent=2))
+        return
+
+    # 4. Write result.json
+    result_path = Path(args.result_out) if args.result_out else (cfg_dir / "result.json")
+    result_path.write_text(json.dumps(res, indent=2) + "\n")
+
+    # 5. Record into config.json (advances best pointers & computes ETA)
+    row = {
+        **res,
+        "iteration": int(args.iteration),
+        "sha": args.sha,
+        "change": args.change,
+        "time_start": time_start,
+        "time_end": time_end,
+    }
+    rec_out = _record_row(cfg_path, row)
+
+    # 6. Render narrative.md
+    updated_cfg = json.loads(cfg_path.read_text())
+    narr_path = Path(args.narrative_out) if args.narrative_out else (cfg_dir / "narrative.md")
+    _render_narrative_file(updated_cfg, narr_path, args.narrative_summary)
+
+    # 7. Build submit_payload (when experiment_id is available)
+    submit_payload = None
+    if exp_id:
+        submit_payload = _submit_payload_dict(
+            experiment_id=exp_id,
+            res=res,
+            iteration=int(args.iteration),
+            sha=args.sha,
+            decision=res["decision"],
+            time_start_ms=time_start_ms,
+            time_end_ms=time_end_ms,
+            goal_target=target,
+            goal_direction=direction,
+            split_mode=split_mode,
+            best_score=updated_cfg.get("best_score"),
+            reasoning=reasoning,
+        )
+        if args.payload_out:
+            Path(args.payload_out).write_text(json.dumps(submit_payload, indent=2) + "\n")
+
+    # 8. Evaluate stop-check state machine
+    stop_out = _stop_check_cfg(updated_cfg)
+
+    print(json.dumps({
+        "status": "recorded",
+        "verify_mean": verify_checks,
+        "audit": audit_out,
+        "result_path": str(result_path),
+        "narrative_path": str(narr_path),
+        "result": res,
+        "record": rec_out,
+        "submit_payload": submit_payload,
+        "stop_check": stop_out,
+    }, indent=2))
 
 
 def cmd_verify_final(args: argparse.Namespace) -> None:
@@ -1871,6 +2103,49 @@ def main() -> None:
     rn.add_argument("--out", required=True)
     rn.add_argument("--summary")
     rn.set_defaults(func=cmd_render_narrative)
+
+    fi = sub.add_parser("finish-iteration")
+    fi.add_argument("--config", required=True)
+    fi.add_argument("--iteration", type=int, required=True)
+    fi.add_argument("--sha", required=True)
+    fi.add_argument("--change", required=True)
+    fi.add_argument("--reasoning")
+    fi.add_argument("--time-start", required=True, help="ISO-8601 UTC start timestamp")
+    fi.add_argument("--time-end", help="ISO-8601 UTC end timestamp (defaults to now UTC)")
+    fi.add_argument("--split-mode", choices=("val_test", "three_way", "all_rows"))
+    fi.add_argument("--target", choices=("score", "cost_usd", "latency_s"))
+    fi.add_argument("--direction", choices=("higher", "lower"))
+    fi.add_argument("--min-delta", type=float)
+    fi.add_argument("--experiment-id")
+    fi.add_argument("--best-val")
+    fi.add_argument("--cand-val")
+    fi.add_argument("--best-select")
+    fi.add_argument("--cand-select")
+    fi.add_argument("--best-test")
+    fi.add_argument("--cand-test")
+    fi.add_argument("--best-all")
+    fi.add_argument("--cand-all")
+    fi.add_argument("--cand-val-jsonl")
+    fi.add_argument("--cand-select-jsonl")
+    fi.add_argument("--cand-test-jsonl")
+    fi.add_argument("--cand-all-jsonl")
+    fi.add_argument("--cand-headline-jsonl")
+    fi.add_argument("--target-ceiling", type=float)
+    fi.add_argument("--guardrails-json")
+    fi.add_argument("--hold-floors-json")
+    fi.add_argument("--memorization-verdict", choices=("clean", "explained", "memorized"), default="clean")
+    fi.add_argument(
+        "--lever-layer",
+        choices=("retrieval", "tool_io", "preprocessing", "control_flow", "postprocessing", "model_params", "prompt"),
+    )
+    fi.add_argument("--change-class", choices=("REQUIRED", "TUNE"))
+    fi.add_argument("--suspicion-checked", action="store_true")
+    fi.add_argument("--dry-run", action="store_true")
+    fi.add_argument("--result-out")
+    fi.add_argument("--narrative-out")
+    fi.add_argument("--narrative-summary")
+    fi.add_argument("--payload-out")
+    fi.set_defaults(func=cmd_finish_iteration)
 
     vf = sub.add_parser("verify-final")
     vf.add_argument("--config", required=True)

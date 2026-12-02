@@ -5,7 +5,7 @@ Run from anywhere:
 
 Covers:
   1. scripts/stats.py — paired bootstrap, paired case t-test, two-sample t-test, Wilson, noise_floor
-  2. scripts/loop_helper.py — all 18 subcommands (happy paths, vetoes, edge cases, failure exits)
+  2. scripts/loop_helper.py — all 19 subcommands (happy paths, vetoes, edge cases, failure exits)
   3. references/eval_harness_template.{py,mjs} — split/env/count guards, redaction, full-output
      AUTO_EXP_REGRADE=1, AUTO_EXP_WORKERS=4 deterministic ordering, 3-way `select` split, and
      strict Python <-> Node stdout / result-row / error-row parity.
@@ -602,6 +602,93 @@ class TestLoopHelper(unittest.TestCase):
         den = json.loads(r_den.stdout)
         self.assertTrue(den["denominator_artifact"])
         self.assertNotEqual(den["merge_recommendation"], "merge")
+
+    def test_finish_iteration_composite_flow(self) -> None:
+        pcm0 = {f"c{i}": (0.0 if i < 6 else 1.0) for i in range(10)}
+        pcm_small_win = {f"c{i}": (0.0 if i < 5 else 1.0) for i in range(10)}
+        pcm_big_jump = {f"c{i}": (0.0 if i < 2 else 1.0) for i in range(10)}
+
+        base = {
+            "dataset_id": "v1", "mean": 0.4, "stdev": 0.0, "runs": 3, "scored": 10,
+            "excluded": 0, "errored": 0, "errored_cases": 0, "truncated": 0,
+            "latency_p50": 1.2, "latency_p95": 1.8, "per_case_means": pcm0,
+            "usage": {"latency_ms_mean": 1200.0, "latency_ms_p95": 1800.0, "input_tokens_mean": 50.0, "output_tokens_mean": 10.0, "cost_usd_mean": 0.01},
+        }
+        cand_sm = {**base, "mean": 0.5, "latency_p50": 1.1, "per_case_means": pcm_small_win}
+        cand_big = {**base, "mean": 0.8, "per_case_means": pcm_big_jump}
+
+        bv = self._wj("fi_bv.json", base)
+        cv_sm = self._wj("fi_cv_sm.json", cand_sm)
+        bt = self._wj("fi_bt.json", {**base, "dataset_id": "t1"})
+        ct_sm = self._wj("fi_ct_sm.json", {**cand_sm, "dataset_id": "t1"})
+        cv_big = self._wj("fi_cv_big.json", cand_big)
+        ct_big = self._wj("fi_ct_big.json", {**cand_big, "dataset_id": "t1"})
+
+        val_jsonl = self.tdir / "cand_val.jsonl"
+        test_jsonl = self.tdir / "cand_test.jsonl"
+        val_jsonl.write_text("".join(json.dumps({"id": k, "rep": r, "score": v}) + "\n" for r in range(3) for k, v in pcm_small_win.items()))
+        test_jsonl.write_text("".join(json.dumps({"id": k, "rep": r, "score": v}) + "\n" for r in range(3) for k, v in pcm_small_win.items()))
+
+        cfg = self.tdir / "fi_config.json"
+        cfg.write_text(json.dumps({
+            "dd_auto_experiment_id": "exp-fi",
+            "split_mode": "val_test",
+            "goal": {"target": "score", "direction": "higher", "hold": []},
+            "min_delta": 0.02,
+            "max_iterations": 4,
+            "files_to_optimize": ["app/retriever.py"],
+            "iteration_results": [{
+                "iteration": 0, "decision": "baseline", "basis": "baseline", "sha": "0" * 40,
+                "val": {"after": 0.4}, "test": {"after": 0.4, "scored": 10, "excluded": 0, "errored": 0},
+                "time_start": "2026-10-01T00:00:00Z", "time_end": "2026-10-01T00:01:00Z",
+            }],
+        }))
+
+        # 1. Verify-mean mismatch hard-fails BEFORE mutating config.json
+        bad_jsonl = self.tdir / "bad_test.jsonl"
+        bad_jsonl.write_text("".join(json.dumps({"id": k, "rep": r, "score": 0.9}) + "\n" for r in range(3) for k in pcm_small_win))
+        r_bad = _run_helper([
+            "finish-iteration", "--config", str(cfg), "--iteration", "1", "--sha", "1" * 40,
+            "--change", "fix query", "--time-start", "2026-10-01T00:01:00Z", "--time-end", "2026-10-01T00:02:00Z",
+            "--best-val", bv, "--cand-val", cv_sm, "--best-test", bt, "--cand-test", ct_sm,
+            "--cand-test-jsonl", str(bad_jsonl),
+        ])
+        self.assertNotEqual(r_bad.returncode, 0)
+        self.assertEqual(len(json.loads(cfg.read_text())["iteration_results"]), 1)
+
+        # 2. Suspicious jump (+0.40 > 0.15) pauses with needs_suspicion_check without mutating config.json
+        r_susp = _run_helper([
+            "finish-iteration", "--config", str(cfg), "--iteration", "1", "--sha", "1" * 40,
+            "--change", "big jump", "--time-start", "2026-10-01T00:01:00Z", "--time-end", "2026-10-01T00:02:00Z",
+            "--best-val", bv, "--cand-val", cv_big, "--best-test", bt, "--cand-test", ct_big,
+        ])
+        self.assertEqual(r_susp.returncode, 0, r_susp.stderr)
+        self.assertEqual(json.loads(r_susp.stdout)["status"], "needs_suspicion_check")
+        self.assertEqual(len(json.loads(cfg.read_text())["iteration_results"]), 1)
+
+        # 3. Clean happy path executes all 7 steps in one call
+        payload_out = self.tdir / "payload.json"
+        r_ok = _run_helper([
+            "finish-iteration", "--config", str(cfg), "--iteration", "1", "--sha", "a" * 40,
+            "--change", "fix retriever filter", "--lever-layer", "retrieval", "--change-class", "REQUIRED",
+            "--time-start", "2026-10-01T00:01:00Z", "--time-end", "2026-10-01T00:02:00Z",
+            "--best-val", bv, "--cand-val", cv_sm, "--best-test", bt, "--cand-test", ct_sm,
+            "--cand-val-jsonl", str(val_jsonl), "--cand-test-jsonl", str(test_jsonl),
+            "--payload-out", str(payload_out),
+        ])
+        self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+        fi = json.loads(r_ok.stdout)
+        self.assertEqual(fi["status"], "recorded")
+        self.assertTrue(fi["verify_mean"]["val"]["ok"] and fi["verify_mean"]["test"]["ok"])
+        self.assertEqual(len(fi["audit"]["flipped_up"]), 1)
+        self.assertEqual((fi["result"]["decision"], fi["result"]["basis"], fi["result"]["latency_p50"]), ("kept", "significant", 1.1))
+        self.assertEqual((fi["record"]["best_iteration"], fi["record"]["best_score"]), (1, 0.5))
+        self.assertEqual(fi["stop_check"]["action"], "continue")
+        self.assertTrue((self.tdir / "result.json").exists())
+        self.assertTrue((self.tdir / "narrative.md").exists())
+        self.assertIn("1.10", (self.tdir / "narrative.md").read_text())
+        self.assertTrue(payload_out.exists())
+        self.assertIn("lever_layer:retrieval", json.loads(payload_out.read_text())["metrics"][0]["tags"])
 
 
 class TestHarnessTemplateParity(unittest.TestCase):
