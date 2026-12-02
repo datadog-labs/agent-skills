@@ -255,6 +255,13 @@ class TestLoopHelper(unittest.TestCase):
         self.assertEqual(dec["latency_p95"], 1.4)
         res_path = self._wj("result.json", dec)
 
+        # Dropping even 1 previously scored case on test (even when paired_vs_full_gap <= min_delta)
+        # must fail the mechanism audit (basis:audit_failed), not sneak through as kept.
+        pcm_drop1 = {k: v for k, v in pcm0.items() if k != "c0"}  # drop one 0.0 case -> mean rises 0.4 -> 0.4444
+        ct_drop1 = self._wj("ct_drop1.json", {**base, "dataset_id": "t1", "mean": 4 / 9, "scored": 9, "errored": 3, "errored_cases": 1, "per_case_means": pcm_drop1})
+        r_drop1 = _run_helper(["decide", "--best-val", bv, "--cand-val", cv, "--best-test", bt, "--cand-test", ct_drop1, "--min-delta", "0.10"])
+        self.assertEqual(json.loads(r_drop1.stdout)["basis"], "audit_failed")
+
         # Overfit veto
         r_ov = _run_helper(["decide", "--best-val", bv, "--cand-val", cv, "--best-test", bt, "--cand-test", ct_flat, "--min-delta", "0.02"])
         self.assertEqual(json.loads(r_ov.stdout)["basis"], "overfit")
@@ -613,6 +620,19 @@ class TestLoopHelper(unittest.TestCase):
         den = json.loads(r_den.stdout)
         self.assertTrue(den["denominator_artifact"])
         self.assertNotEqual(den["merge_recommendation"], "merge")
+
+        # Even a 1-case drop with paired_vs_full_gap < min_delta must still be flagged as a denominator artifact in pool-confirm
+        c_drop1_pc = self.tdir / "den_cand_drop1.jsonl"
+        c_drop1_pc.write_text("".join(
+            json.dumps({"id": f"c{i}", "rep": r, "score": 1.0}) + "\n"
+            for r in range(3) for i in range(1, 10)
+        ))
+        r_den1 = _run_helper(["pool-confirm", "--baseline-results", str(b_den), "--best-results", str(c_drop1_pc), "--min-delta", "0.20"])
+        self.assertEqual(r_den1.returncode, 0, r_den1.stderr)
+        den1 = json.loads(r_den1.stdout)
+        self.assertTrue(den1["denominator_artifact"])
+        self.assertEqual(den1["missing_in_best"], ["c0"])
+        self.assertEqual(den1["merge_recommendation"], "do_not_merge_regression")
 
     def test_finish_iteration_composite_flow(self) -> None:
         pcm0 = {f"c{i}": (0.0 if i < 6 else 1.0) for i in range(10)}

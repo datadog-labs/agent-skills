@@ -833,6 +833,9 @@ def _decide_dict(args: argparse.Namespace) -> dict:
         c_err_cases = cand_a.get("errored_cases", cand_a["errored"])
         if c_err_cases > b_err_cases + max(1, int(0.05 * case_count)):
             void_error = True
+        missing_in_cand = sorted(set(ba_t["per_case_means"]) - set(ca_t["per_case_means"]))
+        if missing_in_cand:
+            audit_failed_reasons.append(f"all dropped previously scored case(s): {missing_in_cand[:5]}")
         _, _, diff_gap = _paired_full_disagreement(ba_t["per_case_means"], ca_t["per_case_means"])
         if diff_gap > min_delta:
             audit_failed_reasons.append(f"all paired-vs-full delta gap {diff_gap:.4f} > min_delta {min_delta:.4f}")
@@ -949,6 +952,9 @@ def _decide_dict(args: argparse.Namespace) -> dict:
         c_err_cases = c.get("errored_cases", c["errored"])
         if c_err_cases > b_err_cases + max(1, int(0.05 * case_count)):
             void_error = True
+        missing_in_cand = sorted(set(bt_m["per_case_means"]) - set(ct_m["per_case_means"]))
+        if missing_in_cand:
+            audit_failed_reasons.append(f"{name} dropped previously scored case(s): {missing_in_cand[:5]}")
         _, _, diff_gap = _paired_full_disagreement(bt_m["per_case_means"], ct_m["per_case_means"])
         if diff_gap > min_delta:
             audit_failed_reasons.append(f"{name} paired-vs-full delta gap {diff_gap:.4f} > min_delta {min_delta:.4f}")
@@ -1190,7 +1196,8 @@ def cmd_pool_confirm(args: argparse.Namespace) -> None:
             }
 
     paired_delta, full_case_delta, paired_vs_full_gap = _paired_full_disagreement(base_pcm, best_pcm)
-    denominator_artifact = paired_vs_full_gap > min_delta
+    missing_in_best = sorted(set(base_pcm) - set(best_pcm))
+    denominator_artifact = bool(missing_in_best) or (paired_vs_full_gap > min_delta)
     dir_paired_delta = paired_delta if higher else -paired_delta
 
     ci_clears = False
@@ -1225,6 +1232,7 @@ def cmd_pool_confirm(args: argparse.Namespace) -> None:
         "delta": round(delta, 6),
         "paired_delta": paired_delta,
         "paired_vs_full_gap": paired_vs_full_gap,
+        "missing_in_best": missing_in_best[:20],
         "denominator_artifact": denominator_artifact,
         "baseline_stdev": round(base_sd, 6),
         "best_stdev": round(best_sd, 6),
