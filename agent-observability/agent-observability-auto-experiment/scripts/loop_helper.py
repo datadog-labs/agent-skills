@@ -429,19 +429,30 @@ def cmd_summarize_signals(args: argparse.Namespace) -> None:
     print(json.dumps(_summarize_signals_data(Path(args.results_jsonl), float(args.pass_threshold)), indent=2))
 
 
-def _verify_mean_check(results_jsonl: Path, printed_mean: float) -> dict:
+def _verify_mean_check(
+    results_jsonl: Path,
+    printed_mean: float,
+    target: str = "score",
+    prices: dict | None = None,
+) -> dict:
     rows = _read_jsonl(results_jsonl)
     if not rows:
         raise SystemExit(f"no rows in {results_jsonl}")
     by_rep: dict[int, list[float]] = {}
     for row in rows:
-        by_rep.setdefault(int(row.get("rep", 0)), []).append(float(row["score"]))
+        val = _row_metric_value(row, target, prices)
+        if val is None:
+            continue
+        by_rep.setdefault(int(row.get("rep", 0)), []).append(val)
     rep_means = [sum(v) / len(v) for _, v in sorted(by_rep.items()) if v]
+    if not rep_means:
+        raise SystemExit(f"no rows with measurable target {target!r} in {results_jsonl}")
     recomputed = sum(rep_means) / len(rep_means)
     diff = abs(recomputed - printed_mean)
     ok = diff <= 1e-9
     return {
         "ok": ok,
+        "target": target,
         "recomputed_mean": recomputed,
         "printed_mean": printed_mean,
         "abs_diff": diff,
@@ -450,7 +461,17 @@ def _verify_mean_check(results_jsonl: Path, printed_mean: float) -> dict:
 
 
 def cmd_verify_mean(args: argparse.Namespace) -> None:
-    res = _verify_mean_check(Path(args.results_jsonl), float(args.printed_mean))
+    prices = json.loads(args.prices_json) if args.prices_json else None
+    if prices is None and args.target == "cost_usd":
+        cfg_path = Path(args.config) if args.config else (HERE / "config.json")
+        if cfg_path.exists():
+            try:
+                cfg_data = json.loads(cfg_path.read_text())
+                if isinstance(cfg_data, dict) and isinstance(cfg_data.get("prices"), dict):
+                    prices = cfg_data["prices"]
+            except json.JSONDecodeError:
+                pass
+    res = _verify_mean_check(Path(args.results_jsonl), float(args.printed_mean), target=args.target, prices=prices)
     print(json.dumps(res))
     if not res["ok"]:
         raise SystemExit(1)
@@ -1799,21 +1820,28 @@ def cmd_init_baseline(args: argparse.Namespace) -> None:
     if split_mode != "all_rows" and v_obj is None:
         raise SystemExit(f"init-baseline (--split-mode {split_mode}) requires --val-stdout")
 
-    # 1. Verify raw-row means to 1e-9 before mutating config.json
+    # 1. Verify raw-row means to 1e-9 before mutating config.json (both quality score and configured target)
+    cfg_prices = cfg.get("prices") if isinstance(cfg.get("prices"), dict) else None
     verify_checks: dict[str, dict] = {}
+    init_verify_pairs = []
     if split_mode != "all_rows" and args.val_jsonl:
-        vm_v = _verify_mean_check(Path(args.val_jsonl), float(v_obj["mean"]))
-        verify_checks["val"] = vm_v
-        if not vm_v["ok"]:
-            print(json.dumps({"ok": False, "stage": "verify_mean", "split": "val", "verify_mean": vm_v}, indent=2), file=sys.stderr)
-            raise SystemExit(1)
+        init_verify_pairs.append(("val", Path(args.val_jsonl), v_obj))
     h_jsonl = args.all_jsonl if split_mode == "all_rows" else (args.select_jsonl if split_mode == "three_way" else args.test_jsonl)
     if h_jsonl:
-        vm_h = _verify_mean_check(Path(h_jsonl), float(h_obj["mean"]))
-        verify_checks[headline_key] = vm_h
-        if not vm_h["ok"]:
-            print(json.dumps({"ok": False, "stage": "verify_mean", "split": headline_key, "verify_mean": vm_h}, indent=2), file=sys.stderr)
+        init_verify_pairs.append((headline_key, Path(h_jsonl), h_obj))
+    for sname, jpath, sobj in init_verify_pairs:
+        vm_s = _verify_mean_check(jpath, float(sobj["mean"]), target="score")
+        verify_checks[sname] = vm_s
+        if not vm_s["ok"]:
+            print(json.dumps({"ok": False, "stage": "verify_mean", "split": sname, "verify_mean": vm_s}, indent=2), file=sys.stderr)
             raise SystemExit(1)
+        if target != "score":
+            t_mean = _extract_target_stats(sobj, target, f"{sname}_stdout")["mean"]
+            vm_t = _verify_mean_check(jpath, float(t_mean), target=target, prices=cfg_prices)
+            verify_checks[f"{sname}_{target}"] = vm_t
+            if not vm_t["ok"]:
+                print(json.dumps({"ok": False, "stage": "verify_mean", "split": sname, "target": target, "verify_mean": vm_t}, indent=2), file=sys.stderr)
+                raise SystemExit(1)
 
     # 2. Execution signal contrast on val (or all)
     sig_jsonl = args.val_jsonl if split_mode != "all_rows" else args.all_jsonl
@@ -2030,6 +2058,7 @@ def cmd_finish_iteration(args: argparse.Namespace) -> None:
         h_jsonl = args.cand_select_jsonl if split_mode == "three_way" else args.cand_test_jsonl
         h_std = args.cand_select if split_mode == "three_way" else args.cand_test
         verify_pairs.append((h_name, h_jsonl or args.cand_headline_jsonl, h_std))
+    cfg_prices = cfg.get("prices") if isinstance(cfg.get("prices"), dict) else None
     for sname, jpath_arg, spath in verify_pairs:
         if not spath:
             raise SystemExit(f"finish-iteration (--split-mode {split_mode}) requires --cand-{sname}")
@@ -2039,12 +2068,19 @@ def cmd_finish_iteration(args: argparse.Namespace) -> None:
                 f"finish-iteration requires raw candidate rows for {sname} to verify mean to 1e-9: "
                 f"pass --cand-{sname}-jsonl or ensure {jpath} exists"
             )
-        printed = float(json.loads(Path(spath).read_text())["mean"])
-        vm = _verify_mean_check(jpath, printed)
+        sobj = json.loads(Path(spath).read_text())
+        vm = _verify_mean_check(jpath, float(sobj["mean"]), target="score")
         verify_checks[sname] = vm
         if not vm["ok"]:
             print(json.dumps({"ok": False, "stage": "verify_mean", "split": sname, "verify_mean": vm}, indent=2), file=sys.stderr)
             raise SystemExit(1)
+        if target != "score":
+            t_mean = _extract_target_stats(sobj, target, f"cand_{sname}")["mean"]
+            vm_t = _verify_mean_check(jpath, float(t_mean), target=target, prices=cfg_prices)
+            verify_checks[f"{sname}_{target}"] = vm_t
+            if not vm_t["ok"]:
+                print(json.dumps({"ok": False, "stage": "verify_mean", "split": sname, "target": target, "verify_mean": vm_t}, indent=2), file=sys.stderr)
+                raise SystemExit(1)
 
     # 2. ID-keyed audit diff on val (or all in all_rows mode)
     if split_mode == "all_rows":
@@ -2270,6 +2306,9 @@ def main() -> None:
     vm = sub.add_parser("verify-mean")
     vm.add_argument("--results-jsonl", required=True)
     vm.add_argument("--printed-mean", type=float, required=True)
+    vm.add_argument("--target", choices=("score", "cost_usd", "latency_s"), default="score")
+    vm.add_argument("--config")
+    vm.add_argument("--prices-json")
     vm.set_defaults(func=cmd_verify_mean)
 
     cc = sub.add_parser("check-climbability")

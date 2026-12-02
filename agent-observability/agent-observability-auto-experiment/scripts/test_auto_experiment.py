@@ -761,8 +761,8 @@ class TestLoopHelper(unittest.TestCase):
         })
         v_jsonl = self.tdir / "ib_v.jsonl"
         t_jsonl = self.tdir / "ib_t.jsonl"
-        v_jsonl.write_text("".join(json.dumps({"id": k, "rep": r, "score": v, "signals": {"hit": v > 0}}) + "\n" for r in range(3) for k, v in pcm_v.items()))
-        t_jsonl.write_text("".join(json.dumps({"id": k, "rep": r, "score": v}) + "\n" for r in range(3) for k, v in pcm_t.items()))
+        v_jsonl.write_text("".join(json.dumps({"id": k, "rep": r, "score": v, "usage": {"cost_usd": 0.025}, "signals": {"hit": v > 0}}) + "\n" for r in range(3) for k, v in pcm_v.items()))
+        t_jsonl.write_text("".join(json.dumps({"id": k, "rep": r, "score": v, "usage": {"cost_usd": 0.025}}) + "\n" for r in range(3) for k, v in pcm_t.items()))
 
         cfg = self.tdir / "ib_config.json"
         cfg.write_text(json.dumps({
@@ -805,8 +805,13 @@ class TestLoopHelper(unittest.TestCase):
         self.assertEqual(ib["record"]["best_score"], 0.4)
         self.assertAlmostEqual(ib["record"]["best_objective"], 0.025, places=6)
         self.assertEqual(ib["submit_payload"]["metrics"][0]["score_value"], 0.4)
+        self.assertTrue(ib["verify_mean"]["test_cost_usd"]["ok"])
         self.assertTrue((self.tdir / "narrative.md").exists())
         self.assertTrue(payload_out.exists())
+
+        # verify-mean also catches tampered cost_usd mean against raw rows
+        self.assertNotEqual(_run_helper(["verify-mean", "--results-jsonl", str(t_jsonl), "--printed-mean", "0.010", "--target", "cost_usd"]).returncode, 0)
+        self.assertEqual(_run_helper(["verify-mean", "--results-jsonl", str(t_jsonl), "--printed-mean", "0.025", "--target", "cost_usd"]).returncode, 0)
 
 
 class TestHarnessTemplateParity(unittest.TestCase):
