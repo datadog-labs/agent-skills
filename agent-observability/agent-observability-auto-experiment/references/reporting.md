@@ -152,7 +152,7 @@ Example arguments for iteration 5, whose harness scored `0.72` on `test` and `0.
       "score_value": 0.72,
       "reasoning": "KEPT — significant on test (Δvs_best +0.048, bootstrap CI [0.021, 0.074], n_moved=5/34, t=3.1). Rewrote the retrieval query builder to include entity synonyms (targeting the 'missed-retrieval' census bucket); val moved with test (gap +0.006), the mechanism audit passed on the paired set, and no held metric regressed.",
       "timestamp_ms": 1752430000000,
-      "tags": ["iteration:5", "git.commit.sha:33ec6e0959bd46b0ea9c337cf6a28a763d3eeb0a", "decision:kept", "basis:significant", "split:test", "split_mode:val_test", "val_score:0.7500", "test_score:0.7200", "overfit_gap:0.0060", "overfit_gap_sign:pos", "delta_vs_best:0.0480", "delta_sign:pos", "t_stat:3.1", "significant:true", "n_moved:5", "goal_target:score", "goal_direction:higher", "hold_cost_usd_ratio:1.0400", "hold_cost_usd_status:ok", "suspicious:false", "lever_layer:retrieval", "grader_version:1", "time_start_ms:1753194667000", "time_end_ms:1753195132000", "dist_basis:case_means_test", "dist_n:34", "dist_zero:5", "dist_perfect:26", "dist_min:0.0000", "dist_q1:1.0000", "dist_median:1.0000", "dist_q3:1.0000", "dist_max:1.0000", "latency_ms_mean:19500", "latency_ms_p95:28400", "tokens_per_case:2140", "cost_usd_per_case:0.030000"]
+      "tags": ["iteration:5", "git.commit.sha:0123456789abcdef0123456789abcdef01234567", "decision:kept", "basis:significant", "split:test", "split_mode:val_test", "val_score:0.7500", "test_score:0.7200", "overfit_gap:0.0060", "overfit_gap_sign:pos", "delta_vs_best:0.0480", "delta_sign:pos", "t_stat:3.1", "significant:true", "n_moved:5", "goal_target:score", "goal_direction:higher", "hold_cost_usd_ratio:1.0400", "hold_cost_usd_status:ok", "suspicious:false", "lever_layer:retrieval", "grader_version:1", "time_start_ms:1753194667000", "time_end_ms:1753195132000", "dist_basis:case_means_test", "dist_n:34", "dist_zero:5", "dist_perfect:26", "dist_min:0.0000", "dist_q1:1.0000", "dist_median:1.0000", "dist_q3:1.0000", "dist_max:1.0000", "latency_ms_mean:19500", "latency_ms_p95:28400", "tokens_per_case:2140", "cost_usd_per_case:0.030000"]
     }
   ]
 }
@@ -263,9 +263,9 @@ Two parts, in this order:
 ```
 | iter | layer     | change (one line)        | test  | val   | Δtest  | n_moved | basis        | $/case | p50 s | scored/excl/err | sha     |
 |------|-----------|--------------------------|-------|-------|--------|---------|--------------|--------|-------|-----------------|---------|
-| 0    | —         | baseline                 | 0.62  | 0.60  |   —    |    —    | baseline     | 0.026  | 19.8  | 34/2/0          | fd0fbab |
-| 1    | retrieval | normalize search query   | 0.70  | 0.73  | +0.08  |   5/34  | significant  | 0.030  | 19.5  | 34/2/0          | 33ec6e0 |
-| 2    | prompt    | reworded the tool desc   | 0.62  | 0.71  | +0.00  |   0/34  | overfit      | 0.029  | 19.6  | 34/2/1          | a91c440 |
+| 0    | —         | baseline                 | 0.62  | 0.60  |   —    |    —    | baseline     | 0.026  | 19.8  | 34/2/0          | 0123456 |
+| 1    | retrieval | normalize search query   | 0.70  | 0.73  | +0.08  |   5/34  | significant  | 0.030  | 19.5  | 34/2/0          | 89abcde |
+| 2    | prompt    | reworded the tool desc   | 0.62  | 0.71  | +0.00  |   0/34  | overfit      | 0.029  | 19.6  | 34/2/1          | fedcba9 |
 ```
 
 - **Flag only the deltas that clear noise.** De-emphasize the rest so the user's eye lands on what

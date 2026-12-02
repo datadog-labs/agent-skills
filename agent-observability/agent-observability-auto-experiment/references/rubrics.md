@@ -2,8 +2,7 @@
 
 These rules govern **this skill's** loop, and they are load-bearing: paraphrasing them weakens it.
 
-The production `auto_experiments` worker
-(`domains/ml_observability/apps/apis/auto_experiments/service/prompts.py`) is their **ancestor**,
+The production `auto_experiments` worker is their **ancestor**,
 not a synchronization contract. The `(_anchor)` in each heading names the worker prompt fragment the
 section grew from, kept so a reader can trace the lineage — but the worker defines only six of those
 anchors, and this skill has diverged from several of them deliberately. Nothing here changes the
@@ -26,7 +25,7 @@ worker, and the worker is not the authority on anything below.
 | `_data_isolation`, `_stall_taxonomy`, `_goal_and_guardrails` | **skill-only** |
 
 **Vocabulary note.** The sibling skill `agent-observability-build-eval-from-annotations` (and
-Anthropic's `eval-hillclimb.md`) says `train`/`holdout` or `train`/`test` where this skill says
+standard ML terminology) says `train`/`holdout` or `train`/`test` where this skill says
 `val`/`test`. The names here stay as they are — they are already in `config.json`, in the dataset
 names, and in every sentence below — so read `val` as the search/analysis ("train") split and
 `test` as the held-out-from-analysis selection split.

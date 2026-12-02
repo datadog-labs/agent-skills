@@ -31,7 +31,7 @@ eval harness, and Datadog MCP or `pup`).
 | `scripts/stats.py` & `scripts/loop_helper.py` | **Copy with `cp` — never `Read` their source code; use `loop_helper.py <subcmd> --help` for flags** | Deterministic CLI for `split`, `audit-corpus`, `summarize-signals`, `verify-mean`, `check-climbability`, `calibrate`, `check-memorization`, `distribution`, `audit`, `decide`, `pool-confirm`, `record`, `stop-check`, `build-tags`, `submit-payload`, `case-payloads`, `render-narrative`, `init-baseline`, `finish-iteration`, `verify-final` |
 
 **Split vocabulary:** This skill names the two splits **`val`** (the 70% search/analysis split —
-equivalent to **`train`** in standard ML / Anthropic's `eval-hillclimb.md`, read by census,
+equivalent to **`train`** in standard ML terminology, read by census,
 describers, and improvement sub-agents) and **`test`** (the 30% held-out-from-analysis selection
 split, scored every iteration to decide keeps and catch `val` overfitting, stored under gitignored
 `.auto_experiment/holdout/` which no sub-agent may open).
