@@ -589,6 +589,13 @@ class TestLoopHelper(unittest.TestCase):
         self.assertEqual(pc_c["merge_recommendation"], "merge")
         self.assertLess(pc_c["delta"], -0.4)
 
+        # pool-confirm also auto-loads prices from --config when --prices-json is omitted
+        cfg_prices = self.tdir / "cfg_prices.json"
+        cfg_prices.write_text(json.dumps({"prices": json.loads(prices_j)}))
+        r_cfg_p = _run_helper(["pool-confirm", "--config", str(cfg_prices), "--target", "cost_usd", "--direction", "lower", "--baseline-results", str(cache_b), "--best-results", str(cache_g), "--min-delta", "0.05"])
+        self.assertEqual(r_cfg_p.returncode, 0, r_cfg_p.stderr)
+        self.assertEqual(json.loads(r_cfg_p.stdout)["merge_recommendation"], "merge")
+
         # Denominator artifact in pool-confirm: candidate drops hard 0.0 cases so unpaired delta jumps
         # while paired delta on shared cases is tiny (+0.005 < min_delta=0.05) -> MUST NOT merge!
         b_den = self.tdir / "den_base.jsonl"

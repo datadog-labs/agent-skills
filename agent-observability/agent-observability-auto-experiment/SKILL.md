@@ -510,7 +510,7 @@ every iteration to evaluate the exact state machine (`continue` | `stall_triage`
    - Best code: `git checkout <best_sha> -- <files_to_optimize>` → run with
      `AUTO_EXP_RESULTS=.auto_experiment/holdout/confirm_best.test.jsonl`.
    - Pool each side with its existing `test` runs via
-     `python .auto_experiment/loop_helper.py pool-confirm --baseline-results … --best-results … --target <goal.target> --min-delta <d> --direction <dir> [--hold-floors-json '<guardrail_floors>'] [--hold-score-min-delta <floor>] --dataset-id <test_id>`,
+     `python .auto_experiment/loop_helper.py pool-confirm --config .auto_experiment/config.json --baseline-results … --best-results … --target <goal.target> --min-delta <d> --direction <dir> [--hold-floors-json '<guardrail_floors>'] [--hold-score-min-delta <floor>] --dataset-id <test_id>`,
      which computes `paired_bootstrap_delta`, `paired_case_test`, `t_two_sample`, `wilson` (if
      binary score), `n_moved`, held-score guardrail check, and `merge_recommendation` deterministically.
    - *(3-way split: hydrate `test_dataset_id` now for the first and only time, run baseline vs best

@@ -1112,6 +1112,15 @@ def cmd_pool_confirm(args: argparse.Namespace) -> None:
     stats = _load_stats()
     target = args.target
     prices = json.loads(args.prices_json) if args.prices_json else None
+    if prices is None:
+        cfg_path = Path(args.config) if args.config else (HERE / "config.json")
+        if cfg_path.exists():
+            try:
+                cfg_data = json.loads(cfg_path.read_text())
+                if isinstance(cfg_data, dict) and isinstance(cfg_data.get("prices"), dict):
+                    prices = cfg_data["prices"]
+            except json.JSONDecodeError:
+                pass
     base_runs, base_pcm = _pool_jsonl_files(args.baseline_results, target=target, prices=prices)
     best_runs, best_pcm = _pool_jsonl_files(args.best_results, target=target, prices=prices)
 
@@ -2299,6 +2308,7 @@ def main() -> None:
     pc.add_argument("--min-delta", type=float, required=True)
     pc.add_argument("--target", choices=("score", "cost_usd", "latency_s"), default="score")
     pc.add_argument("--direction", choices=("higher", "lower"), default="higher")
+    pc.add_argument("--config", help="optional config.json path to load prices when --prices-json is omitted (defaults to adjacent config.json)")
     pc.add_argument("--prices-json")
     pc.add_argument("--hold-score-min-delta", type=float)
     pc.add_argument("--hold-floors-json", help="JSON dict of {metric: min_delta} held guardrails across pooled files")
