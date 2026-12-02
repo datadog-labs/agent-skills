@@ -205,11 +205,16 @@ Backend traps to respect:
    raw `test` rows via `git log`/`git show`/`rg`. `eval_results.val.jsonl`, `errors.val.jsonl`,
    `result.json` (aggregate `val` + `test` stats), `census.json`, `narrative.md`, and `config.json`
    stay committed.
-4. Record run context on the LLM-Obs experiment via `update_llmobs_experiment`:
-   `{"repo": "<repo>", "branch": "<scratch-branch>", "model": "<provider/model-id>", "estimated_duration_time": null}`.
+4. Record run context on the LLM-Obs experiment via `update_llmobs_experiment` inside
+   **`metadata`** (NOT `config` — the Auto Experiments UI reads `metadata.repo`, `metadata.branch`,
+   `metadata.model`, and `metadata.estimated_duration_time`):
+   - Under `mcp`: pass `metadata: {"repo": "<repo>", "branch": "<scratch-branch>", "model": "<provider/model-id>", "estimated_duration_time": null}`.
+   - Under `pup`: `pup llm-obs experiments update --file body.json <EXPERIMENT_ID>` with body
+     `{"data": {"type": "experiments", "attributes": {"metadata": {"repo": "<repo>", "branch": "<scratch-branch>", "model": "<provider/model-id>", "estimated_duration_time": null}}}}`
+     (note `pup` 1.8.x may exit non-zero parsing the 204/empty response — verify via `experiments list` read-back that `attributes.metadata` contains all four keys).
    After every scored iteration (including iteration 0), refresh `estimated_duration_time =
    round(mean(elapsed_so_far) × iterations_left)` (→ `0` after the final iteration), re-sending
-   all four metadata keys.
+   all four `metadata` keys.
 
 **Setup verification gate (check every row against a concrete artifact BEFORE Step 1):**
 
@@ -219,7 +224,7 @@ Backend traps to respect:
 | 2 | `git branch --show-current` is the scratch branch off `base_branch` |
 | 3 | `config.json` written with expanded `files_to_optimize`, verbatim `evaluators`, resolved `goal` object, `min_shippable_delta`, data source, and explicit `datadog_backend` |
 | 4 | Valid UUID in `dd_auto_experiment_id` (passed or auto-created) |
-| 5 | `update_llmobs_experiment` returned a success response (under `pup`, exit 0 + read-back via `experiments list`) |
+| 5 | `update_llmobs_experiment` succeeded (under `pup`, verify `attributes.metadata.{repo,branch,model}` via `experiments list` read-back) |
 | 6 | Backend reachable (`pup auth status` → `authenticated: true` under `pup`; step 5 proves `mcp`) |
 | 7 | `project_id` resolved (not guessed) in `dataset_mode: datadog` |
 | 8 | `git check-ignore -v .auto_experiment/holdout/eval_results.test.jsonl` confirms `holdout/` and `cache/` are ignored |
