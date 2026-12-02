@@ -353,6 +353,15 @@ class TestLoopHelper(unittest.TestCase):
         cc_zero = json.loads(_run_helper(["check-climbability", "--test-stdout", t_zero, "--min-shippable-delta", "0.05"]).stdout)
         self.assertTrue(cc_zero["preflight"].startswith("STOP:"), cc_zero)
 
+        # Lower-is-better score (e.g. error rate): all-1.0 has full downward headroom (NOT perfect STOP),
+        # while all-0.0 is perfect (STOP).
+        t_ones = self._wj("t_ones.json", {**base, "dataset_id": "t1", "mean": 1.0, "stdev": 0.0, "per_case_means": {f"s{i}": 1.0 for i in range(10)}})
+        cc_low_ones = json.loads(_run_helper(["check-climbability", "--test-stdout", t_ones, "--direction", "lower", "--min-shippable-delta", "0.05"]).stdout)
+        self.assertEqual((cc_low_ones["saturation_class"], cc_low_ones["preflight"]), ("always_one", "GO"))
+        cc_low_zeros = json.loads(_run_helper(["check-climbability", "--test-stdout", t_zero, "--direction", "lower", "--min-shippable-delta", "0.05"]).stdout)
+        self.assertEqual(cc_low_zeros["saturation_class"], "perfect")
+        self.assertTrue(cc_low_zeros["preflight"].startswith("STOP:"), cc_low_zeros)
+
         # record + stop-check (2 prompt discards with code in scope -> require_non_prompt_lever=True!)
         cfg = self.tdir / "config.json"
         cfg.write_text(json.dumps({"max_iterations": 8, "files_to_optimize": ["backend/search.py", "prompts/sys.md"], "split_mode": "val_test", "val_dataset_id": "d1", "test_dataset_id": "t1", "test_case_count": 10, "iteration_results": []}))

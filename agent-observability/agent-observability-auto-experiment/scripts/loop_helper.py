@@ -500,16 +500,30 @@ def _check_climbability_data(
     if target == "score":
         headroom = round((1.0 - test_mean) if higher else test_mean, 4)
         v_min, v_max = min(vals), max(vals)
-        if v_max == 0.0:
-            sat = "always_zero"
-        elif v_min == 1.0:
-            sat = "perfect"
-        elif test_mean >= 0.99 and v_min < 1.0:
-            sat = "saturated"
-        elif test_mean < 0.70:
-            sat = "struggling"
+        if higher:
+            if v_max == 0.0:
+                sat = "always_zero"
+            elif v_min == 1.0:
+                sat = "perfect"
+            elif test_mean >= 0.99 and v_min < 1.0:
+                sat = "saturated"
+            elif test_mean < 0.70:
+                sat = "struggling"
+            else:
+                sat = "interesting"
         else:
-            sat = "interesting"
+            # Minimize a [0, 1] score (e.g. error/hallucination rate): 0.0 is perfect (no headroom),
+            # 1.0 has full headroom (1.0) and should NOT trigger a `perfect` STOP.
+            if v_max == 0.0:
+                sat = "perfect"
+            elif v_min == 1.0:
+                sat = "always_one"
+            elif test_mean <= 0.01 and v_max > 0.0:
+                sat = "saturated"
+            elif test_mean > 0.30:
+                sat = "struggling"
+            else:
+                sat = "interesting"
     else:
         headroom = round(test_mean, 6) if not higher else None
         sat = "not_applicable"
