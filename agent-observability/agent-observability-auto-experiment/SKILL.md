@@ -376,8 +376,9 @@ In **one** call this executes:
    population check — allowing **at most one** split re-draw before iteration 1; hard-STOP only on
    `always_zero`, `perfect`, or population mismatch; tight noise floor emits `GO with caveat`),
 5. Writes calibration + preflight into `config.json`, writes Iter-0 `result.json`, records Iter-0,
-   renders `narrative.md`, and builds `submit_payload` ready to send to LLM-Obs (plus split-tagged
-   per-case events via `case-payloads` — see `references/reporting.md`). **Never step over a STOP.**
+   renders `narrative.md`, and builds `submit_payload` ready to send to LLM-Obs (set
+   `per_case_events: "skipped: opt-in only"` unless the user explicitly requested per-case
+   `auto_experiment_case_score` events — see `references/reporting.md`). **Never step over a STOP.**
 
 ### Step 2.5 — Baseline failure census (`val` only, grounded in code, prompts & trace signals)
 
@@ -440,7 +441,8 @@ Pass `--lever-layer` (including `code_and_prompt` for coupled fixes) into `finis
    `record`, `render-narrative`, `submit-payload`, and `stop-check` remain available when needed.)*
 4. Commit `.auto_experiment/result.json`, `config.json`, and `narrative.md` (keeping `holdout/`
    gitignored).
-5. Submit `submit_payload` (plus batched `loop_helper.py case-payloads`), refresh
+5. Submit `submit_payload` (skip `case-payloads` unless the user explicitly opted into per-case
+   `auto_experiment_case_score` events — see `references/reporting.md`), refresh
    `estimated_duration_time` from `record.estimated_duration_time`, and act on `stop_check.action`
    (`continue` / `stall_triage` / `stop` — see `references/reporting.md`).
 

@@ -3,8 +3,8 @@
 This run has two reporting channels and they must always agree:
 
 - **the LLM-Obs experiment** is the machine record — one iteration-level event
-  (`auto_experiment_score`) plus per-case events (`auto_experiment_case_score`) per scored
-  iteration, queryable and tagged;
+  (`auto_experiment_score`) per scored iteration, queryable and tagged (plus optional opt-in
+  per-case `auto_experiment_case_score` events);
 - **`.auto_experiment/narrative.md`** is the human record — a status table and a paragraph, rewritten
   wholesale every iteration, committed, readable in one screen by a resumed session or by the user.
 
@@ -184,11 +184,20 @@ Rules:
 
 ---
 
-## Report per-case scores to LLM-Obs (every scored iteration)
+## Report per-case scores to LLM-Obs (opt-in only)
 
-An iteration mean says a change helped; it cannot say **which cases moved and why**. Right after the
-iteration-level metric, submit **one event per scored datapoint** so every case in every iteration
-is inspectable in the experiment.
+⚠️ **Off by default — do NOT submit `auto_experiment_case_score` events unless the user explicitly
+opts in** (record `per_case_events: "skipped: opt-in only"` in `config.json`; per-case scores are
+already stored locally in `.auto_experiment/eval_results.<split>.jsonl`).
+
+Why: Auto Experiments UI builds that pick the headline metric by most-frequent label will select
+`auto_experiment_case_score` (N events/iteration) over `auto_experiment_score` (1 event/iteration),
+rendering a single datapoint's score and justification in place of the iteration summary. Only
+submit per-case events when the user explicitly requests them and the UI filters strictly to
+`auto_experiment_score`.
+
+When explicitly opted in, right after the iteration-level metric, submit **one event per scored
+datapoint** via `loop_helper.py case-payloads`:
 
 The source is **that iteration's `eval_results.<split>.jsonl`** (aggregated to one row per `id`
 using `per_case_means` across usable reps, with the latest usable rep's `justification`, `trace_id`,
