@@ -998,6 +998,11 @@ class TestHarnessTemplateParity(unittest.TestCase):
                 bs_errs = [json.loads(l) for l in (tdir / "holdout" / "errors.test.jsonl").read_text().splitlines() if l.strip()]
                 refuse_errs = [e for e in bs_errs if e["id"] == "refuse"]
                 self.assertTrue(refuse_errs and all(e["failure_class"] == "judge_error" for e in refuse_errs), refuse_errs)
+                # Regrading with a fixed grader must still preserve original judge_error rows that have no stored output in RESULTS
+                rg_fixed = run([sys.executable, "eval_harness.py"] if label == "py" else [node_bin, "eval_harness.mjs"], {"AUTO_EXP_SPLIT": "test", "AUTO_EXP_DATASET_ID": "ds-test", "AUTO_EXP_REGRADE": "1"})
+                self.assertEqual(rg_fixed.returncode, 0, f"{label} fixed regrade: {rg_fixed.stderr}")
+                rg_fj = json.loads(rg_fixed.stdout)
+                self.assertEqual((rg_fj["excluded"], rg_fj["errored_cases"]), (1, 3))
 
             # Verify {"output": None} is classified as parse_error (NOT silently excluded) on BOTH runtimes
             py_nullout = py_wired.replace(

@@ -762,13 +762,17 @@ def main() -> None:
 
     preserved_errors: list[dict] = []
     if REGRADE:
-        # Preserve prior non-judge (generation-stage) errors from ERRORS so a successful regrade
-        # does not wipe out the original generation failure profile or distort excluded/errored.
+        stored_keys = {
+            (row.get("id"), row.get("rep"))
+            for row in (json.loads(r) for r in RESULTS.read_text().splitlines() if r.strip())
+        } if RESULTS.exists() else set()
+        # Preserve prior errors whose (id, rep) is NOT in RESULTS (generation failures AND original
+        # judge failures that never produced a stored row), while replacing stale errors from a
+        # previous failed regrade attempt on rows that ARE in RESULTS.
         if ERRORS.exists():
             preserved_errors = [
-                json.loads(raw)
-                for raw in ERRORS.read_text().splitlines()
-                if raw.strip() and json.loads(raw).get("failure_class") != "judge_error"
+                e for e in (json.loads(raw) for raw in ERRORS.read_text().splitlines() if raw.strip())
+                if (e.get("id"), e.get("rep")) not in stored_keys
             ]
         results, errors = _regrade(RESULTS)
         all_results, all_errors = results, errors

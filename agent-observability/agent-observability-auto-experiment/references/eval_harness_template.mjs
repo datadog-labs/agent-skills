@@ -656,10 +656,14 @@ async function main() {
 
   let preservedErrors = [];
   if (REGRADE) {
-    // Preserve prior non-judge (generation-stage) errors from ERRORS so a successful regrade
-    // does not wipe out the original generation failure profile or distort excluded/errored.
+    const storedKeys = fs.existsSync(RESULTS)
+      ? new Set(readJsonl(RESULTS).map((r) => `${r.id}\0${r.rep}`))
+      : new Set();
+    // Preserve prior errors whose (id, rep) is NOT in RESULTS (generation failures AND original
+    // judge failures that never produced a stored row), while replacing stale errors from a
+    // previous failed regrade attempt on rows that ARE in RESULTS.
     if (fs.existsSync(ERRORS)) {
-      preservedErrors = readJsonl(ERRORS).filter((e) => e.failure_class !== "judge_error");
+      preservedErrors = readJsonl(ERRORS).filter((e) => !storedKeys.has(`${e.id}\0${e.rep}`));
     }
     const [results, errors] = await regrade(RESULTS);
     allResults = results;
