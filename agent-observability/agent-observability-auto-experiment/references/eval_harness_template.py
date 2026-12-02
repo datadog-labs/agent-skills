@@ -447,7 +447,7 @@ def evaluate_line(line: dict, rep: int) -> "tuple[dict | None, dict | None]":
             return None, None  # non-target / non-scoreable line — excluded from the mean
         generation = _normalize_generation(raw)
         if generation.get("output") is None:
-            return None, None
+            raise HarnessError("parse_error", "generate() returned a dict with output=None; return None directly to exclude")
         link = _export_span_link()
         stage = "grade"
         raw_score, justification = grade(line, generation)

@@ -945,6 +945,30 @@ class TestHarnessTemplateParity(unittest.TestCase):
                 refuse_errs = [e for e in bs_errs if e["id"] == "refuse"]
                 self.assertTrue(refuse_errs and all(e["failure_class"] == "judge_error" for e in refuse_errs), refuse_errs)
 
+            # Verify {"output": None} is classified as parse_error (NOT silently excluded) on BOTH runtimes
+            py_nullout = py_wired.replace(
+                'if line["id"] == "trunc":',
+                'if line["id"] == "refuse": return {"output": None, "model": "m1"}\n    if line["id"] == "trunc":',
+            )
+            mjs_nullout = mjs_wired.replace(
+                'if (line.id === "trunc")',
+                'if (line.id === "refuse") return { output: null, model: "m1" };\n  if (line.id === "trunc")',
+            )
+            (tdir / "eval_harness_nullout.py").write_text(py_nullout)
+            (tdir / "eval_harness_nullout.mjs").write_text(mjs_nullout)
+            no_cmds = [("py", [sys.executable, "eval_harness_nullout.py"])]
+            if node_bin:
+                no_cmds.append(("mjs", [node_bin, "eval_harness_nullout.mjs"]))
+            for label, cmd in no_cmds:
+                r_no = run(cmd, {"AUTO_EXP_SPLIT": "test", "AUTO_EXP_DATASET_ID": "ds-test", "AUTO_EXP_RUNS": "3"})
+                self.assertEqual(r_no.returncode, 0, f"{label} nullout: {r_no.stderr}")
+                no_j = json.loads(r_no.stdout)
+                self.assertEqual(no_j["excluded"], 1)  # only `excl` returning None directly
+                self.assertEqual(no_j["errored_cases"], 2)  # `err` + `refuse` (parse_error)
+                no_errs = [json.loads(l) for l in (tdir / "holdout" / "errors.test.jsonl").read_text().splitlines() if l.strip()]
+                ref_errs = [e for e in no_errs if e["id"] == "refuse"]
+                self.assertTrue(ref_errs and all(e["failure_class"] == "parse_error" for e in ref_errs), ref_errs)
+
             # Verify token-only usage (no explicit usage.cost_usd) is priced from config.json.prices on BOTH runtimes
             py_tokonly = py_wired.replace(', "cost_usd": 0.001', "")
             mjs_tokonly = mjs_wired.replace(", cost_usd: 0.001", "")

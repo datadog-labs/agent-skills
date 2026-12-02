@@ -322,7 +322,9 @@ async function evaluateLine(line, rep) {
     genElapsedS = (Date.now() - started) / 1000;
     if (raw === null || raw === undefined) return [null, null];
     generation = normalizeGeneration(raw);
-    if (generation.output === null || generation.output === undefined) return [null, null];
+    if (generation.output === null || generation.output === undefined) {
+      throw new HarnessError("parse_error", "generate() returned an object with null/undefined output; return null directly to exclude");
+    }
     link = await exportSpanLink();
     stage = "grade";
     const [rawScore, rawJustification] = await grade(line, generation);
