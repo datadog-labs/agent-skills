@@ -245,10 +245,12 @@ class TestLoopHelper(unittest.TestCase):
         ct_up = self._wj("ct_up.json", {**cand, "dataset_id": "t1"})
         ct_flat = self._wj("ct_flat.json", {**base, "dataset_id": "t1"})
 
-        # Kept + significant with lever_layer (and latency_p50 forwarded for render-narrative)
+        # Kept + significant with lever_layer (including coupled code_and_prompt support)
         r_keep = _run_helper(["decide", "--best-val", bv, "--cand-val", cv, "--best-test", bt, "--cand-test", ct_up, "--min-delta", "0.02", "--lever-layer", "retrieval"])
         dec = json.loads(r_keep.stdout)
         self.assertEqual((dec["decision"], dec["basis"], dec["n_moved"], dec["lever_layer"]), ("kept", "significant", 4, "retrieval"))
+        r_coupled = _run_helper(["decide", "--best-val", bv, "--cand-val", cv, "--best-test", bt, "--cand-test", ct_up, "--min-delta", "0.02", "--lever-layer", "code_and_prompt"])
+        self.assertEqual(json.loads(r_coupled.stdout)["lever_layer"], "code_and_prompt")
         self.assertEqual(dec["latency_p50"], 0.95)
         self.assertEqual(dec["latency_p95"], 1.4)
         res_path = self._wj("result.json", dec)

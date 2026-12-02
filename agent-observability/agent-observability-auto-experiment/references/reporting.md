@@ -110,8 +110,8 @@ Shape of the single iteration-level metric:
       "score"`, plus per held metric `hold_<metric>_ratio:<X.XXXX>` and
       `hold_<metric>_status:<ok|within_noise|regressed>`.
     - **Integrity & lever tags:** `suspicious:<true|false>` (the concern sentence goes in
-      `reasoning`), `lever_layer:<retrieval|tool_io|preprocessing|control_flow|postprocessing|model_params|prompt>`
-      (so code vs prompt changes are filterable in Datadog), and `grader_version:<int>` (scores from
+      `reasoning`), `lever_layer:<retrieval|tool_io|preprocessing|control_flow|postprocessing|model_params|prompt|code_and_prompt>`
+      (so code, coupled, and prompt changes are filterable in Datadog), and `grader_version:<int>` (scores from
       different grader versions are not comparable).
     - **Timing tags:** `time_start_ms:<epoch_millis>` and `time_end_ms:<epoch_millis>` — exact
       integer epoch milliseconds matching the ISO-8601 timestamps in `iteration_results`.

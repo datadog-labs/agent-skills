@@ -2026,7 +2026,7 @@ def main() -> None:
     dec.add_argument("--memorization-verdict", choices=("clean", "explained", "memorized"), default="clean")
     dec.add_argument(
         "--lever-layer",
-        choices=("retrieval", "tool_io", "preprocessing", "control_flow", "postprocessing", "model_params", "prompt"),
+        choices=("retrieval", "tool_io", "preprocessing", "control_flow", "postprocessing", "model_params", "prompt", "code_and_prompt"),
     )
     dec.set_defaults(func=cmd_decide)
 
@@ -2142,7 +2142,7 @@ def main() -> None:
     fi.add_argument("--memorization-verdict", choices=("clean", "explained", "memorized"), default="clean")
     fi.add_argument(
         "--lever-layer",
-        choices=("retrieval", "tool_io", "preprocessing", "control_flow", "postprocessing", "model_params", "prompt"),
+        choices=("retrieval", "tool_io", "preprocessing", "control_flow", "postprocessing", "model_params", "prompt", "code_and_prompt"),
     )
     fi.add_argument("--change-class", choices=("REQUIRED", "TUNE"))
     fi.add_argument("--suspicion-checked", action="store_true")

@@ -239,11 +239,15 @@ Backend traps to respect:
   2. `"Describe the behavior, not the content."` (No datapoint phrases/entities/constants in edited
      files; verified mechanically by 5-gram diff check.)
   3. `"When you propose removing something, name which cases you expect to regress."`
-  4. `"Dig into the code and execution traces BEFORE touching a prompt."` Read the full call graph
-     in `files_to_optimize` and the failing `val` cases' `signals` / LLM-Obs child spans / APM spans.
-     Fix the layer where the failure originates (retrieval, tool I/O, preprocessing, control flow,
-     parsing, retries, or model parameters); only edit a prompt when traces/signals prove the code
-     already delivered the right inputs and tools.
+  4. `"Investigate BOTH code/traces AND prompts deeply before editing."` Read the full call graph in
+     `files_to_optimize`, run contrastive analysis on 5–10 failing vs 2–3 passing `val` cases
+     (input → execution `signals`/LLM-Obs/APM spans → prompt/context → output → grader
+     justification), and audit both code (retrieval, filtering, ranking, tool I/O, preprocessing,
+     control flow, parsing, retries, model params) and prompts (instruction–rubric alignment,
+     contradictions/edge-case ambiguity, tool/empty-retrieval rules, output schema & reasoning
+     order). Fix the **complete causal chain** for your targeted bucket — including coupled bugs in
+     the same stage or coupled code + prompt edits (`lever_layer: code_and_prompt`) when both are
+     needed — never paper over a code bug with a prompt tweak alone.
 
 ---
 
@@ -379,21 +383,31 @@ most one** split re-draw here before iteration 1); (4) selection-bias disclosure
 winners every round; pooled confirm shrinks rerun noise, not case-selection bias). Record
 `config.json.preflight` (`GO` / `GO with caveat: …` / `STOP: …`). **Never step over a STOP.**
 
-### Step 3 — Improve & pre-eval checks
+### Step 3 — Deep investigation, complete causal fix & pre-eval checks
 
 Spawn a fresh sub-agent (with the 4 verbatim briefing rules, `census.json`'s `code_map`, and
-bucket `likely_layer`/`code_locations`/`trace_evidence`) to make **ONE focused change** targeting
-the largest reachable `census.json` bucket **at the code layer where the failure originates**.
-Enforce the **code-before-prompt rule** (`rubrics.md`): do not tweak a prompt to work around broken
-retrieval, tool I/O, preprocessing, routing, parsing, or parameters; if `loop_helper.py stop-check`
-reports `require_non_prompt_lever: true` (2 consecutive discarded prompt-only iterations while
-non-prompt code is in scope), the next attempt MUST target a code/tool/retrieval/parameter lever.
-Pass `--target <score|cost_usd|latency_s>` and `--lever-layer` into `loop_helper.py decide` so
-`result.json`, `narrative.md`, and LLM-Obs tags evaluate the configured `goal.target` and record
-which layer changed. Commit on the scratch branch, then run before spending a full two-split eval:
+ranked remaining failure buckets with `likely_layer`/`code_locations`/`trace_evidence`) to target
+the **highest-leverage remaining failure bucket** and fix its **complete causal chain** (one
+coherent root-cause hypothesis per iteration — fixing coupled bugs within that causal mechanism or
+coupled code + prompt changes together as `lever_layer: code_and_prompt` rather than shipping a
+half-fix that scores 0, while avoiding unrelated shotgun edits across buckets).
 
-1. **Feasibility probe + ceiling sizing** (`rubrics.md`): if probe reaches 0 failing `val` cases or
-   targeted bucket ceiling `< min_delta` → record `no_change`, skip full eval.
+Require deep investigation across **both code and prompts** (`rubrics.md`):
+- **Code & trace path:** inspect failing vs passing `val` `signals` (`summarize-signals`), child
+  spans, retrieval/filter/ranking logic, tool schemas/I/O, parsers, retries, and model parameters.
+  Never edit a prompt to compensate for a code bug; if `stop-check` reports
+  `require_non_prompt_lever: true`, the next attempt MUST target a non-prompt code/param lever.
+- **Prompt audit (whenever prompts are in scope):** systematically check (a) missing or misaligned
+  instructions relative to `evaluators`, (b) conflicting rules or unspecified boundary conditions,
+  (c) missing tool-use / empty-retrieval / uncertainty guidance, and (d) output schema & reasoning
+  order expected by parsers/graders — always describing generalizable behavior, never dataset rows.
+
+Pass `--lever-layer` (including `code_and_prompt` for coupled fixes) into `finish-iteration` (or
+`decide`). Commit on the scratch branch, then run before spending a full two-split eval:
+
+1. **Feasibility probe + ceiling sizing** (`rubrics.md`): if probe reaches 0 failing `val` cases →
+   record `no_change`, skip full eval. If the top single bucket's ceiling is below `min_delta`, look
+   for a **shared/cross-cutting root cause** spanning multiple buckets before giving up as `no_change`.
 2. **Mechanical 5-gram memorization check:**
    `git diff <best_or_start_sha> -- <files_to_optimize> | python .auto_experiment/loop_helper.py check-memorization --diff-file - --val-cache <val_cache>`
    Review any hit; unexplained hit → discard (`basis:memorized`).
@@ -425,19 +439,28 @@ which layer changed. Commit on the scratch branch, then run before spending a fu
 
 ---
 
-## Iterations 2+ — hill climb
+## Iterations 2+ — hill climb (keep climbing while headroom remains)
 
 1. **Restore ONLY `files_to_optimize` to best-so-far** (never `git reset --hard`, which wipes
    discarded iterations from `config.json` and `narrative.md`!):
    - kept commit exists → `git checkout <best_sha> -- <files_to_optimize>`
    - nothing kept yet → `git checkout <start_sha> -- <files_to_optimize>`
    - remove any untracked files a discarded iteration created inside `files_to_optimize`.
-2. Reuse recorded split dataset ids (`val_dataset_id` + `test_dataset_id`, or `val_dataset_id` +
+2. **Post-keep failure refresh (critical for compounding score gains):** Whenever the previous
+   iteration was **`kept`**, re-run `python .auto_experiment/loop_helper.py summarize-signals --results-jsonl .auto_experiment/eval_results.val.jsonl`
+   and inspect 5–10 of the *remaining* failing `val` rows (and any regressions) before launching the
+   next sub-agent. Fixing the top failure bucket frequently unmasks downstream bugs (e.g., parser or
+   prompt issues hidden behind broken retrieval) that were invisible in Iteration 0's `census.json`.
+   *(If the previous iteration landed `basis:unreplicated` with a meaningful `test` gain on a noisy
+   metric, you may re-run it once to check repeatability before discarding.)*
+3. Reuse recorded split dataset ids (`val_dataset_id` + `test_dataset_id`, or `val_dataset_id` +
    `select_dataset_id` in `three_way` mode) and committed harness (never re-split or recompute
    baseline; re-hydrate missing caches per Step 1.5; never touch `test` in `three_way` mode).
-3. Repeat **Step 3** (fresh sub-agent with 4 verbatim rules, new hypothesis, feasibility probe +
-   ceiling check, 5-gram memorization check) and **Step 4** (both splits, `loop_helper.py decide`,
-   commit, `narrative.md`, LLM-Obs reporting).
+4. Repeat **Step 3** (fresh sub-agent with 4 verbatim rules, refreshed remaining-failure briefing,
+   complete causal-chain fix, feasibility probe, 5-gram memorization check) and **Step 4** (both
+   splits, `loop_helper.py finish-iteration`, commit, LLM-Obs reporting). Continue until
+   `stop-check` returns `stop` (do not stop early after a single kept win while clear failure
+   buckets and iteration budget remain).
 
 ---
 

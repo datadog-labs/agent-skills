@@ -466,14 +466,18 @@ Write `.auto_experiment/census.json` and commit it:
 - **Every iteration must name the census bucket it targets** (using its emergent tag) and be a
   change plausibly able to move THAT bucket. If the dominant bucket is outside `files_to_optimize`,
   say so as a finding.
-- **Code-before-prompt root-cause rule.** Never edit a prompt to compensate for a bug or missing
-  signal in retrieval, tool schemas/implementations, preprocessing, routing/control flow, parsing,
-  retries, or model parameters. Inspect the code path and execution traces/signals first, and fix
-  the layer where the failure originates. Edit a prompt **only** when the baseline/iteration traces
-  and `signals` confirm the code already delivered the right inputs, tools, and parameters, and the
-  model still misbehaved. If two consecutive prompt-only iterations are discarded while non-prompt
-  code lives in `files_to_optimize`, the next iteration MUST investigate a code/tool/retrieval/param
-  lever instead of another rewording.
+- **Deep code + prompt investigation & complete causal fixes.** Inspect the code execution path
+  and traces/signals first — never tweak a prompt to work around broken retrieval, tool I/O,
+  preprocessing, routing, parsing, retries, or model parameters. Equally, when prompts are in scope
+  and traces/signals show the code already delivered the right context/tools (or when a failure
+  spans a coupled code + prompt contract, e.g. exposing a new retrieved field/tool AND instructing
+  the model how to use it), investigate the prompt systematically (instruction–rubric alignment,
+  contradictions/edge-case ambiguity, tool/empty-retrieval handling, output schema & reasoning
+  order) and fix the **complete causal chain** for the targeted bucket in one coherent iteration
+  (`lever_layer: code_and_prompt` for coupled edits) rather than splitting a coupled fix into two
+  half-broken iterations. If two consecutive **prompt-only** iterations are discarded while
+  non-prompt code lives in `files_to_optimize`, the next iteration MUST investigate a
+  code/tool/retrieval/param lever instead of another rewording.
 
 ## Feasibility probe — prove reachability before you pay for a full eval (`_feasibility_probe`)
 
@@ -643,7 +647,7 @@ every score is explicitly scoped to its split:
   "suspicious": <string|null — one-line concern when the jump triggered the suspicion rule>,
   "suspicion_checked": <bool>,
   "memorization_check": {"checked": <bool>, "hits": [<added line>, ...], "verdict": "clean|explained|memorized"},
-  "lever_layer": "retrieval|tool_io|preprocessing|control_flow|postprocessing|model_params|prompt",
+  "lever_layer": "retrieval|tool_io|preprocessing|control_flow|postprocessing|model_params|prompt|code_and_prompt",
   "change_class": "REQUIRED|TUNE",
 
   "reasoning": "<REQUIRED — lead with decision + basis + test delta + bootstrap CI + n_moved; then
