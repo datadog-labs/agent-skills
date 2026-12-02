@@ -20,15 +20,15 @@ arguments: [experiment-id?]
 Local, Claude-Code-driven hill-climb loop against real Datadog LLM-Obs data (git commits, a local
 eval harness, and Datadog MCP or `pup`).
 
-### Reference files (one canonical home per concern — read before iteration 1)
+### Reference files (one canonical home per concern — load just-in-time)
 
-| File | Canonical authority for |
-|---|---|
-| `references/rubrics.md` | Non-negotiable rules: scoring policy, `goal`/guardrails, keep/discard matrix, two uncertainties, data isolation & 5-gram memorization, failure census, feasibility probe, mechanism audit, stall taxonomy, `result.json` schema |
-| `references/eval_audit.md` | Three hard-STOP pre-climb gates: Gate 1 (harness trust), Gate 2 (zero triage), Gate 3 (climbability) |
-| `references/reporting.md` | LLM-Obs `auto_experiment_score` + per-case `auto_experiment_case_score` contracts, tag normalization, `narrative.md`, final report |
-| `references/eval_harness_template.{py,mjs}` | Language-parity harness skeletons (`generate` on redacted row, `grade` on full row, `AUTO_EXP_SPLIT`, `AUTO_EXP_WORKERS`, `AUTO_EXP_REGRADE`) |
-| `scripts/stats.py` & `scripts/loop_helper.py` | Copied to `.auto_experiment/`; deterministic CLI for `split`, `audit-corpus`, `summarize-signals`, `verify-mean`, `check-climbability`, `calibrate`, `check-memorization`, `distribution`, `audit`, `decide`, `pool-confirm`, `record`, `stop-check`, `build-tags`, `submit-payload`, `case-payloads`, `render-narrative`, `verify-final` |
+| File | When to load / how to use | Canonical authority for |
+|---|---|---|
+| `references/rubrics.md` | Read before Step 2.5 | Non-negotiable rules: scoring policy, `goal`/guardrails, keep/discard matrix, two uncertainties, data isolation & 5-gram memorization, failure census, feasibility probe, mechanism audit, stall taxonomy, `result.json` schema |
+| `references/eval_audit.md` | Read at Step 2.2 | Three pre-climb gates: Gate 1 (harness trust), Gate 2 (zero triage), Gate 3 (climbability) |
+| `references/reporting.md` | Read at Step 2.4 / Final Report | LLM-Obs `auto_experiment_score` + per-case `auto_experiment_case_score` contracts, tag normalization, `narrative.md`, final report |
+| `references/eval_harness_template.{py,mjs}` | Copy only the matching runtime at Step 2 | Language-parity harness skeletons (`generate` on redacted row, `grade` on full row, `AUTO_EXP_SPLIT`, `AUTO_EXP_WORKERS`, `AUTO_EXP_REGRADE`) |
+| `scripts/stats.py` & `scripts/loop_helper.py` | **Copy with `cp` — never `Read` their source code; use `loop_helper.py <subcmd> --help` for flags** | Deterministic CLI for `split`, `audit-corpus`, `summarize-signals`, `verify-mean`, `check-climbability`, `calibrate`, `check-memorization`, `distribution`, `audit`, `decide`, `pool-confirm`, `record`, `stop-check`, `build-tags`, `submit-payload`, `case-payloads`, `render-narrative`, `verify-final` |
 
 **Split vocabulary:** This skill names the two splits **`val`** (the 70% search/analysis split —
 equivalent to **`train`** in standard ML / Anthropic's `eval-hillclimb.md`, read by census,
