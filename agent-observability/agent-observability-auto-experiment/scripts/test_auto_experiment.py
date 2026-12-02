@@ -890,10 +890,13 @@ class TestHarnessTemplateParity(unittest.TestCase):
                     j = json.loads(res.stdout)
                     outputs[(label, sp)] = j
                     self.assertEqual((j["split"], j["scored"], j["excluded"], j["errored"], j["errored_cases"]), (sp, 3, 1, 3, 1))
-                    # Full-output regrade preserves >700-char output and score
+                    # Full-output regrade preserves >700-char output, score, AND original excluded/errored profile!
                     rg = run(cmd, {"AUTO_EXP_SPLIT": sp, "AUTO_EXP_DATASET_ID": ds, "AUTO_EXP_REGRADE": "1", "AUTO_EXP_WORKERS": "4"})
                     self.assertEqual(rg.returncode, 0, rg.stderr)
-                    self.assertEqual(json.loads(rg.stdout)["mean"], j["mean"])
+                    rg_out = json.loads(rg.stdout)
+                    self.assertEqual(rg_out["mean"], j["mean"])
+                    self.assertEqual((rg_out["excluded"], rg_out["errored"], rg_out["errored_cases"]), (1, 3, 1))
+                    self.assertTrue((tdir / "holdout" / f"errors.{sp}.jsonl").exists(), f"{label}/{sp}: regrade deleted original generation errors")
                     self.assertIn("metric_stats", j)
                     self.assertIsNotNone(j["metric_stats"]["cost_usd"])
                     self.assertIsNotNone(j["metric_stats"]["latency_s"])
@@ -923,8 +926,10 @@ class TestHarnessTemplateParity(unittest.TestCase):
                 self.assertNotEqual(rg.returncode, 0, f"{label} incomplete regrade must exit non-zero")
                 self.assertEqual(rg.stdout.strip(), "", f"{label} incomplete regrade must not print aggregate JSON")
                 errs = [json.loads(l) for l in (tdir / "holdout" / "errors.test.jsonl").read_text().splitlines() if l.strip()]
-                self.assertEqual(len(errs), 3)
-                self.assertTrue(all(e["failure_class"] == "judge_error" and "trace" in e for e in errs), errs)
+                judge_errs = [e for e in errs if e["failure_class"] == "judge_error"]
+                gen_errs = [e for e in errs if e["failure_class"] == "timeout"]
+                self.assertEqual((len(judge_errs), len(gen_errs)), (3, 3), errs)
+                self.assertTrue(all("trace" in e for e in judge_errs), judge_errs)
                 # Source eval_results.test.jsonl must remain intact (all 9 rows preserved for retry)
                 orig_rows = [json.loads(l) for l in (tdir / "holdout" / "eval_results.test.jsonl").read_text().splitlines() if l.strip()]
                 self.assertEqual(len(orig_rows), 9, f"{label}: partial regrade overwrote stored outputs!")

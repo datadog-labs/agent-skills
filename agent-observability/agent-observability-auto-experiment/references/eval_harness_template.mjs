@@ -654,7 +654,13 @@ async function main() {
     }
   };
 
+  let preservedErrors = [];
   if (REGRADE) {
+    // Preserve prior non-judge (generation-stage) errors from ERRORS so a successful regrade
+    // does not wipe out the original generation failure profile or distort excluded/errored.
+    if (fs.existsSync(ERRORS)) {
+      preservedErrors = readJsonl(ERRORS).filter((e) => e.failure_class !== "judge_error");
+    }
     const [results, errors] = await regrade(RESULTS);
     allResults = results;
     allErrors = errors;
@@ -666,6 +672,12 @@ async function main() {
     }
     const repKeys = [...byRep.keys()].sort((a, b) => a - b);
     runMeans = repKeys.map((k) => byRep.get(k)).filter((v) => v.length).map(mean);
+    const seenIds = new Set([
+      ...results.map((r) => r.id),
+      ...preservedErrors.map((e) => e.id),
+      ...errors.map((e) => e.id),
+    ]);
+    excluded = Math.max(0, lines.length - seenIds.size);
   } else {
     const excludedPerRep = [];
     for (let rep = 0; rep < RUNS; rep += 1) {
@@ -696,7 +708,7 @@ async function main() {
   }
 
   if (runMeans.length === 0) {
-    flushErrors(allErrors);
+    flushErrors(REGRADE ? preservedErrors.concat(allErrors) : allErrors);
     console.error("no usable passes — cannot compute a mean (do NOT fabricate one)");
     process.exit(1);
   }
@@ -709,7 +721,8 @@ async function main() {
       ? path.join(path.dirname(RESULTS), `${path.basename(RESULTS, path.extname(RESULTS))}.regrade_partial.jsonl`)
       : RESULTS;
   fs.writeFileSync(writeTarget, allResults.map((r) => JSON.stringify(r)).join("\n") + "\n");
-  flushErrors(allErrors);
+  const combinedErrors = REGRADE ? preservedErrors.concat(allErrors) : allErrors;
+  flushErrors(combinedErrors);
   if (REGRADE && allErrors.length) {
     console.error(
       `regrade incomplete: ${allErrors.length} row(s) failed grading — preserved original ` +
@@ -746,8 +759,8 @@ async function main() {
       runs: runMeans.length,
       scored: Object.keys(perCaseMeans).length,
       excluded,
-      errored: allErrors.length,
-      errored_cases: new Set(allErrors.map((e) => e.id)).size,
+      errored: combinedErrors.length,
+      errored_cases: new Set(combinedErrors.map((e) => e.id)).size,
       truncated: allResults.filter((r) => r.status === "truncated").length,
       refusals: allResults.filter((r) => r.refusal).length,
       run_means: runMeans,

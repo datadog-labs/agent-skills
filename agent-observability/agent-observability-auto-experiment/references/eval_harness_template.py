@@ -760,13 +760,25 @@ def main() -> None:
         elif ERRORS.exists():
             ERRORS.unlink()  # a clean run must not leave a previous run's errors behind
 
+    preserved_errors: list[dict] = []
     if REGRADE:
+        # Preserve prior non-judge (generation-stage) errors from ERRORS so a successful regrade
+        # does not wipe out the original generation failure profile or distort excluded/errored.
+        if ERRORS.exists():
+            preserved_errors = [
+                json.loads(raw)
+                for raw in ERRORS.read_text().splitlines()
+                if raw.strip() and json.loads(raw).get("failure_class") != "judge_error"
+            ]
         results, errors = _regrade(RESULTS)
         all_results, all_errors = results, errors
         by_rep: dict = {}
         for row in results:
             by_rep.setdefault(row.get("rep", 0), []).append(row["score"])
         run_means = [sum(v) / len(v) for _, v in sorted(by_rep.items()) if v]
+        scored_ids = {r.get("id") for r in results}
+        errored_ids = {e.get("id") for e in (preserved_errors + errors)}
+        excluded = max(0, len(lines) - len(scored_ids | errored_ids))
     else:
         # Re-run the whole eval RUNS times; each pass re-invokes the (stochastic) code under
         # test + grader, so the spread across passes is the run-to-run noise floor.
@@ -793,7 +805,7 @@ def main() -> None:
         excluded = excluded_per_rep[0]
 
     if not run_means:
-        _flush_errors(all_errors)
+        _flush_errors(preserved_errors + all_errors)
         raise SystemExit("no usable passes — cannot compute a mean (do NOT fabricate one)")
 
     # EVERY rep's rows are kept, not just the last pass's. During AUTO_EXP_REGRADE=1, if any row
@@ -808,7 +820,8 @@ def main() -> None:
     with write_target.open("w") as out:
         for row in all_results:
             out.write(json.dumps(row) + "\n")
-    _flush_errors(all_errors)
+    combined_errors = preserved_errors + all_errors if REGRADE else all_errors
+    _flush_errors(combined_errors)
     if REGRADE and all_errors:
         raise SystemExit(
             f"regrade incomplete: {len(all_errors)} row(s) failed grading — preserved original "
@@ -850,8 +863,8 @@ def main() -> None:
         # `excluded` is PER PASS; `errored` counts ATTEMPTS across all passes, and `errored_cases`
         # the distinct datapoints that errored at least once.
         "excluded": excluded,
-        "errored": len(all_errors),
-        "errored_cases": len({e.get("id") for e in all_errors}),
+        "errored": len(combined_errors),
+        "errored_cases": len({e.get("id") for e in combined_errors}),
         "truncated": sum(1 for r in all_results if r.get("status") == "truncated"),
         "refusals": sum(1 for r in all_results if r.get("refusal")),
         "run_means": run_means,
