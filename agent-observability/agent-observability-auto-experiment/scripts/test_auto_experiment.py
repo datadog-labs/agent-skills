@@ -675,29 +675,41 @@ class TestLoopHelper(unittest.TestCase):
             }],
         }))
 
-        # 1. Verify-mean mismatch hard-fails BEFORE mutating config.json
+        # 1. Missing raw JSONL files hard-fail (never silently bypass verify-mean)
+        r_missing = _run_helper([
+            "finish-iteration", "--config", str(cfg), "--iteration", "1", "--sha", "1" * 40,
+            "--change", "fix query", "--time-start", "2026-10-01T00:01:00Z", "--time-end", "2026-10-01T00:02:00Z",
+            "--best-val", bv, "--cand-val", cv_sm, "--best-test", bt, "--cand-test", ct_sm,
+        ])
+        self.assertNotEqual(r_missing.returncode, 0)
+        self.assertEqual(len(json.loads(cfg.read_text())["iteration_results"]), 1)
+
+        # 2. Verify-mean mismatch hard-fails BEFORE mutating config.json
         bad_jsonl = self.tdir / "bad_test.jsonl"
         bad_jsonl.write_text("".join(json.dumps({"id": k, "rep": r, "score": 0.9}) + "\n" for r in range(3) for k in pcm_small_win))
         r_bad = _run_helper([
             "finish-iteration", "--config", str(cfg), "--iteration", "1", "--sha", "1" * 40,
             "--change", "fix query", "--time-start", "2026-10-01T00:01:00Z", "--time-end", "2026-10-01T00:02:00Z",
             "--best-val", bv, "--cand-val", cv_sm, "--best-test", bt, "--cand-test", ct_sm,
-            "--cand-test-jsonl", str(bad_jsonl),
+            "--cand-val-jsonl", str(val_jsonl), "--cand-test-jsonl", str(bad_jsonl),
         ])
         self.assertNotEqual(r_bad.returncode, 0)
         self.assertEqual(len(json.loads(cfg.read_text())["iteration_results"]), 1)
 
-        # 2. Suspicious jump (+0.40 > 0.15) pauses with needs_suspicion_check without mutating config.json
+        # 3. Suspicious jump (+0.40 > 0.15) pauses with needs_suspicion_check without mutating config.json
+        big_jsonl = self.tdir / "big.jsonl"
+        big_jsonl.write_text("".join(json.dumps({"id": k, "rep": r, "score": v}) + "\n" for r in range(3) for k, v in pcm_big_jump.items()))
         r_susp = _run_helper([
             "finish-iteration", "--config", str(cfg), "--iteration", "1", "--sha", "1" * 40,
             "--change", "big jump", "--time-start", "2026-10-01T00:01:00Z", "--time-end", "2026-10-01T00:02:00Z",
             "--best-val", bv, "--cand-val", cv_big, "--best-test", bt, "--cand-test", ct_big,
+            "--cand-val-jsonl", str(big_jsonl), "--cand-test-jsonl", str(big_jsonl),
         ])
         self.assertEqual(r_susp.returncode, 0, r_susp.stderr)
         self.assertEqual(json.loads(r_susp.stdout)["status"], "needs_suspicion_check")
         self.assertEqual(len(json.loads(cfg.read_text())["iteration_results"]), 1)
 
-        # 3. Clean happy path executes all 7 steps in one call
+        # 4. Clean happy path executes all 7 steps in one call
         payload_out = self.tdir / "payload.json"
         r_ok = _run_helper([
             "finish-iteration", "--config", str(cfg), "--iteration", "1", "--sha", "a" * 40,

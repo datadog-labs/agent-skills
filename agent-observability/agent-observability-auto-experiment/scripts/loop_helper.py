@@ -2011,7 +2011,15 @@ def cmd_finish_iteration(args: argparse.Namespace) -> None:
     if hold_floors_json is None and isinstance(cfg.get("guardrail_floors"), dict) and cfg["guardrail_floors"]:
         hold_floors_json = json.dumps(cfg["guardrail_floors"])
 
-    # 1. Verify raw-row means to 1e-9 before mutating any state
+    # 1. Verify raw-row means to 1e-9 on EVERY evaluated split before mutating any state.
+    # Explicit --cand-<split>-jsonl takes precedence; otherwise fall back to the canonical path
+    # under config.json's directory. Missing raw JSONL files hard-fail rather than skipping verification.
+    default_jsonls = {
+        "val": cfg_dir / "eval_results.val.jsonl",
+        "select": cfg_dir / "holdout" / "eval_results.select.jsonl",
+        "test": cfg_dir / "holdout" / "eval_results.test.jsonl",
+        "all": cfg_dir / "eval_results.all.jsonl",
+    }
     verify_checks: dict[str, dict] = {}
     verify_pairs: list[tuple[str, str | None, str | None]] = []
     if split_mode == "all_rows":
@@ -2022,14 +2030,21 @@ def cmd_finish_iteration(args: argparse.Namespace) -> None:
         h_jsonl = args.cand_select_jsonl if split_mode == "three_way" else args.cand_test_jsonl
         h_std = args.cand_select if split_mode == "three_way" else args.cand_test
         verify_pairs.append((h_name, h_jsonl or args.cand_headline_jsonl, h_std))
-    for sname, jpath, spath in verify_pairs:
-        if jpath and spath:
-            printed = float(json.loads(Path(spath).read_text())["mean"])
-            vm = _verify_mean_check(Path(jpath), printed)
-            verify_checks[sname] = vm
-            if not vm["ok"]:
-                print(json.dumps({"ok": False, "stage": "verify_mean", "split": sname, "verify_mean": vm}, indent=2), file=sys.stderr)
-                raise SystemExit(1)
+    for sname, jpath_arg, spath in verify_pairs:
+        if not spath:
+            raise SystemExit(f"finish-iteration (--split-mode {split_mode}) requires --cand-{sname}")
+        jpath = Path(jpath_arg) if jpath_arg else default_jsonls[sname]
+        if not jpath.exists():
+            raise SystemExit(
+                f"finish-iteration requires raw candidate rows for {sname} to verify mean to 1e-9: "
+                f"pass --cand-{sname}-jsonl or ensure {jpath} exists"
+            )
+        printed = float(json.loads(Path(spath).read_text())["mean"])
+        vm = _verify_mean_check(jpath, printed)
+        verify_checks[sname] = vm
+        if not vm["ok"]:
+            print(json.dumps({"ok": False, "stage": "verify_mean", "split": sname, "verify_mean": vm}, indent=2), file=sys.stderr)
+            raise SystemExit(1)
 
     # 2. ID-keyed audit diff on val (or all in all_rows mode)
     if split_mode == "all_rows":
