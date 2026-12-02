@@ -3,8 +3,8 @@
 This run has two reporting channels and they must always agree:
 
 - **the LLM-Obs experiment** is the machine record — one iteration-level event
-  (`auto_experiment_score`) per scored iteration, queryable and tagged (plus optional opt-in
-  per-case `auto_experiment_case_score` events);
+  (`auto_experiment_score`) per scored iteration, queryable and tagged (per-case rows stay local in
+  `.auto_experiment/eval_results.<split>.jsonl`);
 - **`.auto_experiment/narrative.md`** is the human record — a status table and a paragraph, rewritten
   wholesale every iteration, committed, readable in one screen by a resumed session or by the user.
 
@@ -53,8 +53,8 @@ Shape of the single iteration-level metric:
     `git rev-parse HEAD` (**never** an abbreviated 7/8-char hash), and `<decision>` is `kept`,
     `discarded`, `baseline`, or `no_change`.
   - ⚠️ **Datadog NORMALIZES tag values — encode accordingly.** Use
-    `python .auto_experiment/loop_helper.py submit-payload …` (and `case-payloads …` for per-case
-    events) to generate the complete, normalization-safe MCP / `pup` payloads mechanically. Tag
+    `python .auto_experiment/loop_helper.py submit-payload …` to generate the complete,
+    normalization-safe MCP / `pup` payload mechanically. Tag
     values are lowercased and some characters are rewritten, so a tag is **not** a byte-faithful
     channel. Two rules follow, both learned from inspecting really-ingested events rather than from
     review:
@@ -162,9 +162,10 @@ Rules:
 
 - **One `auto_experiment_score` metric per iteration, plus corrections from two sanctioned
   classes.** Submit exactly one *iteration-level* metric per iteration at the time it is scored, and
-  never batch several iterations into one call. (This rule governs `auto_experiment_score` only —
-  per-case `auto_experiment_case_score` events below are a different label.) Two later events may
-  supersede an iteration's score:
+  never batch several iterations into one call. Do **not** submit per-case events to the
+  auto-experiment — per-case rows belong locally in `.auto_experiment/eval_results.<split>.jsonl`
+  (extra metric labels on the experiment can distort the Auto Experiments UI's headline label
+  selection). Two later events may supersede an iteration's score:
   - a **promotion correction** (Final report Higher-power confirmation): re-submitting that
     iteration with `decision:kept` + `basis:promoted` + `promoted:higher_power_confirmation` after a
     `within_noise` best is confirmed `significant` at higher power.
@@ -181,63 +182,8 @@ Rules:
   `select.after` in `three_way`, `all.after` in `all_rows`, or `quality_scores[headline_split]` for
   non-score targets), except a `no_change` iteration, which carries forward `best_score` as a
   `decision:no_change` marker.
-
----
-
-## Report per-case scores to LLM-Obs (opt-in only)
-
-⚠️ **Off by default — do NOT submit `auto_experiment_case_score` events unless the user explicitly
-opts in** (record `per_case_events: "skipped: opt-in only"` in `config.json`; per-case scores are
-already stored locally in `.auto_experiment/eval_results.<split>.jsonl`).
-
-Why: Auto Experiments UI builds that pick the headline metric by most-frequent label will select
-`auto_experiment_case_score` (N events/iteration) over `auto_experiment_score` (1 event/iteration),
-rendering a single datapoint's score and justification in place of the iteration summary. Only
-submit per-case events when the user explicitly requests them and the UI filters strictly to
-`auto_experiment_score`.
-
-When explicitly opted in, right after the iteration-level metric, submit **one event per scored
-datapoint** via `loop_helper.py case-payloads`:
-
-The source is **that iteration's `eval_results.<split>.jsonl`** (aggregated to one row per `id`
-using `per_case_means` across usable reps, with the latest usable rep's `justification`, `trace_id`,
-and `span_id`) — copy the numbers, never re-derive or round them, and never submit a case the
-harness did not score.
-
-- `label`: the literal string `auto_experiment_case_score` (deliberately distinct from
-  `auto_experiment_score` — **never mix the two labels in one aggregate**).
-- `metric_type`: `score`; `score_value`: that case's `per_case_means[id]` from the harness.
-- `span_id`: the case's experiment span id **when one exists** (discover ids with
-  `list_llmobs_experiment_events`). With no experiment span, **omit `span_id`** — never invent one.
-- `tags`: `["iteration:<n>", "split:<val|select|test|all>", "case_id:<eval-set id>",
-  "git.commit.sha:<sha>", "grader_version:<int>"]`, plus `trace_id:<id>` / `case_span_id:<id>` when
-  the harness captured the code-under-test's trace linkage (present only when instrumented).
-  Tag-normalization rules apply unchanged.
-- `reasoning`: the case's `justification` from `eval_results.<split>.jsonl`, truncated to a sane
-  length — the judge's or checker's own words, never a summary you wrote.
-- `timestamp_ms`: the submission time (the same instant for the whole batch is fine).
-
-Mechanics and guards:
-
-- **Submit `test` cases (the headline split) — and `val` cases too when within volume cap.** Always
-  tag `split:test` or `split:val` so a consumer can filter cleanly.
-- **Batch, but stay within one iteration and one split.** Send cases in batches (~50 per call).
-  Never mix two iterations in one call, and never re-submit a case already submitted for that
-  `(iteration, split, grader_version)`.
-- **Cap the volume.** `cases × iterations` grows fast. If `(val_case_count + test_case_count) ×
-  (max_iterations + 1)` exceeds **2000** events, submit per-case events for the **baseline, every
-  kept iteration, and the final pooled confirm run** only (prioritizing `test` first), and say so in
-  the final report.
-- **Verify the first batch landed**, the same way the iteration metric is verified: the tool's
-  accepted-count response must match the number of metrics sent. If per-case submission fails,
-  **do not fail the run** — record `per_case_events: "failed: <reason>"` in `config.json` and carry
-  on; the iteration-level metric is the load-bearing one.
-- Record `per_case_events` in `config.json` as `"submitted"`, `"partial: <scope>"`, `"failed:
-  <reason>"`, or `"skipped: <reason>"` for every run.
-- A `no_change` iteration has no scored cases, so it submits **no** per-case events.
-
-Pass the iteration number into the harness as `AUTO_EXP_ITERATION=<n>` on every eval invocation, so
-every row carries the iteration it belongs to.
+- Pass the iteration number into the harness as `AUTO_EXP_ITERATION=<n>` on every eval invocation,
+  so every local row in `eval_results.<split>.jsonl` carries the iteration it belongs to.
 
 ---
 

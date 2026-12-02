@@ -22,7 +22,6 @@ Subcommands:
   stop-check          Deterministic budget / plateau / stall-triage / no_change state machine
   build-tags          Datadog normalization-safe tag array for auto_experiment_score
   submit-payload      Complete ready-to-send MCP / pup payload for auto_experiment_score
-  case-payloads       Batched ready-to-send payloads for auto_experiment_case_score
   render-narrative    Deterministic status table for .auto_experiment/narrative.md
   init-baseline       Composite single-call Step 2.4-2.6: verify-mean -> signals -> calibrate -> climbability -> Iter-0 record -> narrative -> payload
   finish-iteration    Composite single-call Step 4: verify-mean -> audit -> decide -> record -> narrative -> payload -> stop-check
@@ -1701,54 +1700,6 @@ def cmd_submit_payload(args: argparse.Namespace) -> None:
     print(json.dumps(payload, indent=2))
 
 
-def cmd_case_payloads(args: argparse.Namespace) -> None:
-    rows = _read_jsonl(Path(args.results_jsonl))
-    if not rows:
-        raise SystemExit(f"no scored rows in {args.results_jsonl}")
-    grouped: dict[str, list[dict]] = {}
-    for r in rows:
-        grouped.setdefault(str(r["id"]), []).append(r)
-
-    now_ms = int(args.timestamp_ms) if args.timestamp_ms is not None else int(time.time() * 1000)
-    metrics = []
-    for cid in sorted(grouped):
-        case_rows = grouped[cid]
-        score_mean = round(sum(float(r["score"]) for r in case_rows) / len(case_rows), 6)
-        last = case_rows[-1]
-        tags = [
-            f"iteration:{int(args.iteration)}",
-            f"split:{args.split.lower()}",
-            f"case_id:{cid.lower()}",
-            f"git.commit.sha:{args.sha.lower()}",
-            f"grader_version:{int(args.grader_version)}",
-        ]
-        if last.get("trace_id"):
-            tags.append(f"trace_id:{str(last['trace_id']).lower()}")
-        if last.get("span_id"):
-            tags.append(f"case_span_id:{str(last['span_id']).lower()}")
-        metrics.append({
-            "label": "auto_experiment_case_score",
-            "metric_type": "score",
-            "score_value": score_mean,
-            "reasoning": str(last.get("justification") or "")[:1000],
-            "timestamp_ms": now_ms,
-            "tags": tags,
-        })
-
-    batch_size = max(1, int(args.batch_size))
-    batches = [
-        {"experiment_id": args.experiment_id, "metrics": metrics[i : i + batch_size]}
-        for i in range(0, len(metrics), batch_size)
-    ]
-    over_cap = args.total_planned_events is not None and int(args.total_planned_events) > 2000
-    print(json.dumps({
-        "total_cases": len(metrics),
-        "batch_count": len(batches),
-        "over_2000_cap": over_cap,
-        "batches": batches,
-    }, indent=2))
-
-
 def _render_narrative_file(cfg: dict, out_path: Path, summary: str | None = None) -> str:
     rows = cfg.get("iteration_results") or []
     split_mode = cfg.get("split_mode")
@@ -2465,18 +2416,6 @@ def main() -> None:
     spay.add_argument("--regraded", action="store_true")
     spay.add_argument("--extra-tag", action="append")
     spay.set_defaults(func=cmd_submit_payload)
-
-    cpay = sub.add_parser("case-payloads")
-    cpay.add_argument("--experiment-id", required=True)
-    cpay.add_argument("--results-jsonl", required=True)
-    cpay.add_argument("--iteration", type=int, required=True)
-    cpay.add_argument("--split", required=True)
-    cpay.add_argument("--sha", required=True)
-    cpay.add_argument("--grader-version", type=int, default=1)
-    cpay.add_argument("--timestamp-ms", type=int)
-    cpay.add_argument("--batch-size", type=int, default=50)
-    cpay.add_argument("--total-planned-events", type=int)
-    cpay.set_defaults(func=cmd_case_payloads)
 
     rn = sub.add_parser("render-narrative")
     rn.add_argument("--config", required=True)

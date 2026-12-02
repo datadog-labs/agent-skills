@@ -100,7 +100,7 @@ const WORKERS = Math.max(1, parsePositiveIntEnv("AUTO_EXP_WORKERS", 1));
 const EVALUATORS =
   process.env.AUTO_EXP_EVALUATORS || "<paste the config `evaluators` rubric here>";
 
-// Optional integer iteration stamp for per-case LLM-Obs events.
+// Optional integer iteration stamp recorded on every eval_results.<split>.jsonl row.
 const ITER_RAW = (process.env.AUTO_EXP_ITERATION || "").trim();
 const ITERATION = /^\d+$/.test(ITER_RAW) ? parseInt(ITER_RAW, 10) : null;
 

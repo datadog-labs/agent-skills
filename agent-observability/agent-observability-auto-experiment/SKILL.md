@@ -26,9 +26,9 @@ eval harness, and Datadog MCP or `pup`).
 |---|---|---|
 | `references/rubrics.md` | Read before Step 2.5 | Non-negotiable rules: scoring policy, `goal`/guardrails, keep/discard matrix, two uncertainties, data isolation & 5-gram memorization, failure census, feasibility probe, mechanism audit, stall taxonomy, `result.json` schema |
 | `references/eval_audit.md` | Read at Step 2.2 | Three pre-climb gates: Gate 1 (harness trust), Gate 2 (zero triage), Gate 3 (climbability) |
-| `references/reporting.md` | Read at Step 2.4 / Final Report | LLM-Obs `auto_experiment_score` + per-case `auto_experiment_case_score` contracts, tag normalization, `narrative.md`, final report |
+| `references/reporting.md` | Read at Step 2.4 / Final Report | LLM-Obs `auto_experiment_score` contract, tag normalization, `narrative.md`, final report |
 | `references/eval_harness_template.{py,mjs}` | Copy only the matching runtime at Step 2 | Language-parity harness skeletons (`generate` on redacted row, `grade` on full row, `AUTO_EXP_SPLIT`, `AUTO_EXP_WORKERS`, `AUTO_EXP_REGRADE`) |
-| `scripts/stats.py` & `scripts/loop_helper.py` | **Copy with `cp` — never `Read` their source code; use `loop_helper.py <subcmd> --help` for flags** | Deterministic CLI for `split`, `audit-corpus`, `summarize-signals`, `verify-mean`, `check-climbability`, `calibrate`, `check-memorization`, `distribution`, `audit`, `decide`, `pool-confirm`, `record`, `stop-check`, `build-tags`, `submit-payload`, `case-payloads`, `render-narrative`, `init-baseline`, `finish-iteration`, `verify-final` |
+| `scripts/stats.py` & `scripts/loop_helper.py` | **Copy with `cp` — never `Read` their source code; use `loop_helper.py <subcmd> --help` for flags** | Deterministic CLI for `split`, `audit-corpus`, `summarize-signals`, `verify-mean`, `check-climbability`, `calibrate`, `check-memorization`, `distribution`, `audit`, `decide`, `pool-confirm`, `record`, `stop-check`, `build-tags`, `submit-payload`, `render-narrative`, `init-baseline`, `finish-iteration`, `verify-final` |
 
 **Split vocabulary:** This skill names the two splits **`val`** (the 70% search/analysis split —
 equivalent to **`train`** in standard ML terminology, read by census,
@@ -129,7 +129,7 @@ The cost estimate is **derived** once at intake (never asked).
   "case_count": null, "cost_per_case": null, "code_under_test_cost_per_case": null,
   "judge_cost_per_case": null, "cost_basis": null, "prices": null,
   "estimated_pilot_cost": null, "estimated_run_cost_range": null,
-  "datadog_backend": null, "backend_used": null, "per_case_events": null,
+  "datadog_backend": null, "backend_used": null,
   "backend_version": null, "backend_fallback": false,
   "max_iterations": 8, "max_runs": 5, "runtime": null, "harness_path": null,
   "runs": null, "min_delta": null, "guardrail_floors": null, "grader_version": 1,
@@ -376,9 +376,8 @@ In **one** call this executes:
    population check — allowing **at most one** split re-draw before iteration 1; hard-STOP only on
    `always_zero`, `perfect`, or population mismatch; tight noise floor emits `GO with caveat`),
 5. Writes calibration + preflight into `config.json`, writes Iter-0 `result.json`, records Iter-0,
-   renders `narrative.md`, and builds `submit_payload` ready to send to LLM-Obs (set
-   `per_case_events: "skipped: opt-in only"` unless the user explicitly requested per-case
-   `auto_experiment_case_score` events — see `references/reporting.md`). **Never step over a STOP.**
+   renders `narrative.md`, and builds `submit_payload` ready to send to LLM-Obs (one
+   `auto_experiment_score` event per iteration — see `references/reporting.md`). **Never step over a STOP.**
 
 ### Step 2.5 — Baseline failure census (`val` only, grounded in code, prompts & trace signals)
 
@@ -441,10 +440,9 @@ Pass `--lever-layer` (including `code_and_prompt` for coupled fixes) into `finis
    `record`, `render-narrative`, `submit-payload`, and `stop-check` remain available when needed.)*
 4. Commit `.auto_experiment/result.json`, `config.json`, and `narrative.md` (keeping `holdout/`
    gitignored).
-5. Submit `submit_payload` (skip `case-payloads` unless the user explicitly opted into per-case
-   `auto_experiment_case_score` events — see `references/reporting.md`), refresh
-   `estimated_duration_time` from `record.estimated_duration_time`, and act on `stop_check.action`
-   (`continue` / `stall_triage` / `stop` — see `references/reporting.md`).
+5. Submit `submit_payload`, refresh `estimated_duration_time` from
+   `record.estimated_duration_time`, and act on `stop_check.action` (`continue` / `stall_triage` /
+   `stop` — see `references/reporting.md`).
 
 ---
 

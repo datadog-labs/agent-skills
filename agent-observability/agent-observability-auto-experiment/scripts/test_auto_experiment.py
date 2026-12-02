@@ -5,7 +5,7 @@ Run from anywhere:
 
 Covers:
   1. scripts/stats.py — paired bootstrap, paired case t-test, two-sample t-test, Wilson, noise_floor
-  2. scripts/loop_helper.py — all 20 subcommands (happy paths, vetoes, edge cases, failure exits)
+  2. scripts/loop_helper.py — all 19 subcommands (happy paths, vetoes, edge cases, failure exits)
   3. references/eval_harness_template.{py,mjs} — split/env/count guards, redaction, full-output
      AUTO_EXP_REGRADE=1, AUTO_EXP_WORKERS=4 deterministic ordering, 3-way `select` split, and
      strict Python <-> Node stdout / result-row / error-row parity.
@@ -396,9 +396,7 @@ class TestLoopHelper(unittest.TestCase):
         pc = json.loads(r_pc.stdout)
         self.assertEqual(pc["merge_recommendation"], "merge")
 
-        # case-payloads + render-narrative + verify-final
-        r_cp = _run_helper(["case-payloads", "--experiment-id", "exp-1", "--results-jsonl", str(g_jsonl), "--iteration", "1", "--split", "test", "--sha", "a" * 40])
-        self.assertEqual(json.loads(r_cp.stdout)["total_cases"], 10)
+        # render-narrative + verify-final
         self.assertEqual(_run_helper(["render-narrative", "--config", str(cfg), "--out", str(self.tdir / "narrative.md")]).returncode, 0)
 
         # render-narrative in three_way mode renders `select` column & values (not em dashes)

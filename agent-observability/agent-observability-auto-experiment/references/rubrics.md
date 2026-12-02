@@ -721,7 +721,7 @@ drafts minimal coverage for all of them at once. State this explicitly in `reaso
    - ranking flipped or lead collapsed into noise → show the before/after table and ask
      (`AskUserQuestion`): restart from baseline / accept new ranking noting old selection / stop.
 6. Re-submit every affected LLM-Obs event with `basis:regraded`, bumped `grader_version:<n>`, new
-   `score_value`, and superseding `reasoning` (and re-submit affected per-case events).
+   `score_value`, and superseding `reasoning`.
 7. Every `result.json` and `iteration_results` row carries `grader_version`.
 
 **Mid-run grader drift.** When one bucket resists three iterations of changes that look right,

@@ -136,9 +136,9 @@ WORKERS = max(1, _parse_int_env("AUTO_EXP_WORKERS", 1))
 # score against `goal`.
 EVALUATORS = os.environ.get("AUTO_EXP_EVALUATORS", "<paste the config `evaluators` rubric here>")
 
-# Which iteration this invocation is scoring, stamped onto every per-case row so
-# `eval_results.<split>.jsonl` and per-case LLM-Obs events agree on which attempt produced a score
-# (references/reporting.md "Report per-case scores to LLM-Obs"). Optional for manual runs.
+# Which iteration this invocation is scoring, stamped onto every row in
+# `eval_results.<split>.jsonl` so stored rows identify which attempt produced each score.
+# Optional for manual runs.
 _ITER_RAW = (os.environ.get("AUTO_EXP_ITERATION") or "").strip()
 ITERATION = int(_ITER_RAW) if _ITER_RAW.isdigit() else None
 
@@ -176,9 +176,9 @@ def _export_span_link() -> "dict | None":
     """Best-effort link from this case's score to the trace the code under test just produced.
 
     When the code under test is instrumented with LLM-Obs, `LLMObs.export_span()` returns the
-    `{trace_id, span_id}` of the active/last-finished span in this process, so per-case LLM-Obs
-    events can jump straight from a score to the model and tool calls behind it. Returns None when
-    uninstrumented or no span is in scope — never fabricate an id.
+    `{trace_id, span_id}` of the active/last-finished span in this process, so `summarize-signals`
+    and the Step 2.5 census can jump straight from a failing row to the model and tool calls behind
+    it. Returns None when uninstrumented or no span is in scope — never fabricate an id.
     """
     try:
         from ddtrace.llmobs import LLMObs  # type: ignore
