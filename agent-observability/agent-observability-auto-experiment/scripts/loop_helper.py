@@ -225,7 +225,7 @@ def cmd_split(args: argparse.Namespace) -> None:
             "stratify_key": strat_key,
             "split_strata": strata_counts,
             "split_seed": args.seed,
-            "small_corpus_warning": n < 100,
+            "small_corpus_warning": n < 150,
         }))
         return
 
@@ -520,19 +520,25 @@ def cmd_check_climbability(args: argparse.Namespace) -> None:
     caveats = []
     if sat in ("always_zero", "perfect"):
         stops.append(f"saturation_class={sat}")
-    if nf_test is not None and headroom is not None and nf_test > headroom:
-        stops.append(f"noise_floor ({nf_test:.4f}) > headroom ({headroom:.4f})")
-    if args.reachable_ceiling is not None and nf_test is not None and nf_test > float(args.reachable_ceiling):
-        stops.append(f"noise_floor ({nf_test:.4f}) > reachable_ceiling ({float(args.reachable_ceiling):.4f})")
     if pop_check is not None and not pop_check["agree"]:
         stops.append(f"val/test baselines disagree on {target} (gap={pop_check['gap']:.4f} > {pop_check['threshold']:.4f}) — eligible for 1 split redraw")
 
     if sat == "saturated":
         caveats.append("metric is saturated (mean >= 0.99); consider switching goal.target to cost_usd or latency_s")
-    if nf_test is not None and nf_test > min_ship and (headroom is None or nf_test <= headroom):
+    if nf_test is not None and headroom is not None and nf_test > headroom:
+        caveats.append(
+            f"unpaired baseline noise_floor ({nf_test:.4f}) > headroom ({headroom:.4f}); "
+            "proceeding because paired comparisons cancel per-case difficulty — rely on final paired bootstrap CI"
+        )
+    elif nf_test is not None and nf_test > min_ship:
         caveats.append(
             f"unpaired baseline noise_floor ({nf_test:.4f}) > min_shippable_delta ({min_ship:.4f}) at this split size; "
             "small gains near min_shippable_delta may need more cases/runs, while larger paired gains remain resolvable"
+        )
+    if args.reachable_ceiling is not None and nf_test is not None and nf_test > float(args.reachable_ceiling):
+        caveats.append(
+            f"unpaired noise_floor ({nf_test:.4f}) > census reachable_ceiling ({float(args.reachable_ceiling):.4f}); "
+            "verify whether paired gains clear noise at confirm"
         )
 
     if stops:

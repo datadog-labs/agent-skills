@@ -275,7 +275,8 @@ corpus in priority order:
   in-sample, labeled optimistic, no `holdout/`).
 - `30–49` → warn & ask (`AskUserQuestion`, showing `1/test_count` per flip); if confirmed, `val_test`.
 - `≥ 50` → `val_test` (~70/30 stratified, seeded by `split_seed = 0`, `split` stamped on every
-  record). At `≥ 100`, **offer** an optional 3-way split (`val` / `select` / untouched `test`).
+  record). At `≥ 150`, **offer** an optional 3-way split (`val` / `select` / untouched `test`) so
+  both `select` and `test` have enough cases for statistical power.
 
 Upload `auto-exp-<slug>-val-<TS>` and `auto-exp-<slug>-test-<TS>` (plus
 `auto-exp-<slug>-select-<TS>` in `split_mode: three_way`; or write `data.{val,test}.jsonl` /

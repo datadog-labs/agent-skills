@@ -232,15 +232,14 @@ Put these in front of the user, together, every run:
    field. Asked explicitly, never assumed.
 
 **Disposition on the three numbers:**
-- If `noise_floor > headroom` (or `noise_floor > reachable_ceiling` from the Step 2.5 census, when
-  passed via `--reachable-ceiling`), no gain this loop could produce can clear noise — **hard STOP**,
-  and offer the levers in cost order: more runs, more cases, or a finer-grained metric.
-- If `noise_floor > min_shippable_delta` while `headroom` (and `reachable_ceiling`) still comfortably
-  exceed `noise_floor`, emit **`GO with caveat`** rather than hard-stopping: `stats.noise_floor` is
-  the **unpaired** baseline mean half-width (`≈ 1/√n` on binary metrics, which exceeds `0.05` for
-  every split under ~385 cases), whereas the loop's **paired** comparison cancels per-case difficulty
-  and can still cleanly resolve larger wins. Warn the user plainly that small gains near
-  `min_shippable_delta` will require more cases to confirm, and proceed.
+- **Hard STOP** only when the eval itself cannot be climbed or is misaligned: `saturation_class` is
+  `always_zero` or `perfect`, or `val` vs `test` fail the population check (eligible for 1 redraw).
+- **Tight noise floor (`noise_floor > headroom`, `noise_floor > reachable_ceiling`, or
+  `noise_floor > min_shippable_delta`):** emit **`GO with caveat`** rather than hard-stopping.
+  `stats.noise_floor` is the **unpaired** baseline mean half-width (`≈ 1/√n` on binary metrics),
+  whereas the loop's **paired** comparison (`paired_bootstrap_delta` + `paired_case_test`) cancels
+  per-case difficulty and can still cleanly prove real wins at final confirmation. State the
+  caveat and levers (more runs, more cases, finer-grained metric) plainly, and proceed.
 
 ### Saturation class
 
@@ -278,7 +277,7 @@ it is a selection set, and its delta overstates the true gain by an amount that 
 number of iterations (winner's curse). The end-of-run pooled confirm run on the same `test` cases
 tightens **rerun variance** — it does **not** remove **case-selection bias**. Only a three-way split
 (`val` / `select` / untouched `test`) eliminates case-selection bias when the corpus can afford it
-(`≥ 100` scoreable cases).
+(`≥ 150` scoreable cases so `select` and `test` each have ≥35–40 rows).
 
 ### Gate verdict
 

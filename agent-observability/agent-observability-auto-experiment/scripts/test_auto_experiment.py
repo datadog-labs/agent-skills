@@ -332,15 +332,17 @@ class TestLoopHelper(unittest.TestCase):
         self.assertFalse(cc_bad["population_check"]["agree"])
         self.assertTrue(cc_bad["population_check"]["needs_redraw"])
 
-        # Unpaired noise_floor > min_shippable_delta with ample headroom emits GO with caveat
-        # (does not false-STOP a 30-case binary split with 0.87 headroom), while exceeding
-        # --reachable-ceiling still hard-STOPs.
+        # Unpaired noise_floor > min_shippable_delta or > reachable_ceiling emits GO with caveat
+        # (paired comparisons cancel per-case difficulty), while always_zero/perfect/pop mismatch STOP.
         t_low = self._wj("t_low.json", {**base, "dataset_id": "t1", "mean": 0.1333, "stdev": 0.0, "per_case_means": {f"s{i}": (1.0 if i < 4 else 0.0) for i in range(30)}})
         v_low = self._wj("v_low.json", {**base, "mean": 0.10, "stdev": 0.0, "per_case_means": {f"v{i}": (1.0 if i < 6 else 0.0) for i in range(60)}})
         cc_cav = json.loads(_run_helper(["check-climbability", "--val-stdout", v_low, "--test-stdout", t_low, "--min-shippable-delta", "0.05"]).stdout)
         self.assertTrue(cc_cav["preflight"].startswith("GO with caveat:"), cc_cav)
-        cc_ceil_stop = json.loads(_run_helper(["check-climbability", "--val-stdout", v_low, "--test-stdout", t_low, "--min-shippable-delta", "0.05", "--reachable-ceiling", "0.08"]).stdout)
-        self.assertTrue(cc_ceil_stop["preflight"].startswith("STOP:"), cc_ceil_stop)
+        cc_ceil_cav = json.loads(_run_helper(["check-climbability", "--val-stdout", v_low, "--test-stdout", t_low, "--min-shippable-delta", "0.05", "--reachable-ceiling", "0.08"]).stdout)
+        self.assertTrue(cc_ceil_cav["preflight"].startswith("GO with caveat:"), cc_ceil_cav)
+        t_zero = self._wj("t_zero.json", {**base, "dataset_id": "t1", "mean": 0.0, "stdev": 0.0, "per_case_means": {f"s{i}": 0.0 for i in range(10)}})
+        cc_zero = json.loads(_run_helper(["check-climbability", "--test-stdout", t_zero, "--min-shippable-delta", "0.05"]).stdout)
+        self.assertTrue(cc_zero["preflight"].startswith("STOP:"), cc_zero)
 
         # record + stop-check (2 prompt discards with code in scope -> require_non_prompt_lever=True!)
         cfg = self.tdir / "config.json"

@@ -271,8 +271,9 @@ instead — still running the Corpus size gate, stratification, `split` stamping
   sentence goes verbatim into every sub-agent briefing.
 - **Why not keep it unscored until the end:** because the loop is decided by machine every round
   with no human reviewing rows, so the only channel through which a `val`-overfit becomes visible
-  mid-run is a `test` measurement. (For large corpora `≥ 100` scoreable rows, offer a 3-way split
-  `val` / `select` / `test` so `test` stays genuinely untouched until final confirmation.)
+  mid-run is a `test` measurement. (For large corpora `≥ 150` scoreable rows, offer a 3-way split
+  `val` / `select` / `test` so `test` stays genuinely untouched until final confirmation while both
+  `select` and `test` remain large enough for meaningful statistical power.)
 
 **Stratify the split — and never split by score.** Draw the split stratified on the most informative
 categorical available, in this priority order:
@@ -295,7 +296,7 @@ exists — which prevents train-slice regression to the mean.
 | **< 10** | **STOP.** Ask the user for a larger window, more traces, a dataset, or a queue. Never split or score. | — |
 | **10–29** | **Warn explicitly and ask** (`AskUserQuestion`, offering "widen the source" first). If confirmed, do **not** fake a 3–8 case holdout: score the whole corpus every iteration (`AUTO_EXP_SPLIT=all`, `eval_results.all.jsonl`, no `holdout/`) and label **every** number **in-sample and optimistic** (overfit gate cannot fire). | `all_rows` |
 | **30–49** | **Warn explicitly and ask** (`AskUserQuestion`: state val/test sizes and `1/test_count` per flipped case, offering "widen the source" first). If confirmed, split ~70/30. | `val_test` |
-| **≥ 50** | Proceed with ~70/30 split. (At **≥ 100**, **offer** an optional 3-way `val` / `select` / `test` split; never pick it silently.) | `val_test` (or 3-way if chosen) |
+| **≥ 50** | Proceed with ~70/30 split. (At **≥ 150**, **offer** an optional 3-way `val` / `select` / `test` split; never pick it silently — below 150, 70/30 keeps `val` richer and `test` higher-power.) | `val_test` (or 3-way if chosen) |
 
 **The baseline population check, and the one re-draw it may trigger.** At the Step 2.6 gate, the
 `val` and `test` baseline means must agree within noise (`|val_mean − test_mean| ≤ 2 · SE_diff`).
@@ -317,7 +318,7 @@ with the round count (winner's curse). Three rules, all required:
 - the end-of-run **pooled confirm run** re-runs baseline and winner on `test` at `max_runs` and
   pools with the existing runs (SKILL.md **Final report**) — be explicit that pooling on the same
   `test` cases reduces **rerun variance**, **not** **case-selection bias**;
-- when the scoreable corpus is ≥ 100, **offer** a three-way split at intake (`val` / `select` /
+- when the scoreable corpus is ≥ 150, **offer** a three-way split at intake (`val` / `select` /
   `test`, where `test` is genuinely opened once) — the only design that removes case-selection bias.
 
 **Stamp & assert.** Write `split` (`"val"` / `"test"` / `"all"`) onto every record when created, and
