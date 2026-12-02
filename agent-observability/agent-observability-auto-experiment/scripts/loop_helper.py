@@ -24,6 +24,7 @@ Subcommands:
   submit-payload      Complete ready-to-send MCP / pup payload for auto_experiment_score
   case-payloads       Batched ready-to-send payloads for auto_experiment_case_score
   render-narrative    Deterministic status table for .auto_experiment/narrative.md
+  init-baseline       Composite single-call Step 2.4-2.6: verify-mean -> signals -> calibrate -> climbability -> Iter-0 record -> narrative -> payload
   finish-iteration    Composite single-call Step 4: verify-mean -> audit -> decide -> record -> narrative -> payload -> stop-check
   verify-final        Final verification gate before marking experiment completed
 """
@@ -355,12 +356,12 @@ def cmd_audit_corpus(args: argparse.Namespace) -> None:
         raise SystemExit(1)
 
 
-def cmd_summarize_signals(args: argparse.Namespace) -> None:
+def _summarize_signals_data(results_jsonl: Path, pass_threshold: float = 1.0) -> dict:
     """Compare execution `signals` between passing and failing rows to surface code-layer root causes."""
-    rows = _read_jsonl(Path(args.results_jsonl))
+    rows = _read_jsonl(results_jsonl)
     if not rows:
-        raise SystemExit(f"no rows in {args.results_jsonl}")
-    threshold = float(args.pass_threshold)
+        raise SystemExit(f"no rows in {results_jsonl}")
+    threshold = float(pass_threshold)
     # Aggregate per case id (mean score across reps, merge signals from latest rep)
     by_id: dict[str, list[dict]] = {}
     for r in rows:
@@ -414,14 +415,18 @@ def cmd_summarize_signals(args: argparse.Namespace) -> None:
             "list_item_counts": {k: dict(sorted(d.items())) for k, d in sorted(list_buckets.items())},
         }
 
-    print(json.dumps({
+    return {
         "total_cases": len(by_id),
         "cases_with_signals": cases_with_signals,
         "pass_threshold": threshold,
         "passing": _agg_group(passing),
         "failing": _agg_group(failing),
         "failing_traces_to_inspect": failing_trace_ids[:30],
-    }, indent=2))
+    }
+
+
+def cmd_summarize_signals(args: argparse.Namespace) -> None:
+    print(json.dumps(_summarize_signals_data(Path(args.results_jsonl), float(args.pass_threshold)), indent=2))
 
 
 def _verify_mean_check(results_jsonl: Path, printed_mean: float) -> dict:
@@ -451,10 +456,16 @@ def cmd_verify_mean(args: argparse.Namespace) -> None:
         raise SystemExit(1)
 
 
-def cmd_check_climbability(args: argparse.Namespace) -> None:
+def _check_climbability_data(
+    test_obj: dict,
+    min_shippable_delta: float,
+    val_obj: dict | None = None,
+    target: str = "score",
+    direction: str = "higher",
+    split_mode: str = "val_test",
+    reachable_ceiling: float | None = None,
+) -> dict:
     stats = _load_stats()
-    target = args.target
-    test_obj = json.loads(Path(args.test_stdout).read_text())
     t_stats = _extract_target_stats(test_obj, target, "test_stdout")
     pcm = t_stats["per_case_means"]
     vals = [float(v) for v in pcm.values()]
@@ -462,8 +473,8 @@ def cmd_check_climbability(args: argparse.Namespace) -> None:
         raise SystemExit(f"empty per_case_means for target {target!r} in --test-stdout")
     test_mean = float(t_stats["mean"])
     nf_test = stats.noise_floor(pcm)
-    higher = args.direction == "higher"
-    min_ship = float(args.min_shippable_delta)
+    higher = direction == "higher"
+    min_ship = float(min_shippable_delta)
 
     if target == "score":
         headroom = round((1.0 - test_mean) if higher else test_mean, 4)
@@ -483,8 +494,7 @@ def cmd_check_climbability(args: argparse.Namespace) -> None:
         sat = "not_applicable"
 
     pop_check = None
-    if args.val_stdout and args.split_mode != "all_rows":
-        val_obj = json.loads(Path(args.val_stdout).read_text())
+    if val_obj is not None and split_mode != "all_rows":
         v_stats = _extract_target_stats(val_obj, target, "val_stdout")
         val_mean = float(v_stats["mean"])
         gap = abs(val_mean - test_mean)
@@ -535,9 +545,9 @@ def cmd_check_climbability(args: argparse.Namespace) -> None:
             f"unpaired baseline noise_floor ({nf_test:.4f}) > min_shippable_delta ({min_ship:.4f}) at this split size; "
             "small gains near min_shippable_delta may need more cases/runs, while larger paired gains remain resolvable"
         )
-    if args.reachable_ceiling is not None and nf_test is not None and nf_test > float(args.reachable_ceiling):
+    if reachable_ceiling is not None and nf_test is not None and nf_test > float(reachable_ceiling):
         caveats.append(
-            f"unpaired noise_floor ({nf_test:.4f}) > census reachable_ceiling ({float(args.reachable_ceiling):.4f}); "
+            f"unpaired noise_floor ({nf_test:.4f}) > census reachable_ceiling ({float(reachable_ceiling):.4f}); "
             "verify whether paired gains clear noise at confirm"
         )
 
@@ -548,35 +558,57 @@ def cmd_check_climbability(args: argparse.Namespace) -> None:
     else:
         preflight = "GO"
 
-    print(json.dumps({
+    return {
         "target": target,
         "noise_floor_test": nf_test,
         "headroom": headroom,
-        "reachable_ceiling": float(args.reachable_ceiling) if args.reachable_ceiling is not None else None,
+        "reachable_ceiling": float(reachable_ceiling) if reachable_ceiling is not None else None,
         "min_shippable_delta": min_ship,
         "saturation_class": sat,
         "population_check": pop_check,
         "caveats": caveats,
         "preflight": preflight,
-    }, indent=2))
+    }
 
 
-def cmd_calibrate(args: argparse.Namespace) -> None:
-    target = args.target
-    sigma = max(float(args.val_stdev), float(args.test_stdev))
-    max_runs = max(3, int(args.max_runs))
-    flip = max(0.0, float(args.judge_flip_rate))
+def cmd_check_climbability(args: argparse.Namespace) -> None:
+    test_obj = json.loads(Path(args.test_stdout).read_text())
+    val_obj = json.loads(Path(args.val_stdout).read_text()) if args.val_stdout else None
+    out = _check_climbability_data(
+        test_obj=test_obj,
+        min_shippable_delta=float(args.min_shippable_delta),
+        val_obj=val_obj,
+        target=args.target,
+        direction=args.direction,
+        split_mode=args.split_mode,
+        reachable_ceiling=args.reachable_ceiling,
+    )
+    print(json.dumps(out, indent=2))
+
+
+def _calibrate_data(
+    val_stdev: float,
+    test_stdev: float,
+    max_runs: int,
+    target: str = "score",
+    baseline: float | None = None,
+    judge_flip_rate: float = 0.0,
+    guardrails_in: dict | None = None,
+) -> dict:
+    sigma = max(float(val_stdev), float(test_stdev))
+    max_r = max(3, int(max_runs))
+    flip = max(0.0, float(judge_flip_rate))
 
     if target == "score":
         base_floor = 0.02
-        raw_min_delta = max(base_floor, flip, sigma * math.sqrt(8.0 / max_runs))
+        raw_min_delta = max(base_floor, flip, sigma * math.sqrt(8.0 / max_r))
         min_delta = round(raw_min_delta, 4)
         digits = 4
     else:
-        if args.baseline is None:
+        if baseline is None:
             raise SystemExit(f"calibrate --target {target} requires --baseline to compute the relative 2% floor")
-        base_floor = 0.02 * abs(float(args.baseline))
-        raw_min_delta = max(base_floor, sigma * math.sqrt(8.0 / max_runs))
+        base_floor = 0.02 * abs(float(baseline))
+        raw_min_delta = max(base_floor, sigma * math.sqrt(8.0 / max_r))
         min_delta = round(raw_min_delta, 6)
         if min_delta == 0.0 and raw_min_delta > 0.0:
             min_delta = raw_min_delta
@@ -586,19 +618,18 @@ def cmd_calibrate(args: argparse.Namespace) -> None:
         runs = 3
     else:
         raw_runs = math.ceil(8.0 * ((sigma / raw_min_delta) ** 2))
-        runs = max(3, min(max_runs, raw_runs))
+        runs = max(3, min(max_r, raw_runs))
 
-    guardrails_in = json.loads(args.guardrails_json) if args.guardrails_json else {}
     guardrail_floors = {}
-    for metric, info in guardrails_in.items():
+    for metric, info in (guardrails_in or {}).items():
         base = abs(float(info["baseline"]))
         sd = abs(float(info.get("stdev", 0.0)))
-        raw_floor = max(0.02 * base, sd * math.sqrt(8.0 / max_runs))
+        raw_floor = max(0.02 * base, sd * math.sqrt(8.0 / max_r))
         rounded_floor = round(raw_floor, 6)
         guardrail_floors[metric] = rounded_floor if (rounded_floor != 0.0 or raw_floor == 0.0) else float(f"{raw_floor:.6g}")
 
     if raw_min_delta > base_floor and sigma > 0:
-        double_runs = max_runs * 2
+        double_runs = max_r * 2
         raw_tighter = (
             max(base_floor, flip, sigma * math.sqrt(8.0 / double_runs))
             if target == "score"
@@ -610,22 +641,36 @@ def cmd_calibrate(args: argparse.Namespace) -> None:
         note = (
             f"this metric's noise (target={target}, sigma={sigma:.{digits}f}"
             + (f", judge_flip_rate={flip:.4f}" if target == "score" else "")
-            + f") means the run can only confirm effects >= {min_delta:.{digits}f} at max_runs={max_runs}; "
+            + f") means the run can only confirm effects >= {min_delta:.{digits}f} at max_runs={max_r}; "
             f"raising max_runs to {double_runs} would tighten that to {tighter:.{digits}f}"
         )
     else:
         note = f"baseline noise (target={target}, sigma={sigma:.{digits}f}) resolves the {base_floor:.{digits}f} floor at runs={runs}"
 
-    print(json.dumps({
+    return {
         "target": target,
         "sigma": round(sigma, 6),
         "judge_flip_rate": flip if target == "score" else 0.0,
         "min_delta": min_delta,
         "runs": runs,
-        "max_runs": max_runs,
+        "max_runs": max_r,
         "guardrail_floors": guardrail_floors,
         "resolution_note": note,
-    }))
+    }
+
+
+def cmd_calibrate(args: argparse.Namespace) -> None:
+    guardrails_in = json.loads(args.guardrails_json) if args.guardrails_json else {}
+    out = _calibrate_data(
+        val_stdev=float(args.val_stdev),
+        test_stdev=float(args.test_stdev),
+        max_runs=int(args.max_runs),
+        target=args.target,
+        baseline=args.baseline,
+        judge_flip_rate=float(args.judge_flip_rate),
+        guardrails_in=guardrails_in,
+    )
+    print(json.dumps(out))
 
 
 def _ngrams(tokens: list[str], n: int = 5) -> set[tuple[str, ...]]:
@@ -1712,6 +1757,224 @@ def cmd_render_narrative(args: argparse.Namespace) -> None:
     print(f"wrote {written}")
 
 
+def cmd_init_baseline(args: argparse.Namespace) -> None:
+    """Single-call composite Step 2.4-2.6: verify-mean -> signals -> calibrate -> climbability -> Iter-0 record -> narrative -> payload."""
+    cfg_path = Path(args.config)
+    cfg = json.loads(cfg_path.read_text())
+    cfg_dir = cfg_path.parent
+
+    goal_cfg = cfg.get("goal") if isinstance(cfg.get("goal"), dict) else {}
+    split_mode = args.split_mode or cfg.get("split_mode") or "val_test"
+    target = args.target or goal_cfg.get("target") or "score"
+    direction = args.direction or goal_cfg.get("direction") or ("lower" if target in ("cost_usd", "latency_s") else "higher")
+    max_runs = int(args.max_runs if args.max_runs is not None else cfg.get("max_runs", 5))
+    min_ship = float(args.min_shippable_delta if args.min_shippable_delta is not None else cfg.get("min_shippable_delta", 0.05))
+    flip = float(args.judge_flip_rate if args.judge_flip_rate is not None else (cfg.get("judge_flip_rate") or 0.0))
+    exp_id = args.experiment_id or cfg.get("dd_auto_experiment_id")
+    sha = args.sha or cfg.get("start_sha") or ""
+
+    headline_key = "all" if split_mode == "all_rows" else ("select" if split_mode == "three_way" else "test")
+    h_stdout_path = args.all_stdout if split_mode == "all_rows" else (args.select_stdout if split_mode == "three_way" else args.test_stdout)
+    if not h_stdout_path:
+        raise SystemExit(f"init-baseline (--split-mode {split_mode}) requires --{headline_key}-stdout")
+    h_obj = json.loads(Path(h_stdout_path).read_text())
+    v_obj = json.loads(Path(args.val_stdout).read_text()) if (split_mode != "all_rows" and args.val_stdout) else None
+    if split_mode != "all_rows" and v_obj is None:
+        raise SystemExit(f"init-baseline (--split-mode {split_mode}) requires --val-stdout")
+
+    # 1. Verify raw-row means to 1e-9 before mutating config.json
+    verify_checks: dict[str, dict] = {}
+    if split_mode != "all_rows" and args.val_jsonl:
+        vm_v = _verify_mean_check(Path(args.val_jsonl), float(v_obj["mean"]))
+        verify_checks["val"] = vm_v
+        if not vm_v["ok"]:
+            print(json.dumps({"ok": False, "stage": "verify_mean", "split": "val", "verify_mean": vm_v}, indent=2), file=sys.stderr)
+            raise SystemExit(1)
+    h_jsonl = args.all_jsonl if split_mode == "all_rows" else (args.select_jsonl if split_mode == "three_way" else args.test_jsonl)
+    if h_jsonl:
+        vm_h = _verify_mean_check(Path(h_jsonl), float(h_obj["mean"]))
+        verify_checks[headline_key] = vm_h
+        if not vm_h["ok"]:
+            print(json.dumps({"ok": False, "stage": "verify_mean", "split": headline_key, "verify_mean": vm_h}, indent=2), file=sys.stderr)
+            raise SystemExit(1)
+
+    # 2. Execution signal contrast on val (or all)
+    sig_jsonl = args.val_jsonl if split_mode != "all_rows" else args.all_jsonl
+    signals_out = _summarize_signals_data(Path(sig_jsonl)) if sig_jsonl else None
+
+    # 3. Calibrate runs, min_delta, and per-guardrail floors for goal.hold[]
+    h_t = _extract_target_stats(h_obj, target, f"{headline_key}_stdout")
+    v_t = _extract_target_stats(v_obj, target, "val_stdout") if v_obj is not None else h_t
+    hold_metrics = list(goal_cfg.get("hold") or [])
+    guardrails_in = json.loads(args.guardrails_json) if args.guardrails_json else {}
+    for hm in hold_metrics:
+        if hm not in guardrails_in:
+            hm_stats = _extract_target_stats(h_obj, hm, f"{headline_key}_stdout[{hm}]")
+            guardrails_in[hm] = {"baseline": hm_stats["mean"], "stdev": hm_stats["stdev"]}
+
+    cal = _calibrate_data(
+        val_stdev=v_t["stdev"],
+        test_stdev=h_t["stdev"],
+        max_runs=max_runs,
+        target=target,
+        baseline=h_t["mean"],
+        judge_flip_rate=flip,
+        guardrails_in=guardrails_in,
+    )
+
+    # If pilot ran fewer runs than derived `runs`, pause so caller re-runs baselines at derived runs
+    actual_runs = min(int(h_t["runs"]), int(v_t["runs"]))
+    if cal["runs"] > actual_runs and not args.force_record:
+        print(json.dumps({
+            "status": "needs_rerun_at_derived_runs",
+            "pilot_runs": actual_runs,
+            "derived_runs": cal["runs"],
+            "verify_mean": verify_checks,
+            "signals": signals_out,
+            "calibration": cal,
+        }, indent=2))
+        return
+
+    # 4. Gate 3 climbability check
+    climb = _check_climbability_data(
+        test_obj=h_obj,
+        min_shippable_delta=min_ship,
+        val_obj=v_obj,
+        target=target,
+        direction=direction,
+        split_mode=split_mode,
+        reachable_ceiling=args.reachable_ceiling,
+    )
+
+    # 5. Build iteration-0 result.json & update config.json calibration + preflight fields
+    h_score = _extract_target_stats(h_obj, "score", f"{headline_key}_stdout")
+    v_score = _extract_target_stats(v_obj, "score", "val_stdout") if v_obj is not None else None
+    q_scores = {headline_key: h_score["mean"]}
+    if v_score is not None:
+        q_scores["val"] = v_score["mean"]
+
+    time_start = args.time_start or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    time_end = args.time_end or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    time_start_ms = int(round(_iso_to_seconds(time_start) * 1000))
+    time_end_ms = int(round(_iso_to_seconds(time_end) * 1000))
+
+    reasoning = args.reasoning or (
+        f"BASELINE — {headline_key} {target}={h_t['mean']:.4f} (stdev={h_t['stdev']:.4f}, runs={h_t['runs']}, "
+        f"scored={h_obj['scored']}, excluded={h_obj['excluded']}, errored={h_obj['errored']}); "
+        f"preflight={climb['preflight']}."
+    )
+
+    res: dict = {
+        "headline_split": headline_key,
+        "split_mode": split_mode,
+        "target": target,
+        "grader_version": h_obj.get("grader_version", cfg.get("grader_version", 1)),
+        "runs": h_t["runs"],
+        "min_delta": cal["min_delta"],
+        "quality_scores": q_scores,
+        headline_key: {
+            "dataset_id": h_obj.get("dataset_id"),
+            "before": h_t["mean"],
+            "after": h_t["mean"],
+            "stdev": h_t["stdev"],
+            "delta": 0.0,
+            "se_diff": 0.0,
+            "t_stat": None,
+            "scored": h_obj["scored"],
+            "excluded": h_obj["excluded"],
+            "errored": h_obj["errored"],
+            "truncated": h_obj["truncated"],
+        },
+        "overfit_gap": None,
+        "guardrails": [],
+        "usage": h_obj.get("usage", {}),
+        "latency_p50": h_obj.get("latency_p50"),
+        "latency_p95": h_obj.get("latency_p95"),
+        "score_distribution": compute_distribution(h_score["per_case_means"], f"case_means_{headline_key}"),
+        "decision": "baseline",
+        "significant": False,
+        "is_best": True,
+        "basis": "baseline",
+        "suspicious": None,
+        "suspicion_checked": False,
+        "lever_layer": None,
+        "n_moved": 0,
+        "reasoning": reasoning,
+    }
+    if v_obj is not None:
+        res["val"] = {
+            "dataset_id": v_obj.get("dataset_id"),
+            "before": v_t["mean"],
+            "after": v_t["mean"],
+            "stdev": v_t["stdev"],
+            "delta": 0.0,
+            "se_diff": 0.0,
+            "t_stat": None,
+            "scored": v_obj["scored"],
+            "excluded": v_obj["excluded"],
+            "errored": v_obj["errored"],
+            "truncated": v_obj["truncated"],
+        }
+
+    cfg["runs"] = cal["runs"]
+    cfg["min_delta"] = cal["min_delta"]
+    cfg["guardrail_floors"] = cal["guardrail_floors"]
+    cfg["judge_flip_rate"] = cal["judge_flip_rate"]
+    cfg["noise_floor_test"] = climb["noise_floor_test"]
+    cfg["saturation_class"] = climb["saturation_class"]
+    cfg["preflight"] = climb["preflight"]
+    cfg["resolution_note"] = cal["resolution_note"]
+    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n")
+
+    result_path = Path(args.result_out) if args.result_out else (cfg_dir / "result.json")
+    result_path.write_text(json.dumps(res, indent=2) + "\n")
+
+    row = {
+        **res,
+        "iteration": 0,
+        "sha": sha,
+        "change": "baseline",
+        "time_start": time_start,
+        "time_end": time_end,
+    }
+    rec_out = _record_row(cfg_path, row)
+
+    updated_cfg = json.loads(cfg_path.read_text())
+    narr_path = Path(args.narrative_out) if args.narrative_out else (cfg_dir / "narrative.md")
+    _render_narrative_file(updated_cfg, narr_path, args.narrative_summary or f"Baseline established ({climb['preflight']}).")
+
+    submit_payload = None
+    if exp_id:
+        submit_payload = _submit_payload_dict(
+            experiment_id=exp_id,
+            res=res,
+            iteration=0,
+            sha=sha,
+            decision="baseline",
+            time_start_ms=time_start_ms,
+            time_end_ms=time_end_ms,
+            goal_target=target,
+            goal_direction=direction,
+            split_mode=split_mode,
+            reasoning=reasoning,
+        )
+        if args.payload_out:
+            Path(args.payload_out).write_text(json.dumps(submit_payload, indent=2) + "\n")
+
+    print(json.dumps({
+        "status": "stop" if climb["preflight"].startswith("STOP:") else "recorded",
+        "verify_mean": verify_checks,
+        "signals": signals_out,
+        "calibration": cal,
+        "climbability": climb,
+        "result_path": str(result_path),
+        "narrative_path": str(narr_path),
+        "result": res,
+        "record": rec_out,
+        "submit_payload": submit_payload,
+    }, indent=2))
+
+
 def cmd_finish_iteration(args: argparse.Namespace) -> None:
     """Single-call composite Step 4: verify-mean -> audit -> decide -> result.json -> record -> narrative -> submit-payload -> stop-check."""
     cfg_path = Path(args.config)
@@ -2109,6 +2372,36 @@ def main() -> None:
     rn.add_argument("--out", required=True)
     rn.add_argument("--summary")
     rn.set_defaults(func=cmd_render_narrative)
+
+    ib = sub.add_parser("init-baseline")
+    ib.add_argument("--config", required=True)
+    ib.add_argument("--sha")
+    ib.add_argument("--val-stdout")
+    ib.add_argument("--select-stdout")
+    ib.add_argument("--test-stdout")
+    ib.add_argument("--all-stdout")
+    ib.add_argument("--val-jsonl")
+    ib.add_argument("--select-jsonl")
+    ib.add_argument("--test-jsonl")
+    ib.add_argument("--all-jsonl")
+    ib.add_argument("--split-mode", choices=("val_test", "three_way", "all_rows"))
+    ib.add_argument("--target", choices=("score", "cost_usd", "latency_s"))
+    ib.add_argument("--direction", choices=("higher", "lower"))
+    ib.add_argument("--max-runs", type=int)
+    ib.add_argument("--min-shippable-delta", type=float)
+    ib.add_argument("--reachable-ceiling", type=float)
+    ib.add_argument("--judge-flip-rate", type=float)
+    ib.add_argument("--guardrails-json")
+    ib.add_argument("--experiment-id")
+    ib.add_argument("--reasoning")
+    ib.add_argument("--time-start")
+    ib.add_argument("--time-end")
+    ib.add_argument("--result-out")
+    ib.add_argument("--narrative-out")
+    ib.add_argument("--narrative-summary")
+    ib.add_argument("--payload-out")
+    ib.add_argument("--force-record", action="store_true")
+    ib.set_defaults(func=cmd_init_baseline)
 
     fi = sub.add_parser("finish-iteration")
     fi.add_argument("--config", required=True)

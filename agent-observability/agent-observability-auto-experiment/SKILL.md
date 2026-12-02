@@ -28,7 +28,7 @@ eval harness, and Datadog MCP or `pup`).
 | `references/eval_audit.md` | Read at Step 2.2 | Three pre-climb gates: Gate 1 (harness trust), Gate 2 (zero triage), Gate 3 (climbability) |
 | `references/reporting.md` | Read at Step 2.4 / Final Report | LLM-Obs `auto_experiment_score` + per-case `auto_experiment_case_score` contracts, tag normalization, `narrative.md`, final report |
 | `references/eval_harness_template.{py,mjs}` | Copy only the matching runtime at Step 2 | Language-parity harness skeletons (`generate` on redacted row, `grade` on full row, `AUTO_EXP_SPLIT`, `AUTO_EXP_WORKERS`, `AUTO_EXP_REGRADE`) |
-| `scripts/stats.py` & `scripts/loop_helper.py` | **Copy with `cp` — never `Read` their source code; use `loop_helper.py <subcmd> --help` for flags** | Deterministic CLI for `split`, `audit-corpus`, `summarize-signals`, `verify-mean`, `check-climbability`, `calibrate`, `check-memorization`, `distribution`, `audit`, `decide`, `pool-confirm`, `record`, `stop-check`, `build-tags`, `submit-payload`, `case-payloads`, `render-narrative`, `finish-iteration`, `verify-final` |
+| `scripts/stats.py` & `scripts/loop_helper.py` | **Copy with `cp` — never `Read` their source code; use `loop_helper.py <subcmd> --help` for flags** | Deterministic CLI for `split`, `audit-corpus`, `summarize-signals`, `verify-mean`, `check-climbability`, `calibrate`, `check-memorization`, `distribution`, `audit`, `decide`, `pool-confirm`, `record`, `stop-check`, `build-tags`, `submit-payload`, `case-payloads`, `render-narrative`, `init-baseline`, `finish-iteration`, `verify-final` |
 
 **Split vocabulary:** This skill names the two splits **`val`** (the 70% search/analysis split —
 equivalent to **`train`** in standard ML / Anthropic's `eval-hillclimb.md`, read by census,
@@ -349,21 +349,37 @@ harness-error rows from both splits' denominators and re-score baselines; spot-c
 verdicts (if >~10% are grader bugs, fix rubric with user approval, re-grade via `AUTO_EXP_REGRADE=1`,
 bump `grader_version`).
 
-### Step 2.4 — Derive `runs`, `min_delta`, and `guardrail_floors`
+### Step 2.4–2.6 — Calibrate, record baseline, run census, and check climbability
 
-Run `python .auto_experiment/loop_helper.py calibrate --val-stdev <sv> --test-stdev <st> --max-runs <max_runs> --target <goal.target> [--baseline <baseline_mean>] --judge-flip-rate <flip> [--guardrails-json …]`.
-This computes the resolvable derivation:
-- `σ = max(stdev_val, stdev_test)`
-- `min_delta = max(0.02, judge_flip_rate, σ · √(8 / max_runs))` for `target: "score"`, or `max(0.02 × |baseline|, σ · √(8 / max_runs))` for `cost_usd` / `latency_s`
-- `runs = clamp(ceil(8 · (σ / min_delta)²), 3, max_runs)`
-- `min_delta_h = max(0.02 × baseline_h, stdev_h · √(8 / max_runs))`
+**Batch independent setup/Gate-1/baseline shell commands** instead of running one command per turn,
+and use the **single-call composite `init-baseline`** right after Step 2.3 (zero triage):
 
-If derived `runs > 3`, **re-run BOTH baselines** at the derived `runs` (replacing pilot stats).
-Write `runs`, `min_delta`, `guardrail_floors`, and `resolution_note` into `config.json`, render
-`narrative.md`, commit the final baseline state, and **report iteration 0 to LLM-Obs** (`score_value`
-= final `test` baseline, `build-tags`, plus split-tagged per-case events — see `references/reporting.md`).
+```bash
+python .auto_experiment/loop_helper.py init-baseline \
+  --config .auto_experiment/config.json --sha <start_sha> \
+  --val-stdout <val.json> --test-stdout <test.json> \
+  --val-jsonl .auto_experiment/eval_results.val.jsonl \
+  --test-jsonl .auto_experiment/holdout/eval_results.test.jsonl \
+  --time-start <iso> --payload-out /tmp/iter0_payload.json
+```
+*(In `three_way` mode pass `--select-stdout`/`--select-jsonl`; in `all_rows` mode pass `--all-stdout`/`--all-jsonl`.)*
 
-### Step 2.5 — Baseline failure census (`val` only, grounded in code & trace signals)
+In **one** call this executes:
+1. `verify-mean` to `1e-9` on both splits (hard-fails before mutating state on mismatch),
+2. `summarize-signals` on `val` (contrasting passing vs failing execution signals & trace ids),
+3. `calibrate` (`σ = max(stdev_val, stdev_test)`, `min_delta` using `0.02` floor for `score` or
+   `0.02 × |baseline|` for `cost_usd`/`latency_s`, `runs = clamp(ceil(8·(σ/min_delta)²), 3, max_runs)`,
+   and `guardrail_floors` for every metric in `goal.hold[]`),
+   - If `status == "needs_rerun_at_derived_runs"` (`derived_runs > pilot_runs`), **re-run BOTH
+     baselines** at `derived_runs` and call `init-baseline` again.
+4. Gate 3 `check-climbability` (`noise_floor`, headroom, saturation class, `val` vs `test`
+   population check — allowing **at most one** split re-draw before iteration 1; hard-STOP only on
+   `always_zero`, `perfect`, or population mismatch; tight noise floor emits `GO with caveat`),
+5. Writes calibration + preflight into `config.json`, writes Iter-0 `result.json`, records Iter-0,
+   renders `narrative.md`, and builds `submit_payload` ready to send to LLM-Obs (plus split-tagged
+   per-case events via `case-payloads` — see `references/reporting.md`). **Never step over a STOP.**
+
+### Step 2.5 — Baseline failure census (`val` only, grounded in code, prompts & trace signals)
 
 Run Phase A (parallel describer sub-agents over **every** failing `val` case, capped at a random
 200 with `"sampling": "random-200"` — handing each describer the case's **execution `signals` and
@@ -372,16 +388,7 @@ linked LLM-Obs child spans / APM trace details** alongside input/output/justific
 synthesizes emergent buckets against `code_map`, tagging each bucket with **`likely_layer`**,
 **`code_locations`**, **`trace_evidence`**, and reachable ceiling
 `bucket_count / scored × (1 − mean_bucket_score)` + bare `holdout_failing_total`). Write and commit
-`.auto_experiment/census.json`.
-
-### Step 2.6 — Gate 3 (Climbability, `references/eval_audit.md`)
-
-Run `python .auto_experiment/loop_helper.py check-climbability --val-stdout … --test-stdout … --min-shippable-delta <d> [--reachable-ceiling <c>] --target <goal.target> --direction <dir> --split-mode <split_mode>`
-(in `three_way` mode, pass `select`'s stdout as `--test-stdout`) and present: (1) `test` noise floor (`stats.noise_floor`), headroom, and `min_shippable_delta`; (2)
-saturation class; (3) `val` vs `test` population check (`|val − test| ≤ 2·SE_diff`, allowing **at
-most one** split re-draw here before iteration 1); (4) selection-bias disclosure (`test` selects
-winners every round; pooled confirm shrinks rerun noise, not case-selection bias). Record
-`config.json.preflight` (`GO` / `GO with caveat: …` / `STOP: …`). **Never step over a STOP.**
+`.auto_experiment/census.json` alongside the baseline commit.
 
 ### Step 3 — Deep investigation, complete causal fix & pre-eval checks
 

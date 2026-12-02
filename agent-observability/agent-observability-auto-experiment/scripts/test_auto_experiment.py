@@ -5,7 +5,7 @@ Run from anywhere:
 
 Covers:
   1. scripts/stats.py — paired bootstrap, paired case t-test, two-sample t-test, Wilson, noise_floor
-  2. scripts/loop_helper.py — all 19 subcommands (happy paths, vetoes, edge cases, failure exits)
+  2. scripts/loop_helper.py — all 20 subcommands (happy paths, vetoes, edge cases, failure exits)
   3. references/eval_harness_template.{py,mjs} — split/env/count guards, redaction, full-output
      AUTO_EXP_REGRADE=1, AUTO_EXP_WORKERS=4 deterministic ordering, 3-way `select` split, and
      strict Python <-> Node stdout / result-row / error-row parity.
@@ -693,6 +693,81 @@ class TestLoopHelper(unittest.TestCase):
         self.assertIn("1.10", (self.tdir / "narrative.md").read_text())
         self.assertTrue(payload_out.exists())
         self.assertIn("lever_layer:retrieval", json.loads(payload_out.read_text())["metrics"][0]["tags"])
+
+    def test_init_baseline_composite_flow(self) -> None:
+        pcm_v = {f"v{i}": (1.0 if i < 4 else 0.0) for i in range(10)}
+        pcm_t = {f"t{i}": (1.0 if i < 4 else 0.0) for i in range(10)}
+        cost_t = {f"t{i}": 0.025 for i in range(10)}
+        cost_v = {f"v{i}": 0.025 for i in range(10)}
+
+        v_std = self._wj("ib_v.json", {
+            "dataset_id": "dv", "mean": 0.4, "stdev": 0.0, "runs": 3, "scored": 10,
+            "excluded": 0, "errored": 0, "errored_cases": 0, "truncated": 0, "latency_p50": 0.5,
+            "per_case_means": pcm_v,
+            "metric_stats": {
+                "score": {"mean": 0.4, "stdev": 0.0, "run_means": [0.4] * 3, "per_case_means": pcm_v},
+                "cost_usd": {"mean": 0.025, "stdev": 0.0, "run_means": [0.025] * 3, "per_case_means": cost_v},
+            },
+            "usage": {"latency_ms_mean": 500.0, "latency_ms_p95": 700.0, "cost_usd_mean": 0.025},
+        })
+        t_std = self._wj("ib_t.json", {
+            "dataset_id": "dt", "mean": 0.4, "stdev": 0.0, "runs": 3, "scored": 10,
+            "excluded": 0, "errored": 0, "errored_cases": 0, "truncated": 0, "latency_p50": 0.5,
+            "per_case_means": pcm_t,
+            "metric_stats": {
+                "score": {"mean": 0.4, "stdev": 0.0, "run_means": [0.4] * 3, "per_case_means": pcm_t},
+                "cost_usd": {"mean": 0.025, "stdev": 0.0, "run_means": [0.025] * 3, "per_case_means": cost_t},
+            },
+            "usage": {"latency_ms_mean": 500.0, "latency_ms_p95": 700.0, "cost_usd_mean": 0.025},
+        })
+        v_jsonl = self.tdir / "ib_v.jsonl"
+        t_jsonl = self.tdir / "ib_t.jsonl"
+        v_jsonl.write_text("".join(json.dumps({"id": k, "rep": r, "score": v, "signals": {"hit": v > 0}}) + "\n" for r in range(3) for k, v in pcm_v.items()))
+        t_jsonl.write_text("".join(json.dumps({"id": k, "rep": r, "score": v}) + "\n" for r in range(3) for k, v in pcm_t.items()))
+
+        cfg = self.tdir / "ib_config.json"
+        cfg.write_text(json.dumps({
+            "start_sha": "0" * 40,
+            "dd_auto_experiment_id": "exp-ib",
+            "split_mode": "val_test",
+            "goal": {"target": "cost_usd", "direction": "lower", "hold": ["score"]},
+            "min_shippable_delta": 0.002,
+            "max_iterations": 4,
+            "max_runs": 5,
+            "iteration_results": [],
+        }))
+
+        # 1. Noisy pilot (runs=3, stdev=0.05) triggers needs_rerun_at_derived_runs without mutating config
+        t_noisy = self._wj("ib_t_noisy.json", {**json.loads(Path(t_std).read_text()), "metric_stats": {
+            "score": {"mean": 0.4, "stdev": 0.0, "run_means": [0.4] * 3, "per_case_means": pcm_t},
+            "cost_usd": {"mean": 0.025, "stdev": 0.01, "run_means": [0.015, 0.025, 0.035], "per_case_means": cost_t},
+        }})
+        r_rr = _run_helper(["init-baseline", "--config", str(cfg), "--val-stdout", v_std, "--test-stdout", t_noisy])
+        self.assertEqual(r_rr.returncode, 0, r_rr.stderr)
+        self.assertEqual(json.loads(r_rr.stdout)["status"], "needs_rerun_at_derived_runs")
+        self.assertEqual(len(json.loads(cfg.read_text())["iteration_results"]), 0)
+
+        # 2. Clean cost_usd baseline calibrates relative min_delta + score guardrail floor, records iter 0,
+        # renders narrative, and builds quality-preserving submit_payload in ONE call!
+        payload_out = self.tdir / "ib_payload.json"
+        r_ok = _run_helper([
+            "init-baseline", "--config", str(cfg),
+            "--val-stdout", v_std, "--test-stdout", t_std,
+            "--val-jsonl", str(v_jsonl), "--test-jsonl", str(t_jsonl),
+            "--time-start", "2026-10-01T00:00:00Z", "--time-end", "2026-10-01T00:01:00Z",
+            "--payload-out", str(payload_out),
+        ])
+        self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
+        ib = json.loads(r_ok.stdout)
+        self.assertEqual(ib["status"], "recorded")
+        self.assertAlmostEqual(ib["calibration"]["min_delta"], 0.0005, places=6)
+        self.assertIn("score", ib["calibration"]["guardrail_floors"])
+        self.assertEqual(ib["signals"]["passing"]["count"], 4)
+        self.assertEqual(ib["record"]["best_score"], 0.4)
+        self.assertAlmostEqual(ib["record"]["best_objective"], 0.025, places=6)
+        self.assertEqual(ib["submit_payload"]["metrics"][0]["score_value"], 0.4)
+        self.assertTrue((self.tdir / "narrative.md").exists())
+        self.assertTrue(payload_out.exists())
 
 
 class TestHarnessTemplateParity(unittest.TestCase):
