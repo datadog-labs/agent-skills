@@ -1461,29 +1461,36 @@ def _iso_to_seconds(ts: str) -> float:
 def _record_row(cfg_path: Path, row: dict) -> dict:
     cfg = json.loads(cfg_path.read_text())
     rows = cfg.setdefault("iteration_results", [])
-    rows.append(row)
 
     it = int(row.get("iteration", 0))
+    # Idempotent by iteration number: replace an existing row for the same iteration on retry
+    # (or regrade/promotion update) rather than appending duplicates that corrupt stop-check counts.
+    replaced_idx = next((idx for idx, existing in enumerate(rows) if int(existing.get("iteration", -1)) == it), None)
+    if replaced_idx is not None:
+        rows[replaced_idx] = row
+    else:
+        rows.append(row)
+
     sm = cfg.get("split_mode")
     default_split = "all" if sm == "all_rows" else ("select" if sm == "three_way" else "test")
-    split = row.get("headline_split") or default_split
-    score_block = row.get(split) or row.get("select") or row.get("test") or row.get("all") or {}
-    objective_val = score_block.get("after") if isinstance(score_block, dict) else row.get("after_score")
     cfg_goal_target = cfg["goal"].get("target") if isinstance(cfg.get("goal"), dict) else None
-    target = str(row.get("target") or cfg_goal_target or "score").lower()
-    q_scores = row.get("quality_scores") if isinstance(row.get("quality_scores"), dict) else {}
-    # Keep `best_score` as the quality score (for `no_change --best-score` carry-forward in
-    # `auto_experiment_score`) and store `best_objective` for non-score targets.
-    quality_val = q_scores.get(split, objective_val) if target != "score" else objective_val
 
-    if row.get("decision") == "baseline" and it == 0:
-        cfg["best_iteration"] = 0
-        cfg["best_sha"] = row.get("sha")
-        cfg["best_score"] = quality_val
-        cfg["best_objective"] = objective_val
-    elif row.get("decision") == "kept":
-        cfg["best_iteration"] = it
-        cfg["best_sha"] = row.get("sha")
+    # Recompute best pointers monotonically across rows so replacing an iteration never leaves stale best_*
+    for r in rows:
+        r_it = int(r.get("iteration", 0))
+        r_dec = r.get("decision")
+        if not ((r_dec == "baseline" and r_it == 0) or r_dec == "kept"):
+            continue
+        r_split = r.get("headline_split") or default_split
+        score_block = r.get(r_split) or r.get("select") or r.get("test") or r.get("all") or {}
+        objective_val = score_block.get("after") if isinstance(score_block, dict) else r.get("after_score")
+        target = str(r.get("target") or cfg_goal_target or "score").lower()
+        q_scores = r.get("quality_scores") if isinstance(r.get("quality_scores"), dict) else {}
+        # Keep `best_score` as the quality score (for `no_change --best-score` carry-forward in
+        # `auto_experiment_score`) and store `best_objective` for non-score targets.
+        quality_val = q_scores.get(r_split, objective_val) if target != "score" else objective_val
+        cfg["best_iteration"] = r_it
+        cfg["best_sha"] = r.get("sha")
         cfg["best_score"] = quality_val
         cfg["best_objective"] = objective_val
 

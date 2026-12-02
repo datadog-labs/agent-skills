@@ -742,6 +742,18 @@ class TestLoopHelper(unittest.TestCase):
         self.assertTrue(payload_out.exists())
         self.assertIn("lever_layer:retrieval", json.loads(payload_out.read_text())["metrics"][0]["tags"])
 
+        # 5. Retrying finish-iteration for the same iteration is idempotent (replaces row, no duplicate count)
+        r_retry = _run_helper([
+            "finish-iteration", "--config", str(cfg), "--iteration", "1", "--sha", "a" * 40,
+            "--change", "fix retriever filter (retry)", "--lever-layer", "retrieval",
+            "--time-start", "2026-10-01T00:01:00Z", "--time-end", "2026-10-01T00:02:00Z",
+            "--best-val", bv, "--cand-val", cv_sm, "--best-test", bt, "--cand-test", ct_sm,
+            "--cand-val-jsonl", str(val_jsonl), "--cand-test-jsonl", str(test_jsonl),
+        ])
+        self.assertEqual(r_retry.returncode, 0, r_retry.stderr)
+        self.assertEqual(len(json.loads(cfg.read_text())["iteration_results"]), 2)
+        self.assertEqual(json.loads(r_retry.stdout)["stop_check"]["improvement_iterations_done"], 1)
+
     def test_init_baseline_composite_flow(self) -> None:
         pcm_v = {f"v{i}": (1.0 if i < 4 else 0.0) for i in range(10)}
         pcm_t = {f"t{i}": (1.0 if i < 4 else 0.0) for i in range(10)}
