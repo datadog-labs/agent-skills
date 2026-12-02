@@ -595,6 +595,12 @@ def _regrade(path: Path) -> "tuple[list[dict], list[dict]]":
         if raw.strip():
             row = json.loads(raw)
             by_id[row.get("id")] = row
+    missing_ids = sorted({str(r.get("id")) for r in rows if r.get("id") not in by_id})
+    if missing_ids:
+        raise SystemExit(
+            f"--regrade: stored result row id(s) missing from {DATA} (e.g. {missing_ids[:5]}) — "
+            "re-hydrate the split cache so grade() receives full reference fields"
+        )
     if WORKERS <= 1 or len(rows) <= 1:
         outcomes = [_regrade_one(row, by_id) for row in rows]
     else:
@@ -719,7 +725,7 @@ def _verify_split_alignment(config: dict, lines: list) -> None:
                 f"AUTO_EXP_SPLIT={SPLIT} — re-hydrate the cache, do NOT score a mixed file"
             )
         expected_count = config.get(f"{SPLIT}_case_count")
-        if not REGRADE and isinstance(expected_count, int) and len(lines) != expected_count:
+        if isinstance(expected_count, int) and len(lines) != expected_count:
             raise SystemExit(
                 f"case-count mismatch for AUTO_EXP_SPLIT={SPLIT}: {DATA} has {len(lines)} rows, "
                 f"expected {expected_count} from config.json `{SPLIT}_case_count` — re-hydrate the "

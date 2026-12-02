@@ -432,6 +432,14 @@ async function regrade(file) {
   if (DATA && fs.existsSync(DATA)) {
     for (const row of readJsonl(DATA)) byId.set(row.id, row);
   }
+  const missingIds = [...new Set(rows.filter((r) => !byId.has(r.id)).map((r) => String(r.id)))].sort();
+  if (missingIds.length) {
+    console.error(
+      `--regrade: stored result row id(s) missing from ${DATA} (e.g. ${missingIds.slice(0, 5).join(", ")}) — ` +
+        "re-hydrate the split cache so grade() receives full reference fields",
+    );
+    process.exit(1);
+  }
   const outcomes = await mapConcurrent(rows, WORKERS, async (row) => {
     const line = byId.get(row.id) || { id: row.id, input: row.input };
     const generation = {
@@ -606,7 +614,7 @@ function verifySplitAlignment(config, lines) {
       process.exit(1);
     }
     const expectedCount = config[`${SPLIT}_case_count`];
-    if (!REGRADE && typeof expectedCount === "number" && lines.length !== expectedCount) {
+    if (typeof expectedCount === "number" && lines.length !== expectedCount) {
       console.error(
         `case-count mismatch for AUTO_EXP_SPLIT=${SPLIT}: ${DATA} has ${lines.length} rows, ` +
           `expected ${expectedCount} from config.json \`${SPLIT}_case_count\` — re-hydrate the ` +

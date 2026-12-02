@@ -1003,6 +1003,11 @@ class TestHarnessTemplateParity(unittest.TestCase):
                 self.assertEqual(rg_fixed.returncode, 0, f"{label} fixed regrade: {rg_fixed.stderr}")
                 rg_fj = json.loads(rg_fixed.stdout)
                 self.assertEqual((rg_fj["excluded"], rg_fj["errored_cases"]), (1, 3))
+                # Regrading against a truncated cache (missing stored id or wrong case count) must fail fast
+                trunc_cache = tdir / "holdout" / f"trunc_{label}.jsonl"
+                trunc_cache.write_text(json.dumps({"id": "excl", "split": "test", "input": "x", "expected_output": "g"}) + "\n")
+                rg_trunc = run([sys.executable, "eval_harness.py"] if label == "py" else [node_bin, "eval_harness.mjs"], {"AUTO_EXP_SPLIT": "test", "AUTO_EXP_DATA": str(trunc_cache), "AUTO_EXP_REGRADE": "1"})
+                self.assertNotEqual(rg_trunc.returncode, 0, f"{label}: regrade against truncated cache must fail")
 
             # Verify {"output": None} is classified as parse_error (NOT silently excluded) on BOTH runtimes
             py_nullout = py_wired.replace(
