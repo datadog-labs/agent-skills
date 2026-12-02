@@ -110,7 +110,7 @@ def paired_case_test(best: dict, candidate: dict) -> "dict | None":
     var_d = sum((d - mean_d) ** 2 for d in diffs) / (n - 1)
     sd_d = math.sqrt(var_d)
     se_case = sd_d / math.sqrt(n)
-    t_case = round(abs(mean_d) / se_case, 4) if se_case > 0 else None
+    t_case = round(abs(mean_d) / se_case, 4) if se_case >= FLOAT_EPS else None
     n_moved = sum(1 for d in diffs if abs(d) > FLOAT_EPS)
     return {
         "mean_d": _round_metric(mean_d),
@@ -149,7 +149,7 @@ def t_two_sample(
     if runs <= 0 or n_best <= 0:
         raise ValueError("runs and best_runs must be positive integers")
     se_diff = math.sqrt((after_stdev ** 2) / runs + (best_stdev ** 2) / n_best)
-    if se_diff == 0:
+    if se_diff < FLOAT_EPS:
         return None
     delta = after_mean - best_mean
     return {

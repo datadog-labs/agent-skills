@@ -77,6 +77,8 @@ class TestStats(unittest.TestCase):
 
     def test_t_two_sample_wilson_and_noise_floor(self) -> None:
         self.assertIsNone(self.stats.t_two_sample(0.7, 0.0, 0.5, 0.0, 3))
+        # Floating-point pstdev dust (~1e-17 on identical repeating floats like 1/17) must treat se_diff as 0 (None), not t=6.5e15
+        self.assertIsNone(self.stats.t_two_sample(2 / 17, 1.38e-17, 1 / 17, 1.38e-17, 3))
         t_asym = self.stats.t_two_sample(0.7, 0.05, 0.5, 0.05, 6, best_runs=3)
         self.assertIsNotNone(t_asym)
         self.assertGreater(t_asym["t_stat"], 5.0)
