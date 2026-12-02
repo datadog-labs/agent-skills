@@ -708,6 +708,14 @@ async function main() {
       : RESULTS;
   fs.writeFileSync(writeTarget, allResults.map((r) => JSON.stringify(r)).join("\n") + "\n");
   flushErrors(allErrors);
+  if (REGRADE && allErrors.length) {
+    console.error(
+      `regrade incomplete: ${allErrors.length} row(s) failed grading — preserved original ` +
+        `${RESULTS}, wrote ${allResults.length} partial row(s) to ${writeTarget} and errors to ` +
+        `${ERRORS}; fix the grader and retry AUTO_EXP_REGRADE=1`,
+    );
+    process.exit(1);
+  }
 
   const perCase = new Map();
   for (const row of allResults) {

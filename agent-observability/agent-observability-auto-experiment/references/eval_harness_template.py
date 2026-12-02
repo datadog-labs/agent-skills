@@ -809,6 +809,12 @@ def main() -> None:
         for row in all_results:
             out.write(json.dumps(row) + "\n")
     _flush_errors(all_errors)
+    if REGRADE and all_errors:
+        raise SystemExit(
+            f"regrade incomplete: {len(all_errors)} row(s) failed grading — preserved original "
+            f"{RESULTS}, wrote {len(all_results)} partial row(s) to {write_target} and errors to "
+            f"{ERRORS}; fix the grader and retry AUTO_EXP_REGRADE=1"
+        )
 
     # Per-case mean across that case's USABLE reps. A case whose reps all errored is absent here,
     # and therefore out of the denominator for this variant — the mechanism audit compares the

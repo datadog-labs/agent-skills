@@ -894,26 +894,28 @@ class TestHarnessTemplateParity(unittest.TestCase):
             if node_bin:
                 rg_cmds.append(("mjs", [node_bin, "eval_harness_rgerr.mjs"]))
             for label, cmd in rg_cmds:
-                # Seed fresh results first, then regrade with one row throwing a plain exception
+                # Seed fresh results first, then regrade with one row throwing a plain exception:
+                # must record judge_error, preserve original RESULTS, write partial sidecar, AND exit non-zero
+                # so the orchestrator never consumes an incomplete regrade as a completed aggregate.
                 seed = run(cmd, {"AUTO_EXP_SPLIT": "test", "AUTO_EXP_DATASET_ID": "ds-test", "AUTO_EXP_RUNS": "3"})
                 self.assertEqual(seed.returncode, 0, f"{label} seed: {seed.stderr}")
                 rg = run(cmd, {"AUTO_EXP_SPLIT": "test", "AUTO_EXP_DATASET_ID": "ds-test", "AUTO_EXP_REGRADE": "1"})
-                self.assertEqual(rg.returncode, 0, f"{label} regrade should not abort: {rg.stderr}")
-                rg_j = json.loads(rg.stdout)
-                self.assertEqual(rg_j["scored"], 2)  # ok1 + refuse survived; trunc errored
-                self.assertEqual(rg_j["errored"], 3)
+                self.assertNotEqual(rg.returncode, 0, f"{label} incomplete regrade must exit non-zero")
+                self.assertEqual(rg.stdout.strip(), "", f"{label} incomplete regrade must not print aggregate JSON")
                 errs = [json.loads(l) for l in (tdir / "holdout" / "errors.test.jsonl").read_text().splitlines() if l.strip()]
+                self.assertEqual(len(errs), 3)
                 self.assertTrue(all(e["failure_class"] == "judge_error" and "trace" in e for e in errs), errs)
                 # Source eval_results.test.jsonl must remain intact (all 9 rows preserved for retry)
                 orig_rows = [json.loads(l) for l in (tdir / "holdout" / "eval_results.test.jsonl").read_text().splitlines() if l.strip()]
                 self.assertEqual(len(orig_rows), 9, f"{label}: partial regrade overwrote stored outputs!")
-                self.assertTrue((tdir / "holdout" / "eval_results.test.regrade_partial.jsonl").exists())
+                partial_rows = [json.loads(l) for l in (tdir / "holdout" / "eval_results.test.regrade_partial.jsonl").read_text().splitlines() if l.strip()]
+                self.assertEqual(len(partial_rows), 6)  # ok1 + refuse survived across 3 reps
 
                 # Same protection when AUTO_EXP_RESULTS points at a custom path (errors sidecar stays adjacent too)!
                 custom_rg = tdir / "holdout" / f"custom_{label}.jsonl"
                 shutil.copy(tdir / "holdout" / "eval_results.test.jsonl", custom_rg)
                 rg_cust = run(cmd, {"AUTO_EXP_SPLIT": "test", "AUTO_EXP_DATASET_ID": "ds-test", "AUTO_EXP_REGRADE": "1", "AUTO_EXP_RESULTS": str(custom_rg)})
-                self.assertEqual(rg_cust.returncode, 0, rg_cust.stderr)
+                self.assertNotEqual(rg_cust.returncode, 0, f"{label} custom incomplete regrade must exit non-zero")
                 self.assertEqual(len([l for l in custom_rg.read_text().splitlines() if l.strip()]), 9)
                 self.assertTrue((tdir / "holdout" / f"custom_{label}.regrade_partial.jsonl").exists())
                 self.assertTrue((tdir / "holdout" / f"custom_{label}.errors.jsonl").exists())
