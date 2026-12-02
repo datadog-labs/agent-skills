@@ -371,7 +371,7 @@ synthesizes emergent buckets against `code_map`, tagging each bucket with **`lik
 
 ### Step 2.6 — Gate 3 (Climbability, `references/eval_audit.md`)
 
-Run `python .auto_experiment/loop_helper.py check-climbability --val-stdout … --test-stdout … --min-shippable-delta <d> --target <goal.target> --direction <dir> --split-mode <split_mode>`
+Run `python .auto_experiment/loop_helper.py check-climbability --val-stdout … --test-stdout … --min-shippable-delta <d> [--reachable-ceiling <c>] --target <goal.target> --direction <dir> --split-mode <split_mode>`
 (in `three_way` mode, pass `select`'s stdout as `--test-stdout`) and present: (1) `test` noise floor (`stats.noise_floor`), headroom, and `min_shippable_delta`; (2)
 saturation class; (3) `val` vs `test` population check (`|val − test| ≤ 2·SE_diff`, allowing **at
 most one** split re-draw here before iteration 1); (4) selection-bias disclosure (`test` selects

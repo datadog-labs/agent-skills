@@ -512,19 +512,28 @@ def cmd_check_climbability(args: argparse.Namespace) -> None:
         }
 
     stops = []
+    caveats = []
     if sat in ("always_zero", "perfect"):
         stops.append(f"saturation_class={sat}")
-    if nf_test is not None and nf_test > min_ship:
-        stops.append(f"noise_floor ({nf_test:.4f}) > min_shippable_delta ({min_ship:.4f})")
     if nf_test is not None and headroom is not None and nf_test > headroom:
         stops.append(f"noise_floor ({nf_test:.4f}) > headroom ({headroom:.4f})")
+    if args.reachable_ceiling is not None and nf_test is not None and nf_test > float(args.reachable_ceiling):
+        stops.append(f"noise_floor ({nf_test:.4f}) > reachable_ceiling ({float(args.reachable_ceiling):.4f})")
     if pop_check is not None and not pop_check["agree"]:
         stops.append(f"val/test baselines disagree on {target} (gap={pop_check['gap']:.4f} > {pop_check['threshold']:.4f}) — eligible for 1 split redraw")
 
+    if sat == "saturated":
+        caveats.append("metric is saturated (mean >= 0.99); consider switching goal.target to cost_usd or latency_s")
+    if nf_test is not None and nf_test > min_ship and (headroom is None or nf_test <= headroom):
+        caveats.append(
+            f"unpaired baseline noise_floor ({nf_test:.4f}) > min_shippable_delta ({min_ship:.4f}) at this split size; "
+            "small gains near min_shippable_delta may need more cases/runs, while larger paired gains remain resolvable"
+        )
+
     if stops:
         preflight = "STOP: " + "; ".join(stops)
-    elif sat == "saturated":
-        preflight = "GO with caveat: metric is saturated (mean >= 0.99); consider switching goal.target to cost_usd or latency_s"
+    elif caveats:
+        preflight = "GO with caveat: " + "; ".join(caveats)
     else:
         preflight = "GO"
 
@@ -532,9 +541,11 @@ def cmd_check_climbability(args: argparse.Namespace) -> None:
         "target": target,
         "noise_floor_test": nf_test,
         "headroom": headroom,
+        "reachable_ceiling": float(args.reachable_ceiling) if args.reachable_ceiling is not None else None,
         "min_shippable_delta": min_ship,
         "saturation_class": sat,
         "population_check": pop_check,
+        "caveats": caveats,
         "preflight": preflight,
     }, indent=2))
 
@@ -1732,6 +1743,7 @@ def main() -> None:
     cc.add_argument("--test-stdout", required=True)
     cc.add_argument("--val-stdout")
     cc.add_argument("--min-shippable-delta", type=float, required=True)
+    cc.add_argument("--reachable-ceiling", type=float, help="optional census-implied reachable ceiling (hard-STOPs if noise_floor exceeds it)")
     cc.add_argument("--target", choices=("score", "cost_usd", "latency_s"), default="score")
     cc.add_argument("--direction", choices=("higher", "lower"), default="higher")
     cc.add_argument("--split-mode", choices=("val_test", "three_way", "all_rows"), default="val_test")

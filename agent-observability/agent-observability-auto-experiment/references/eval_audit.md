@@ -231,11 +231,16 @@ Put these in front of the user, together, every run:
 3. **The smallest improvement the user would actually act on** — the `min_shippable_delta` intake
    field. Asked explicitly, never assumed.
 
-**If the noise floor exceeds either of the other two, the loop cannot show the win being sought, no
-matter how good the changes are.** Say so now, with the numbers, and offer the levers in cost order:
-more runs (cheapest, and the paired design makes them go further), more cases, or a finer-grained
-metric than a binary one. Getting this wrong is expensive in exactly the way that is hardest to
-notice: every iteration returns a number, none of them mean anything.
+**Disposition on the three numbers:**
+- If `noise_floor > headroom` (or `noise_floor > reachable_ceiling` from the Step 2.5 census, when
+  passed via `--reachable-ceiling`), no gain this loop could produce can clear noise — **hard STOP**,
+  and offer the levers in cost order: more runs, more cases, or a finer-grained metric.
+- If `noise_floor > min_shippable_delta` while `headroom` (and `reachable_ceiling`) still comfortably
+  exceed `noise_floor`, emit **`GO with caveat`** rather than hard-stopping: `stats.noise_floor` is
+  the **unpaired** baseline mean half-width (`≈ 1/√n` on binary metrics, which exceeds `0.05` for
+  every split under ~385 cases), whereas the loop's **paired** comparison cancels per-case difficulty
+  and can still cleanly resolve larger wins. Warn the user plainly that small gains near
+  `min_shippable_delta` will require more cases to confirm, and proceed.
 
 ### Saturation class
 
