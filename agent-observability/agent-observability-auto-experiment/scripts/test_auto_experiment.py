@@ -785,17 +785,20 @@ class TestLoopHelper(unittest.TestCase):
             "iteration_results": [],
         }))
 
-        # 1. Noisy pilot (runs=3, stdev=0.05) triggers needs_rerun_at_derived_runs without mutating config
+        # 1. Missing raw JSONL files hard-fail (never silently bypass verify-mean)
+        self.assertNotEqual(_run_helper(["init-baseline", "--config", str(cfg), "--val-stdout", v_std, "--test-stdout", t_std]).returncode, 0)
+
+        # 2. Noisy pilot (runs=3, stdev=0.01) triggers needs_rerun_at_derived_runs without mutating config
         t_noisy = self._wj("ib_t_noisy.json", {**json.loads(Path(t_std).read_text()), "metric_stats": {
             "score": {"mean": 0.4, "stdev": 0.0, "run_means": [0.4] * 3, "per_case_means": pcm_t},
             "cost_usd": {"mean": 0.025, "stdev": 0.01, "run_means": [0.015, 0.025, 0.035], "per_case_means": cost_t},
         }})
-        r_rr = _run_helper(["init-baseline", "--config", str(cfg), "--val-stdout", v_std, "--test-stdout", t_noisy])
+        r_rr = _run_helper(["init-baseline", "--config", str(cfg), "--val-stdout", v_std, "--test-stdout", t_noisy, "--val-jsonl", str(v_jsonl), "--test-jsonl", str(t_jsonl)])
         self.assertEqual(r_rr.returncode, 0, r_rr.stderr)
         self.assertEqual(json.loads(r_rr.stdout)["status"], "needs_rerun_at_derived_runs")
         self.assertEqual(len(json.loads(cfg.read_text())["iteration_results"]), 0)
 
-        # 2. Clean cost_usd baseline calibrates relative min_delta + score guardrail floor, records iter 0,
+        # 3. Clean cost_usd baseline calibrates relative min_delta + score guardrail floor, records iter 0,
         # renders narrative, and builds quality-preserving submit_payload in ONE call!
         payload_out = self.tdir / "ib_payload.json"
         r_ok = _run_helper([

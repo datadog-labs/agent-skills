@@ -1834,15 +1834,33 @@ def cmd_init_baseline(args: argparse.Namespace) -> None:
     if split_mode != "all_rows" and v_obj is None:
         raise SystemExit(f"init-baseline (--split-mode {split_mode}) requires --val-stdout")
 
-    # 1. Verify raw-row means to 1e-9 before mutating config.json (both quality score and configured target)
+    # 1. Verify raw-row means to 1e-9 before mutating config.json (both quality score and configured target).
+    # Require the raw JSONL files (explicit --<split>-jsonl or canonical path under config.json's directory).
+    default_jsonls = {
+        "val": cfg_dir / "eval_results.val.jsonl",
+        "select": cfg_dir / "holdout" / "eval_results.select.jsonl",
+        "test": cfg_dir / "holdout" / "eval_results.test.jsonl",
+        "all": cfg_dir / "eval_results.all.jsonl",
+    }
     cfg_prices = cfg.get("prices") if isinstance(cfg.get("prices"), dict) else None
     verify_checks: dict[str, dict] = {}
-    init_verify_pairs = []
-    if split_mode != "all_rows" and args.val_jsonl:
-        init_verify_pairs.append(("val", Path(args.val_jsonl), v_obj))
-    h_jsonl = args.all_jsonl if split_mode == "all_rows" else (args.select_jsonl if split_mode == "three_way" else args.test_jsonl)
-    if h_jsonl:
-        init_verify_pairs.append((headline_key, Path(h_jsonl), h_obj))
+    init_verify_pairs: list[tuple[str, Path, dict]] = []
+    if split_mode != "all_rows":
+        val_jpath = Path(args.val_jsonl) if args.val_jsonl else default_jsonls["val"]
+        if not val_jpath.exists():
+            raise SystemExit(
+                f"init-baseline requires raw rows for val to verify mean to 1e-9: "
+                f"pass --val-jsonl or ensure {val_jpath} exists"
+            )
+        init_verify_pairs.append(("val", val_jpath, v_obj))
+    h_jsonl_arg = args.all_jsonl if split_mode == "all_rows" else (args.select_jsonl if split_mode == "three_way" else args.test_jsonl)
+    h_jpath = Path(h_jsonl_arg) if h_jsonl_arg else default_jsonls[headline_key]
+    if not h_jpath.exists():
+        raise SystemExit(
+            f"init-baseline requires raw rows for {headline_key} to verify mean to 1e-9: "
+            f"pass --{headline_key}-jsonl or ensure {h_jpath} exists"
+        )
+    init_verify_pairs.append((headline_key, h_jpath, h_obj))
     for sname, jpath, sobj in init_verify_pairs:
         vm_s = _verify_mean_check(jpath, float(sobj["mean"]), target="score")
         verify_checks[sname] = vm_s
@@ -1858,8 +1876,8 @@ def cmd_init_baseline(args: argparse.Namespace) -> None:
                 raise SystemExit(1)
 
     # 2. Execution signal contrast on val (or all)
-    sig_jsonl = args.val_jsonl if split_mode != "all_rows" else args.all_jsonl
-    signals_out = _summarize_signals_data(Path(sig_jsonl)) if sig_jsonl else None
+    sig_jpath = init_verify_pairs[0][1]
+    signals_out = _summarize_signals_data(sig_jpath)
 
     # 3. Calibrate runs, min_delta, and per-guardrail floors for goal.hold[]
     h_t = _extract_target_stats(h_obj, target, f"{headline_key}_stdout")
