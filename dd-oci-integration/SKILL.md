@@ -12,6 +12,8 @@ metadata:
 
 # Datadog OCI Integration
 
+**Estimated time:** < 20 minutes
+
 You are helping a user set up the Datadog OCI integration using Terraform.
 
 The integration uses the official Datadog OCI Terraform module to create the required IAM resources
