@@ -44,9 +44,11 @@ references still apply.
 - **Write each manifest to a real file** and apply it by path (`kubectl apply -f <path>`), so the
   user can review it and apply it again. The Secret is the exception: it is never a file.
 - **Use the `datadog` namespace** for the Operator, the Secret and the `DatadogAgent`, unless the
-  repository already installs Datadog in another namespace; then keep that one.
-- **Always use the Datadog Operator** for a new install. Use the direct `datadog` Helm chart only
-  when the repository already installs Datadog with it (section 3) or the user asks for it.
+  repository already installs Datadog in another namespace; then keep that one. For a new install
+  on OpenShift, use `openshift-operators` (section 5).
+- **Always use the Datadog Operator** for a new install, through OperatorHub on OpenShift
+  (section 5). Use the direct `datadog` Helm chart only when the repository already installs
+  Datadog with it (section 3) or the user asks for it.
 
 ## 2. Pick the target directory
 
@@ -73,7 +75,8 @@ Datadog install:
 - Helm values with a top-level `datadog:` block, or a reference to the `datadog/datadog` or
   `datadog/datadog-operator` chart in `Chart.yaml` dependencies, `helmfile.yaml`, Terraform
   `helm_release`, a Pulumi Helm release or an Ansible `kubernetes.core.helm` task;
-- a `datadog-agent` DaemonSet in plain manifests.
+- a `datadog-agent` DaemonSet in plain manifests;
+- on OpenShift, an OLM `Subscription` to `datadog-operator`.
 
 Also note how the repository deploys: plain manifests, Kustomize, its own Helm chart, helmfile,
 Terraform, Pulumi, Ansible, or a bootstrap script or Make target (for example `create.sh` or
@@ -132,6 +135,14 @@ belongs to exactly one tool, so the final message must not repeat a step that th
 The Secret stays a user-run command in every row because an IaC tool would keep the key in its
 state or variables. Follow `references/terraform.md` for the Terraform resources and its
 `kubernetes_manifest` option, but do not run any command it shows; they go into the final message.
+
+**OpenShift.** For a new install on OpenShift, install the Operator through OperatorHub, not Helm,
+whatever the repository deploys with. The certified bundle creates the `datadog-agent-scc` service
+account that the OpenShift settings in section 6 use, and a Helm install does not. Write the
+`Subscription` from `references/distributions.md` *OpenShift-specific install* to
+`datadog-operator-subscription.yaml` beside `datadog-agent.yaml`, and pin the `DatadogAgent`'s
+`metadata.namespace` to `openshift-operators`, as that section shows. Skip the chart version
+below: the `Subscription` takes none.
 
 **Resolve the Operator chart version** before you write it into a command or an IaC file:
 
@@ -222,8 +233,10 @@ These checks only shape the final message. Skip any that fails or needs a missin
 
 - `kubectl config current-context` and `kubectl cluster-info`: note whether the cluster is
   reachable, unreachable or unknown.
-- `helm list -A | grep -i datadog`: a live Datadog release the repository does not show means a
-  second install would conflict. Report it and ask how to proceed instead of adding one.
+- `helm list -A | grep -i datadog`, and on OpenShift also
+  `kubectl get subscriptions.operators.coreos.com -A | grep -i datadog`: a live Datadog install
+  the repository does not show means a second install would conflict. Report it and ask how to
+  proceed instead of adding one.
 - On minikube, `minikube status`: when the cluster is not running, the deploy commands start
   with `minikube start`.
 - **Memory headroom**, when the cluster is reachable:
@@ -274,7 +287,7 @@ Start with a short summary:
 Then a numbered **Next steps** list with exact, copy-paste commands, in this order. Leave out a
 step that does not apply, and use the real paths and namespaces. When you patched an existing
 setup, give only the steps that roll out your change, usually applying the changed file or
-upgrading the existing release, and a restart when step 5 applies:
+upgrading the existing release, and step 5 when it applies:
 
 1. **Get an API key.** Copy one from `<APP_BASE>/organization-settings/api-keys` and export it as
    `DD_API_KEY` in the shell that runs the next steps.
@@ -282,7 +295,10 @@ upgrading the existing release, and a restart when step 5 applies:
    `datadog` chart. Put `minikube start` first when section 7 found minikube stopped. When the IaC
    owns the Operator, give its command instead (for example
    `terraform -chdir=<dir> apply`, `pulumi up` or the `ansible-playbook` line), and no `helm`
-   command:
+   command. On a new OpenShift install, give
+   `kubectl apply -f <path>/datadog-operator-subscription.yaml` instead, then the wait loop from
+   `references/distributions.md` *OpenShift-specific install*, wrapped in `( ... )` so that its
+   `exit` does not close the user's shell, and no `helm` command. Otherwise give:
 
    ```bash
    helm repo add datadog https://helm.datadoghq.com
@@ -299,7 +315,8 @@ upgrading the existing release, and a restart when step 5 applies:
      --from-file=api-key=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -
    ```
 
-   On EKS Fargate, give the Fargate Secret block from `references/distributions.md` instead.
+   With the OpenShift OperatorHub install, use `-n openshift-operators`. On EKS Fargate, give the
+   Fargate Secret block from `references/distributions.md` instead.
    For the direct `datadog` chart, create the Secret in the release's namespace, under the name its
    values reference.
 4. **Apply the `DatadogAgent`**, then check the Agent pods. For the direct `datadog` chart, upgrade
@@ -317,7 +334,7 @@ upgrading the existing release, and a restart when step 5 applies:
 
    Otherwise apply the `DatadogAgent` and check the Agent pods. The Operator needs a minute or two to
    create them, so retry `kubectl get pods` rather than `kubectl wait` on pods that do not exist
-   yet:
+   yet. With the OpenShift OperatorHub install, use `openshift-operators` in these commands:
 
    ```bash
    kubectl wait --for=condition=established crd/datadogagents.datadoghq.com --timeout=120s
@@ -325,15 +342,23 @@ upgrading the existing release, and a restart when step 5 applies:
    kubectl get pods -n datadog
    ```
 
-5. **Restart the workloads**, only when SSI is on or you changed a pod template. Say which change
-   needs the restart: SSI injects the tracer only when a pod is created, and pod annotations and
-   labels apply only to new pods. Give one line per workload, with its real namespace:
+5. **Roll out the workloads**, only when SSI is on or you changed a workload. Say which change
+   needs it: SSI injects the tracer only when a pod is created, and pod annotations and labels
+   apply only to new pods. Run this step after the Agent pods are running.
+   - When you changed a workload's manifest, chart, values or IaC, first give the repository's own
+     deploy command for it, with the real path, for example `kubectl apply -k <overlay>`. A
+     restart alone does not apply edits in the repository: it reuses the pod template that is
+     already in the cluster. Skip this when an earlier step already runs that command, for
+     example the IaC's apply in step 2; do not repeat it.
+   - When SSI is on, then give one restart line per targeted workload, with its real kind and
+     namespace, so that its pods start after the Agent:
 
-   ```bash
-   kubectl rollout restart deployment/<NAME> -n <NAMESPACE>
-   ```
+     ```bash
+     kubectl rollout restart <KIND>/<NAME> -n <NAMESPACE>
+     ```
 
-   When the repository does not create the app, put the command that deploys it before this step.
+   When the app is not deployed yet and the repository does not deploy it, put the command that
+   deploys it before this step.
 6. **Check that data arrives**, with the links from SKILL.md *Useful links*.
 
 Write the key only as `$DD_API_KEY` in every command, never as `<your-api-key>` or another
