@@ -138,6 +138,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-gcp-ccm \
   --skill dd-gcp-integration \
   --skill dd-gcp-log-forwarding \
+  --skill dd-integration-manage-check \
   --skill dd-instrument-error-tracking \
   --skill dd-github-copilot-onboarding \
   --skill dd-github-costs-onboarding \
