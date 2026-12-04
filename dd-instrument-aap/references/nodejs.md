@@ -2,6 +2,8 @@
 
 Open this in step 5 for a Node.js service outside AWS Lambda. The tracer is the `dd-trace` package. Supported frameworks: `express`, `fastify`, `nextjs`.
 
+On Kubernetes with APM off, follow the Kubernetes section of [deployments.md](deployments.md) first. When it picks Admission Controller injection, skip the install and start-command steps here. Bundled apps, standalone Next.js output, ES modules and Node.js below 22 never use injection, because they need `dd-trace` at build time, a loader that injection does not add, or an older `dd-trace` than injection brings.
+
 ## Contents
 
 - Install `dd-trace`
@@ -46,7 +48,7 @@ For esbuild or Webpack (not Next.js):
 "start": "DD_APPSEC_ENABLED=true DD_APPSEC_AGENTIC_ONBOARDING=true DD_APM_TRACING_ENABLED=false NODE_OPTIONS='--require dd-trace/init' next start"
 ```
 
-Drop `DD_APM_TRACING_ENABLED=false` when APM was on. Set the same variables wherever else Next.js starts, such as `.env.local`, the platform settings or the image.
+Drop `DD_APM_TRACING_ENABLED=false` when APM was on. Wherever else Next.js starts, set the same variables in the process environment before `node` starts: the script, the platform settings or the image. Never put them in `.env` files, because Next.js reads those after the tracer has read its settings.
 
 - **Next.js below 15:** add a `webpack` hook to `next.config.*` that pushes `@datadog/native-appsec`, `@datadog/native-iast-taint-tracking` and `@datadog/wasm-js-rewriter` (plus `@datadog/native-metrics`, `@datadog/pprof` or `@datadog/libdatadog` when used) to `config.externals`, and merge `dd-trace` into `experimental.serverComponentsExternalPackages`. Merge with existing config. Next.js 15 and later need neither, because `dd-trace` is on their built-in server externals list.
 - **`output: 'standalone'`:** file tracing copies only what it detects. Make it copy the tracer with both of these, because each one supplies files the other misses:

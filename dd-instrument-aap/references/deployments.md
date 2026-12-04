@@ -23,7 +23,16 @@ Open this in step 5 for a tracer target outside AWS Lambda. Each section says wh
 
 Add the variables to the app container's `env` in the Deployment (or the Helm values or Kustomize patch that renders it). Go builds an instrumented image first, as in [go.md](go.md).
 
-- **APM off:** also add the unified service tags, read the service and env from them, and, for Java, Python, Node.js, .NET and Ruby, let the Admission Controller inject the tracer. The `admission.datadoghq.com/enabled` label is required, because the Admission Controller skips unlabeled pods by default (`mutateUnlabelled: false` in the Helm chart and the Operator):
+- **APM off:** also add the unified service tags, read the service and env from them, and, for Java, Python, Node.js, .NET and Ruby, let the Admission Controller inject the tracer. For these languages, skip the language reference's install and start-command steps, because a second tracer in the image conflicts with the injected one. Install the tracer in the image as the language reference says instead, and add no injection label or annotation, when any of these holds:
+  - The cluster's Admission Controller is off.
+  - The app already declares or installs the tracer, such as `ddtrace` in `requirements.txt`, `dd-trace` in `package.json` or the `datadog` gem in the Gemfile, because Python and Node.js injection backs off when it finds the app's own tracer.
+  - The build or the app's own code needs the tracer, because injection adds it only when the pod starts: a Node.js app bundled with esbuild or Webpack, Next.js `output: 'standalone'`, or a bare Rack `config.ru`.
+  - The Node.js app uses ES modules, which injection does not instrument.
+  - The runtime is older than the injected tracer supports: Node.js below 22 or Python below 3.9.
+  - A Python app runs under uWSGI or gunicorn with `--preload`, because injected preforking workers can crash at start.
+  - A Ruby image is based on Alpine or another musl distribution, or uses Bundler below 2.4, which Ruby injection does not support.
+
+  For injection, the `admission.datadoghq.com/enabled` label is required, because the Admission Controller skips unlabeled pods by default (`mutateUnlabelled: false` in the Helm chart and the Operator):
 
   ```yaml
   spec:
@@ -51,7 +60,7 @@ Add the variables to the app container's `env` in the Deployment (or the Helm va
             valueFrom: {fieldRef: {fieldPath: "metadata.labels['tags.datadoghq.com/env']"}}
   ```
 
-  The `tags.datadoghq.com/*` labels and the `fieldRef` lookups go together: when you keep existing literal `DD_SERVICE` and `DD_ENV` values, add no `tags.datadoghq.com/*` labels. Without a known env, use the literal `value: "replace-me-with-environment-name"` and tell the user. Library injection works only when the cluster's Datadog Admission Controller is on.
+  The `tags.datadoghq.com/*` labels and the `fieldRef` lookups go together: when you keep existing literal `DD_SERVICE` and `DD_ENV` values, add no `tags.datadoghq.com/*` labels. Without a known env, use the literal `value: "replace-me-with-environment-name"` and tell the user.
 - **APM on**, including Single Step Instrumentation that already covers the namespace: add only `DD_APPSEC_ENABLED` and the marker, and no injection label or annotation. Keep the Deployment name, `DD_SERVICE`, `DD_ENV` and `tags.datadoghq.com/*` labels. Add `DD_ENV` only when nothing sets the env yet (no `DD_ENV`, label, `envFrom` source or `env:` in `DD_TAGS`), and add no `DD_SERVICE` unless nothing sets the service and you have a verified name.
 - Adjust `DD_TRACE_AGENT_URL` only when the cluster's networking needs it. When you can reach the cluster, check the Agent with `kubectl get daemonset -l app=datadog-agent -A` or `kubectl get deployment -l app.kubernetes.io/name=datadog-operator -A`.
 
@@ -106,11 +115,11 @@ The Datadog collector depends on the operating system:
    ```
 
    Drop the `DD_APM_TRACING_ENABLED` line when APM was on. Override `ExecStart` only when the language needs a new start command, such as `node --require dd-trace/init`, `java -javaagent:/path/to/dd-java-agent.jar` or `ddtrace-run`.
-3. Restart with `sudo systemctl daemon-reload && sudo systemctl restart <service>`. Without systemd, set the variables in the start script or the `.env` file the app already loads.
+3. Restart with `sudo systemctl daemon-reload && sudo systemctl restart <service>`. Without systemd, set the variables in the start script, before the command that starts the app. Never use a `.env` file that the app loads in its own code, such as with dotenv, because the tracer has read its settings by then.
 
 ## macOS host
 
-Set the variables where the app starts: its launch script, its `launchd` plist (`EnvironmentVariables`), or the `.env` file it loads. The Agent must run on the host with a valid API key. Restart the app.
+Set the variables where the app starts: its launch script or its `launchd` plist (`EnvironmentVariables`). Never use a `.env` file that the app loads in its own code, because the tracer has read its settings by then. The Agent must run on the host with a valid API key. Restart the app.
 
 ## Windows host
 

@@ -2,6 +2,8 @@
 
 Open this in step 5 for a Ruby service outside AWS Lambda. The tracer is the `datadog` gem. Supported frameworks: `rails`, `sinatra`, `rack`, `grape`, `graphql`.
 
+On Kubernetes with APM off, follow the Kubernetes section of [deployments.md](deployments.md) first. When it picks Admission Controller injection, skip the gem install and container steps here. A bare Rack app never uses injection, because its `config.ru` loads the gem, and neither does an Alpine (musl) image.
+
 ## Install the gem
 
 When the Gemfile has no Datadog gem yet, add this line once, in the repository's Gemfile, and run `bundle install`:
@@ -31,7 +33,24 @@ Pick the method that matches how Datadog starts today, and do not switch methods
 
 ## Frameworks
 
-With auto-instrumentation, frameworks need nothing more. With an initializer, each recorded framework needs its `c.appsec.instrument :<framework>` line.
+With auto-instrumentation, frameworks other than bare Rack need nothing more. With an initializer, each recorded framework needs its `c.appsec.instrument :<framework>` line.
+
+**Bare Rack** (a `config.ru` app without Rails or Sinatra, including Grape mounted directly in `config.ru`): nothing inserts the Datadog middlewares, and AppSec never instruments Rack by itself. In `config.ru`, before `run`, instrument Rack for tracing and AppSec (in the existing `Datadog.configure` block when there is one), then add the tracing middleware, unless `config.ru` already uses it, before the AppSec one:
+
+```ruby
+require 'datadog'
+
+Datadog.configure do |c|
+  c.tracing.instrument :rack
+  c.appsec.instrument :rack
+end
+
+use Datadog::Tracing::Contrib::Rack::TraceMiddleware
+use Datadog::AppSec::Contrib::Rack::RequestMiddleware
+run App
+```
+
+Skip `require 'datadog'` when `config.ru` already loads the gem, such as through `Bundler.require`, and keep the existing `run` line. Rails and Sinatra need neither step.
 
 ## In a container image
 

@@ -2,6 +2,8 @@
 
 Open this in step 5 for a .NET service outside AWS Lambda. The tracer is the Datadog .NET tracer, a native CLR profiler installed from the [dd-trace-dotnet releases](https://github.com/DataDog/dd-trace-dotnet/releases). Supported frameworks: `aspnet-mvc`, `aspnet-web-api`. Neither needs framework-specific steps.
 
+On Kubernetes with APM off, follow the Kubernetes section of [deployments.md](deployments.md) first. When it picks Admission Controller injection, which also sets the profiler variables, skip the profiler variables and the install steps here.
+
 ## Contents
 
 - Profiler variables

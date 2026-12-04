@@ -99,7 +99,7 @@ The API key goes in AWS Secrets Manager as a plain-text string (not JSON), and t
 
 2. Python: set the handler to `datadog_lambda.handler.handler` and `DD_LAMBDA_HANDLER` to the original handler. Node.js: set the handler to `/opt/nodejs/node_modules/datadog-lambda-js/handler.handler` and `DD_LAMBDA_HANDLER` to the original. Go and Ruby keep the wrapping from Runtime notes.
 3. Set the function environment: the runtime's AAP variable from the table set to `true`, `DD_APPSEC_AGENTIC_ONBOARDING=true`, `DD_SERVICE`, `DD_SITE` (the site from step 2), and `DD_API_KEY_SECRET_ARN`. Every runtime except Python also needs `AWS_LAMBDA_EXEC_WRAPPER=/opt/datadog_wrapper`.
-4. For a container-image Python function, install the `datadog-lambda` package instead of the layer, built for the function's architecture.
+4. A container-image Python function takes no layers, because Lambda supports layers only for .zip functions. Build the library and the Extension into the image for the function's architecture instead: install the `datadog-lambda` package with the image's dependencies, and add `COPY --from=public.ecr.aws/datadog/lambda-extension:<extension version> /opt/. /opt/` to the Dockerfile. Set the image's `CMD` to `datadog_lambda.handler.handler`, and `DD_LAMBDA_HANDLER` to the original handler. When the deployment sets its own image command, such as SAM `ImageConfig.Command`, change that instead, because it overrides `CMD`. Step 3 applies unchanged.
 
 ## Resolve layer versions
 

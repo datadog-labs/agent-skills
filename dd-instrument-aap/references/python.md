@@ -2,6 +2,8 @@
 
 Open this in step 5 for a Python service outside AWS Lambda. The tracer is the `ddtrace` package. Supported frameworks: `django`, `flask`, `fastapi`, `tornado`, `uwsgi`.
 
+On Kubernetes with APM off, follow the Kubernetes section of [deployments.md](deployments.md) first. When it picks Admission Controller injection, skip the install and start-command steps here. An app under uWSGI or gunicorn with `--preload`, or on Python below 3.9, never uses injection.
+
 ## Install `ddtrace`
 
 Skip this when `ddtrace` is already a dependency. Otherwise detect the package manager from the files in this order, and use the first match:

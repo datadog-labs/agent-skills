@@ -2,6 +2,8 @@
 
 Open this in step 5 for a Java service outside AWS Lambda. The tracer is the Datadog Java agent, `dd-java-agent.jar`, loaded with `-javaagent`. Supported frameworks: `spring`, `spring-boot`, `grizzly`, `java-servlet`, `jetty`, `tomcat`, `vertx`, `grpc`. None of them needs framework-specific steps.
 
+On Kubernetes with APM off, follow the Kubernetes section of [deployments.md](deployments.md) first. When it picks Admission Controller injection, skip the install and start-command steps here.
+
 ## Install the agent
 
 Skip this when the start command already loads `dd-java-agent.jar`. For a container image, see below. Otherwise download the latest agent next to the app or into a shared directory such as `/opt/datadog`:

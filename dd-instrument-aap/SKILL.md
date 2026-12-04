@@ -32,7 +32,7 @@ Copy these steps into your reply and tick them off as you go.
    - **Language** (`python`, `nodejs`, `java`, `go`, `ruby`, `dotnet`, `php`) or **proxy** (`envoy`, `haproxy`, `nginx`).
    - **Deployment environment,** where the app runs: `aws-lambda` (`serverless.yml`, SAM or CDK functions), `aws-ecs` or `aws-fargate` (an ECS task; [deployments.md](references/deployments.md) tells them apart), `kubernetes`, `gcp-cloud-run`, `azure-app-service`, `docker` (only a Dockerfile or Compose file), or a `linux`, `macos` or `windows` host. Ask when unclear.
    - **Frameworks** in the manifest that the language reference lists.
-   - **APM status:** on with a Datadog tracer that is not disabled: a tracer dependency or import (not only for tests or tools), tracer start-up code, a tracer in the image or start command (`ddtrace-run`, `--require dd-trace/init`, `-javaagent:…dd-java-agent.jar`), or an Orchestrion Go build. It is also on when an earlier step of this plan set up APM, or when Single Step Instrumentation covers the service: `admission.datadoghq.com/*` pod labels or annotations, `apm.instrumentation` enabled for its namespace in the cluster's DatadogAgent or Helm values, or the Datadog launcher in the host's `/etc/ld.so.preload`. `DD_TRACE_*` settings count only for an image built elsewhere. An Agent, `DD_AGENT_HOST` or `DD_API_KEY` alone does not count; `DD_TRACE_ENABLED=false` or `DD_APM_TRACING_ENABLED=false` means off. When unsure, ask; if nobody knows, treat APM as off and say so.
+   - **APM status:** on when the service loads a Datadog tracer that is not disabled: tracer start-up code or an import that starts the tracer (such as `import ddtrace.auto` or a Gemfile `require: 'datadog/auto_instrument'`), outside tests and tools; a tracer that the image or start command loads (`ddtrace-run`, `--require dd-trace/init`, `-javaagent:…dd-java-agent.jar`, the .NET profiler variables, the PHP extension); or an Orchestrion Go build. It is also on when an earlier step of this plan set up APM, or when Single Step Instrumentation covers the service: `admission.datadoghq.com/*` pod labels or annotations, `apm.instrumentation` enabled for its namespace in the cluster's DatadogAgent or Helm values, or the Datadog launcher in the host's `/etc/ld.so.preload`. `DD_TRACE_*` settings count only for an image built elsewhere. A tracer dependency or installed package that nothing in the repository loads, such as `ddtrace` in `requirements.txt` with a plain `gunicorn` start, leaves APM unsure. An Agent, `DD_AGENT_HOST` or `DD_API_KEY` alone does not count; `DD_TRACE_ENABLED=false` or `DD_APM_TRACING_ENABLED=false` means off. When unsure, ask; if nobody knows, treat APM as off and say so.
    - **Service and env,** from `DD_SERVICE`, `DD_ENV`, `tags.datadoghq.com/*` labels, `DD_TAGS` or `datadog.yaml`. Never guess them.
    - **AAP already on:** `DD_APPSEC_ENABLED=true`, or `c.appsec.enabled` in a Ruby initializer.
    - **Site:** the first of the shell's `DD_SITE`, the `DD_SITE` line of `.env.local` or `.env` (read only that line, as with `grep -E '^DD_SITE=' .env.local`), or a site the repository already sets (`custom.datadog.site`, a CDK `site`, a task definition, `datadog.yaml`). Otherwise ask, because a wrong site loses the data while the deploy still succeeds. Never replace a literal site in a file.
@@ -64,6 +64,18 @@ Copy these steps into your reply and tick them off as you go.
 
    On every tracer path:
    - Install a tracer only when the app has none, with the project's own package manager and lockfile, and only once.
+   - Outside Lambda, check the version of a tracer you reuse: read its resolved version from the lockfile, the image, or the file that the start command loads. With APM on, it needs the AAP minimum below. With APM off, it needs the higher of the two columns, because an older tracer ignores `DD_APM_TRACING_ENABLED=false` and runs full APM. An unpinned dependency that the build installs fresh counts as the latest release. Below the minimum, upgrade it the way it was installed (the package manager, the image or the downloaded file), or stop and tell the user which version is needed; for PHP, stop, as [php.md](references/php.md) says. This check comes before any reference's advice to keep the installed version.
+
+     | Tracer | AAP | AAP without APM (`DD_APM_TRACING_ENABLED=false`) |
+     |---|---|---|
+     | Python `ddtrace` | 1.16.0 | 3.2.0 |
+     | Node.js `dd-trace` | 5.24.0 | 5.40.0 |
+     | Java `dd-java-agent` | 1.65.0 | 1.47.0 |
+     | Go `dd-trace-go` | 2.1.0 (v1: 1.47.0) | 2.0.0 (v1: 1.73.0) |
+     | Ruby `datadog` (`ddtrace` before 2.0) | 1.16.0 | 2.13.0 |
+     | .NET | 2.42.0 | 3.12.0 |
+     | PHP | 1.13.0 | 1.8.0 |
+
    - Set these variables once, where the deployment reference says (Lambda lists its own):
 
      ```bash
@@ -75,6 +87,7 @@ Copy these steps into your reply and tick them off as you go.
 
    - Keep existing `DD_SERVICE`, `DD_ENV`, `DD_VERSION` and `tags.datadoghq.com/*` values. When nothing sets the service and APM is on, add no `DD_SERVICE` on Kubernetes or for PHP on Docker, and elsewhere add only the name the user confirms the service already reports. With APM off, add a name the user confirms, offering the repository name. When nothing sets it and you cannot ask, stop before editing and report that the service name is needed.
    - Replace an existing `DD_APPSEC_ENABLED=false` in place.
+   - An existing `DD_TRACE_ENABLED=false` in the service's run config (not in test or CI settings) turns AAP off. Outside Lambda, replace it in place with `DD_APM_TRACING_ENABLED=false` (Java: `-Ddd.trace.enabled=false` with `-Ddd.apm.tracing.enabled=false`). On Lambda, leave it, because the standalone setting is not documented for serverless. With `DD_APPSEC_ENABLED` (Python, or Java through the Serverless plugin), AAP stays off while it is set, so end with `waiting for your step (remove DD_TRACE_ENABLED=false, which also turns tracing on)`. With `DD_SERVERLESS_APPSEC_ENABLED`, `/opt/datadog_wrapper` sets `DD_TRACE_ENABLED=true` itself, so only name the setting in the summary.
    - Instrument the recorded frameworks, and only those.
    - Never write an API key or invent a secret reference. Add no comments, documentation files or Agent-running checks in start scripts, because such a check fails wherever the Agent arrives later.
 

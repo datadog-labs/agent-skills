@@ -21,7 +21,7 @@ SITE=<site from step 2> SERVICE=<service> ENV=<env> python3 -I - <<'PY'
 import json, os, re, urllib.error, urllib.parse, urllib.request
 HOSTS = {s: "api." + s for s in (
     "datadoghq.com", "datadoghq.eu", "us3.datadoghq.com", "us5.datadoghq.com",
-    "ap1.datadoghq.com", "ap2.datadoghq.com", "uk1.datadoghq.com",
+    "ap1.datadoghq.com", "ap2.datadoghq.com", "uk1.datadoghq.com", "us7.datadoghq.com",
     "ddog-gov.com", "us2.ddog-gov.com")}
 def setting(name):
     if os.environ.get(name):
