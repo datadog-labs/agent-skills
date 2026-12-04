@@ -34,6 +34,43 @@ fn similar_observability_skills_keep_their_own_names() {
 }
 
 #[test]
+fn reported_observability_descriptions_fit_copilot_limit() {
+    let skills = [
+        include_str!("../agent-observability/agent-observability-build-eval-from-annotations/SKILL.md"),
+        include_str!("../agent-observability/agent-observability-eval-pipeline/SKILL.md"),
+        include_str!("../agent-observability/agent-observability-replay-trace/SKILL.md"),
+    ];
+
+    for skill in skills {
+        let frontmatter = skill.split("---").nth(1).expect("missing frontmatter");
+        let mut lines = frontmatter.lines();
+        let description = lines
+            .find_map(|line| line.strip_prefix("description: "))
+            .expect("missing description");
+        let description = if description == ">-" {
+            lines
+                .take_while(|line| line.starts_with("  "))
+                .map(str::trim)
+                .collect::<Vec<_>>()
+                .join(" ")
+        } else {
+            assert!(
+                !description.starts_with(['>', '|']),
+                "unsupported description format"
+            );
+            description.to_owned()
+        };
+        let length = description.encode_utf16().count();
+        assert!(
+            !description.is_empty() && length <= 1024,
+            "{} description has {} characters",
+            frontmatter_name(skill),
+            length
+        );
+    }
+}
+
+#[test]
 fn kubernetes_and_linux_copies_stay_distinct() {
     let pairs = [
         (
