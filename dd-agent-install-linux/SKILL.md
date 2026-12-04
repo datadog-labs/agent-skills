@@ -343,7 +343,8 @@ Optional settings:
 - Bundled OpenTelemetry Collector, only when the user asks for it: `DD_OTELCOLLECTOR_ENABLED=true`.
   It needs Agent 7.69.3 or later and adds `otelcollector.enabled: true` to `datadog.yaml`. The
   collector only receives data. Making the application export OTLP to it is the job of the
-  `dd-instrument-otel` skill.
+  `dd-instrument-otel` skill. When that skill is not available, report the app-side wiring as
+  remaining work.
 - Pin an Agent version: `DD_AGENT_MINOR_VERSION="<VERSION>"`.
 - Install without starting: `DD_INSTALL_ONLY=true` (the script treats any non-empty value as set).
 

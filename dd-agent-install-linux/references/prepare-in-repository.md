@@ -246,15 +246,15 @@ Notes:
   Treat Terraform state, plan output and logs as sensitive, with encrypted remote state and strict
   access, or use `local-exec` or the project's existing secret delivery instead. The `sudo -E` note
   applies on each remote host.
-- Ansible: `become` runs the task as root, and most systems clear environment variables when they
-  switch users, so `DD_API_KEY` can arrive empty. The Agent then installs but cannot authenticate.
-  Try these fixes in order: add `become_flags: "-E"` to the install task (for the default `sudo`
-  method); add `Defaults env_keep += "DD_API_KEY"` to `/etc/sudoers`; or keep the key in Ansible
+- Ansible: `lookup('env', 'DD_API_KEY')` reads the machine that runs `ansible-playbook`, not the
+  managed hosts. If the key is not exported there, it arrives empty, and the Agent installs but
+  cannot authenticate. Export the key on that machine (a CI runner included), or keep it in Ansible
   Vault and pass it as a task variable.
 - APM: processes that were running before the install must restart before Single Step
   Instrumentation applies to them. Processes that start later are instrumented automatically.
 - OpenTelemetry Collector: the collector only receives data. Making the application export OTLP to
-  it is the job of the `dd-instrument-otel` skill.
+  it is the job of the `dd-instrument-otel` skill. When that skill is not available, report the
+  app-side wiring as remaining work.
 - Every path: for a few seconds the install script puts the key on its own command lines, where
   other local users can see it with `ps`.
 - Every path: if the Agent does not start because it cannot detect a hostname, add
