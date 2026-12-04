@@ -96,12 +96,12 @@ Do not run the command. Deliver it in the project's own provisioning path:
     when: "'Default Runtime: dd-shim' not in dd_docker_info.stdout"
   ```
 
-- **Terraform:** add a `null_resource` (from the `hashicorp/null` provider) whose provisioner runs
-  the command once, and add `depends_on = [null_resource.datadog_apm_instrumentation]` to every
-  application container resource. Use `local-exec` when `terraform apply` runs on the Docker host:
+- **Terraform:** add a `terraform_data` resource whose provisioner runs the command once, and add
+  `depends_on = [terraform_data.datadog_apm_instrumentation]` to every application container
+  resource. Use `local-exec` when `terraform apply` runs on the Docker host:
 
   ```hcl
-  resource "null_resource" "datadog_apm_instrumentation" {
+  resource "terraform_data" "datadog_apm_instrumentation" {
     provisioner "local-exec" {
       command = "[ \"$(docker system info --format '{{.DefaultRuntime}}')\" = dd-shim ] || (DD_APM_INSTRUMENTATION_ENABLED=docker DD_NO_AGENT_INSTALL=true bash -c \"$(curl -fsSL https://install.datadoghq.com/scripts/install_script_agent7.sh)\")"
     }

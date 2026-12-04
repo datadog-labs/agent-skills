@@ -366,6 +366,7 @@ services:
     container_name: dd-agent
     restart: unless-stopped
     pid: host
+    cgroup: host
     env_file:
       - ./.dd/datadog.env
     volumes:

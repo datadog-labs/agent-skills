@@ -71,6 +71,7 @@ services:
     container_name: dd-agent
     restart: unless-stopped
     pid: host
+    cgroup: host
     environment:
       - DD_API_KEY=${DD_API_KEY}
       - DD_SITE=<site>
@@ -147,6 +148,7 @@ docker run -d --name dd-agent --restart unless-stopped --cgroupns host --pid hos
   -e DD_APM_ENABLED=true -e DD_APM_NON_LOCAL_TRAFFIC=true \
   -e DD_LOGS_ENABLED=true -e DD_LOGS_CONFIG_AUTO_MULTI_LINE_DETECTION=true \
   -e DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true -e DD_CONTAINER_EXCLUDE_LOGS=name:dd-agent \
+  -p 127.0.0.1:8126:8126/tcp -p 127.0.0.1:8125:8125/udp \
   -v /var/run/docker.sock:/var/run/docker.sock:ro \
   -v /proc/:/host/proc/:ro -v /sys/fs/cgroup/:/host/sys/fs/cgroup:ro \
   -v /var/lib/docker/containers:/var/lib/docker/containers:ro \
