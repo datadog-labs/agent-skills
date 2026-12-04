@@ -32,6 +32,7 @@ GitHub gives Actions secrets neither to runs that Dependabot triggers nor to pul
 | `ignored-paths` | Comma-separated paths to skip during the search |
 | `flags` | Comma-separated labels to group uploads, for example `type:unit-tests` |
 | `version` | The `datadog-ci` version to install. The default is the latest `v5`. |
+| `extra-args` | Extra `datadog-ci coverage upload` options, such as `--skip-git-metadata-upload` |
 
 ## Pinned actions
 
