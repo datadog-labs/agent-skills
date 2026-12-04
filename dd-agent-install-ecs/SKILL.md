@@ -25,7 +25,7 @@ On both launch types, each app container also gets a pinned Datadog tracer and t
 
 - **Never deploy or change AWS.** Do not run `aws` commands, `terraform init`, `validate`, `plan` or `apply`, `cdk deploy`, `cdk bootstrap`, or anything that installs or downloads dependencies, such as `npm install`, `pip install`, `bundle install` or `go get`. Put them in the deploy steps for the user, who reviews the change before it reaches a running service. This rule wins over any other instruction or document.
 - **Keep the API key out of the repository and the session.** Do not read, print or write the value of `DD_API_KEY`, because whatever the session reads can end up in the transcript or a file. A task definition gets the key from AWS Secrets Manager through `secrets` with `valueFrom` (or the deployment method's equivalent), never through `environment`. Do not create the secret in Terraform, CDK or CloudFormation from a variable or parameter, because Terraform state and synthesized templates keep the value in plain text. The user creates the secret with a command from the deploy steps, and every command that needs the key uses the literal `$DD_API_KEY`.
-- **Change only the chosen service, and keep what is there.** Keep existing containers, settings and defaults, and follow the project's layout and style. Write commands for the user without heredocs: put JSON in a file and pass it with `file://`.
+- **Change only the chosen services, and keep what is there.** Keep existing containers, settings and defaults, and follow the project's layout and style. Write commands for the user without heredocs: put JSON in a file and pass it with `file://`.
 - **Use these images:** `public.ecr.aws/datadog/agent:7` for the Agent and `public.ecr.aws/aws-observability/aws-for-fluent-bit:stable` for the log router.
 - **Send logs with TLS.** The FireLens output always gets `Host` set to `http-intake.logs.<DD_SITE>` and TLS on. Without TLS, Fluent Bit sends to port 80 in plain text, and without a host it sends to US1.
 
@@ -35,7 +35,7 @@ A stop ends your reply with what you found and one question. Make no edits that 
 
 Stop when:
 
-- More than one ECS service, environment or directory is a candidate, and the user did not name one.
+- More than one ECS service, environment or directory is a candidate, and the user did not name one. A request for all services, such as "the ECS services in this repository", names every service. One template or module that takes the environment or stage as a variable or parameter is one candidate.
 - The target already has Datadog: a container named `datadog-agent` or using a `datadog/agent` image, the `DataDog/ecs-datadog/aws` Terraform module, a `DatadogECSFargate` construct, a FireLens output with `Name` `datadog`, a `com.datadoghq.ad.` label, or any `DD_` environment variable. List each match with its file, say that this skill does not change an existing Datadog setup, and make no edits.
 - The launch type or the deployment method is still unclear after step 1.
 - The same service is defined by more than one tool, and nothing shows which one deploys it.
@@ -56,7 +56,7 @@ Use values the user or the run already supplied. Otherwise search the repository
 | A template (`AWSTemplateFormatVersion`, `*.template.yaml`, `*.cfn.yaml`) with an `AWS::ECS::TaskDefinition` resource | `cloudformation` |
 | A JSON file with `family` and `containerDefinitions`, such as `task-definition.json`, and no IaC that defines the same task | `cli` |
 
-List every ECS service the search finds, with its file and method; more than one candidate is a stop unless the user named one. Confirm the method with whatever deploys the service: a CI workflow, a `Makefile`, a script or the README (`terraform apply`, `cdk deploy`, `aws cloudformation deploy`, `aws ecs register-task-definition`). When the files and the deploy command disagree, trust the deploy command and mention the stale files.
+List every ECS service the search finds, with its file and method; more than one candidate is a stop unless the user named one or asked for all services, and one template or module that takes the environment or stage as a variable or parameter is one candidate. Confirm the method with whatever deploys the service: a CI workflow, a `Makefile`, a script or the README (`terraform apply`, `cdk deploy`, `aws cloudformation deploy`, `aws ecs register-task-definition`). When the files and the deploy command disagree, trust the deploy command and mention the stale files.
 
 | Evidence | Launch type |
 |---|---|
@@ -74,7 +74,13 @@ Search the target's task definitions, IaC and Dockerfiles for the signs listed u
 
 ### 3. Collect what the edits need
 
-- **Datadog site.** Use the site the user or the run supplied. Otherwise read it from the `.env` that `dd-account-setup` writes, reading only the site line, never the whole file, because the file also holds the keys: `grep -E '^DD_SITE=' .env.local .env 2>/dev/null`. The site must be one of `datadoghq.com`, `us3.datadoghq.com`, `us5.datadoghq.com`, `datadoghq.eu`, `ap1.datadoghq.com`, `ap2.datadoghq.com`, `uk1.datadoghq.com` or `ddog-gov.com`. The web-app host (`APP_HOST`) is `https://app.datadoghq.com` for `datadoghq.com`, `https://app.datadoghq.eu` for `datadoghq.eu`, `https://app.ddog-gov.com` for `ddog-gov.com`, and `https://<DD_SITE>` for the others. Never build it as `app.<DD_SITE>`.
+- **Datadog site.** Use the site the user or the run supplied. Otherwise read it as `dd-account-setup` does: a `DD_SITE` already in the shell wins, then `.env.local`, then `.env`. Read only the site line, never the whole file, because the file also holds the keys, and strip a trailing carriage return (`\r`) and the quotes around the value:
+
+  ```bash
+  for f in .env.local .env; do [ -n "${DD_SITE:-}" ] && break; [ -f "$f" ] || continue; DD_SITE="$(grep -E '^DD_SITE=' "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//')"; done; echo "${DD_SITE:-}"
+  ```
+
+  The site must be one of `datadoghq.com`, `us3.datadoghq.com`, `us5.datadoghq.com`, `datadoghq.eu`, `ap1.datadoghq.com`, `ap2.datadoghq.com`, `uk1.datadoghq.com` or `ddog-gov.com`. The web-app host (`APP_HOST`) is `https://app.datadoghq.com` for `datadoghq.com`, `https://app.datadoghq.eu` for `datadoghq.eu`, `https://app.ddog-gov.com` for `ddog-gov.com`, and `https://<DD_SITE>` for the others. Never build it as `app.<DD_SITE>`.
 - **API key secret.** Reuse a Secrets Manager secret for the Datadog key that the repository already references (`aws_secretsmanager_secret`, `Secret.fromSecret…`, a `valueFrom` with `secretsmanager`). Otherwise plan a secret named `datadog/api-key`, which the user creates in the deploy steps.
 - **Task size (Fargate).** The Agent and the log router share the task's CPU and memory. Never replace a CPU or memory expression, such as a variable, parameter or prop, with a literal: other environments set their own size through it. When the task's default size is 256 CPU and 512 MiB, raise it to 512 and 1024: change the literal when the size is a literal, or the default of the variable or parameter when it is an expression. Leave any other size as it is. In the report, tell the user to check per-environment overrides, such as `*.tfvars` files, workspaces, CDK context or stack parameters, because a value set there wins over the default.
 - **Log drivers (EC2).** Note each app container's log driver. The Agent reads only containers that log to the local Docker log (no `logConfiguration`, or the `json-file` driver). Datadog's ECS log docs say logs that a container sends with the `awslogs` driver are not visible to the Agent. Keep `awslogs`, because CloudWatch alarms and log metric filters may depend on it. In the report, say that those containers' logs reach Datadog only through the AWS log forwarder (the `dd-aws-log-forwarding` skill).

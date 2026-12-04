@@ -18,7 +18,7 @@ import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 const ddApiKeySecret = secretsmanager.Secret.fromSecretNameV2(this, "DatadogApiKeySecret", "datadog/api-key");
 ```
 
-Reuse a secret the stack already references instead. A container secret built with `ecs.Secret.fromSecretsManager(...)` grants the task execution role read access to it.
+Reuse a secret the stack already references instead. A container secret built with `ecs.Secret.fromSecretsManager(...)` grants the task execution role read access to it, and `kms:Decrypt` only when the secret object carries its `encryptionKey`. When a reused secret uses a customer managed KMS key, import it with `secretsmanager.Secret.fromSecretAttributes(this, "DatadogApiKeySecret", { secretCompleteArn, encryptionKey })` so that the grant covers the key, or grant the execution role `kms:Decrypt` on that key, or tell the user to.
 
 ## Fargate: the `DatadogECSFargate` construct
 

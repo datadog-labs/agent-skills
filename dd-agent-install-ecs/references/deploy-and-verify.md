@@ -10,10 +10,16 @@
 
 The user runs these steps; you never run them. Number the steps in the report in this order, and leave out the ones that do not apply. Fill in names that the repository shows, such as the cluster, service, family, stack, role and template file, and keep `<…>` placeholders only for values it does not show. Fill `<APP_HOST>` from step 3 of SKILL.md.
 
-1. **Get your Datadog API key.** Copy it from `<APP_HOST>/organization-settings/api-keys`, or use the `DD_API_KEY` that `dd-account-setup` saved in the project's git-ignored `.env`. Load it into the shell without printing it:
+1. **Get your Datadog API key.** Copy it from `<APP_HOST>/organization-settings/api-keys`, or use the `DD_API_KEY` that `dd-account-setup` saved in the project's git-ignored `.env.local` or `.env`. Load it into the shell without printing it. A key already in the shell wins, then `.env.local`, then `.env`, as in `dd-account-setup`:
 
    ```bash
-   export DD_API_KEY="$(grep -E '^DD_API_KEY=' .env | cut -d= -f2-)"
+   for f in .env.local .env; do
+     [ -n "${DD_API_KEY:-}" ] && break
+     [ -f "$f" ] || continue
+     DD_API_KEY="$(grep -E '^DD_API_KEY=' "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//')"
+   done
+   : "${DD_API_KEY:?not set - run dd-account-setup}"
+   export DD_API_KEY
    ```
 
 2. **Store the key in AWS Secrets Manager.** Skip this step when you reused an existing secret. The key goes through standard input, so it never appears on a command line:

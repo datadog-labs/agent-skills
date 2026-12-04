@@ -27,7 +27,7 @@ data "aws_secretsmanager_secret" "datadog_api_key" {
 }
 ```
 
-Both submodules grant the task execution role `secretsmanager:GetSecretValue` on this secret.
+Both submodules grant the task execution role `secretsmanager:GetSecretValue` on this secret, and nothing for KMS. When a reused secret uses a customer managed KMS key (for example, `kms_key_id` on its `aws_secretsmanager_secret`), also grant the execution role `kms:Decrypt` on that key, or tell the user to.
 
 ## Fargate: replace the task definition with `ecs_fargate`
 

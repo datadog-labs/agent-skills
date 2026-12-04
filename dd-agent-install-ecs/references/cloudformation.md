@@ -53,6 +53,8 @@ Grant the task execution role access to the secret. When the role is a resource 
                 Resource: !Ref DatadogApiKeySecretArn
 ```
 
+When a reused secret uses a customer managed KMS key, also grant the execution role `kms:Decrypt` on that key, or tell the user to.
+
 When the template imports the role by ARN, it cannot change it. Create `iam/datadog-secret-policy.json` as in [task-definition-json.md](task-definition-json.md), and put its `aws iam put-role-policy` command in the deploy steps.
 
 ## Fargate
