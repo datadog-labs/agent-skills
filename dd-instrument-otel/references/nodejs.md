@@ -42,7 +42,10 @@ const { OTLPTraceExporter } = require('@opentelemetry/exporter-trace-otlp-proto'
 const { OTLPMetricExporter } = require('@opentelemetry/exporter-metrics-otlp-proto');
 const { AggregationTemporalityPreference } = require('@opentelemetry/exporter-metrics-otlp-http');
 const { PeriodicExportingMetricReader } = require('@opentelemetry/sdk-metrics');
-const { defaultResource, resourceFromAttributes } = require('@opentelemetry/resources');
+const {
+  defaultResource, envDetector, osDetector, processDetector, resourceFromAttributes,
+  serviceInstanceIdDetector,
+} = require('@opentelemetry/resources');
 
 // OTEL_EXPORTER_OTLP_ENDPOINT is set only on the route through a Datadog Agent.
 const agent = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
@@ -60,6 +63,11 @@ const sdk = new NodeSDK({
     'service.version': process.env.npm_package_version || '<version>',
   })),
   instrumentations: [getNodeAutoInstrumentations()],
+  // The Agent names the host itself, so its route leaves out the host detector: a second
+  // host.name makes a duplicate host. envDetector stays last, so OTEL_RESOURCE_ATTRIBUTES wins.
+  ...(agent
+    ? { resourceDetectors: [serviceInstanceIdDetector, processDetector, osDetector, envDetector] }
+    : {}),
   ...(on
     ? { traceExporter: new OTLPTraceExporter({ url: `${base}/v1/traces`, headers: traceHeaders }) }
     : { spanProcessors: [] }),
@@ -84,7 +92,7 @@ process.once('SIGTERM', () => {
 });
 ```
 
-- The SDK's default resource detectors add host, process and container attributes, and read `OTEL_RESOURCE_ATTRIBUTES`, which wins over the defaults in code.
+- The SDK's default resource detectors add host and process attributes, but no container ID, and read `OTEL_RESOURCE_ATTRIBUTES`, which wins over the defaults in code. On the Agent route, the bootstrap lists the current release line's default detectors without the host one.
 - When the app already handles `SIGTERM`, call `sdk.shutdown()` from that handler instead of adding a second one, because the added handler exits the process.
 - When the app loads `.env` with `dotenv`, call `require('dotenv').config()` at the top of the bootstrap too. The bootstrap runs before the app's own load, and `dotenv` does not override variables that are already set.
 

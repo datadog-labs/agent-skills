@@ -80,15 +80,20 @@ env:
       secretKeyRef:
         name: datadog-otlp
         key: api-key
+  - name: NODE_NAME
+    valueFrom:
+      fieldRef:
+        fieldPath: spec.nodeName
   - name: OTEL_SERVICE_NAME
     value: checkout
   - name: OTEL_RESOURCE_ATTRIBUTES
-    value: deployment.environment.name=prod,service.version=1.4.0
+    value: deployment.environment.name=prod,service.version=1.4.0,k8s.node.name=$(NODE_NAME)
   # env-configured services only, for example:
   - name: OTEL_EXPORTER_OTLP_TRACES_HEADERS
     value: dd-api-key=$(DD_API_KEY),compute_stats=true
 ```
 
+- **Host:** inside a pod the hostname is the pod name, so without `k8s.node.name` each pod shows up as a short-lived host. Datadog reads `k8s.node.name` before `host.name`, so the node becomes the host. On the Agent route, leave `NODE_NAME` and `k8s.node.name` out, as "Through a Datadog Agent" says.
 - **Raw manifests or kustomize:** patch each container's `env:` once, preferably with one kustomize patch or a shared ConfigMap through `envFrom` for the non-secret values.
 - **Helm:** add the entries to the chart's shared env block in `values.yaml`, or to a shared `envFrom` ConfigMap, so every template renders them. The same `secretKeyRef` and `$(DD_API_KEY)` rules apply.
 
@@ -106,11 +111,11 @@ printf %s "$DD_API_KEY" | kubectl create secret generic datadog-otlp --from-file
 
 ## Through a Datadog Agent
 
-**Detect it.** An Agent shows up as a `DatadogAgent` resource, Datadog Helm values, or a Compose service running `datadog/agent` or `gcr.io/datadoghq/agent`. A service already sends through it when it runs a Datadog tracer (`ddtrace`, `dd-trace`, `dd-java-agent`, `dd-trace-go`), sits under SSI (`DD_APM_INSTRUMENTATION_ENABLED`, `apm.instrumentation.enabled`), or has `DD_AGENT_HOST`. The Agent's OTLP receiver is on when one of these is set:
+**Detect it.** An Agent shows up as a `DatadogAgent` resource, Datadog Helm values, or a Compose service running `datadog/agent` or `gcr.io/datadoghq/agent`. A service already sends through it when it runs a Datadog tracer (`ddtrace`, `dd-trace`, `dd-java-agent`, `dd-trace-go`), sits under SSI (`DD_APM_INSTRUMENTATION_ENABLED`, `apm.instrumentation.enabled`), or has `DD_AGENT_HOST`. The route below sends OTLP over HTTP, so it needs the Agent's OTLP HTTP receiver, which is on when one of these is set:
 
 | Agent setup | Receiver setting |
 |---|---|
-| Docker or Compose | any `DD_OTLP_CONFIG_RECEIVER_*` variable on the Agent, such as `DD_OTLP_CONFIG_RECEIVER_PROTOCOLS_HTTP_ENDPOINT=0.0.0.0:4318` |
+| Docker or Compose | `DD_OTLP_CONFIG_RECEIVER_PROTOCOLS_HTTP_ENDPOINT` on the Agent, at an address the service can reach, such as `0.0.0.0:4318`. A gRPC endpoint alone opens no HTTP listener, and a `localhost` endpoint is unreachable from other containers. |
 | Helm | `datadog.otlp.receiver.protocols.http.enabled: true` in the values file |
 | Datadog Operator | `features.otlp.receiver.protocols.http.enabled: true` in the `DatadogAgent` |
 | Manual DaemonSet | the same variable on the `agent` and `trace-agent` containers, with `containerPort: 4318` and `hostPort: 4318` on the `agent` container |
@@ -119,7 +124,9 @@ Logs through the Agent also need `DD_LOGS_ENABLED=true` and `DD_OTLP_CONFIG_LOGS
 
 **Route the service to it.** Set `OTEL_EXPORTER_OTLP_ENDPOINT` on the service and send no `dd-api-key` header. The code bootstraps from this skill switch to this route when that variable is set. An env-configured SDK reads it once the per-signal endpoint and header variables are left out.
 
-- Compose: `OTEL_EXPORTER_OTLP_ENDPOINT: http://<agent-service>:4318`.
+Send no host attributes on this route either. The Agent names the host itself, and a `host.name`, `host.id` or `k8s.node.name` that differs from the Agent's hostname shows up as a second host. The code bootstraps leave them out when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Keep `k8s.node.name` out of `OTEL_RESOURCE_ATTRIBUTES`, and for the Java agent or the Spring Boot starter, set `OTEL_JAVA_DISABLED_RESOURCE_PROVIDERS=io.opentelemetry.instrumentation.resources.HostResourceProvider,io.opentelemetry.instrumentation.resources.HostIdResourceProvider`, which turns off the providers that add `host.name` and `host.id`.
+
+- Compose: `OTEL_EXPORTER_OTLP_ENDPOINT: http://<agent-service>:4318`, or the port that the Agent's HTTP endpoint sets.
 - Kubernetes and Helm: the node's Agent listens on the node IP, port 4318, so define `HOST_IP` first and reference it:
 
   ```yaml

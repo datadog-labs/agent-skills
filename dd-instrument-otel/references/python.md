@@ -73,12 +73,10 @@ def configure():
 
     # Defaults for a start without OTEL_RESOURCE_ATTRIBUTES; Resource.create reads that
     # variable, and its values win in the merge.
-    defaults = Resource({
-        "host.name": socket.gethostname(),
-        "deployment.environment.name": "<env>",
-        "service.version": "<version>",
-    })
-    resource = get_aggregated_resources([ProcessResourceDetector()], defaults).merge(
+    defaults = {"deployment.environment.name": "<env>", "service.version": "<version>"}
+    if not agent:  # the Agent names the host itself; a second host.name makes a duplicate host
+        defaults["host.name"] = socket.gethostname()
+    resource = get_aggregated_resources([ProcessResourceDetector()], Resource(defaults)).merge(
         Resource.create({"service.name": os.environ.get("OTEL_SERVICE_NAME", "<service-name>")})
     )
 

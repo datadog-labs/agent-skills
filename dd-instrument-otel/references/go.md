@@ -73,19 +73,26 @@ func setupOTel(ctx context.Context) (func(context.Context) error, error) {
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
 		fmt.Fprintln(os.Stderr, "opentelemetry:", err)
 	}))
-	res, err := resource.New(ctx,
+	opts := []resource.Option{
 		resource.WithAttributes( // defaults; OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES override them
 			attribute.String("service.name", "<service-name>"),
 			attribute.String("deployment.environment.name", "<env>"),
 			attribute.String("service.version", "<version>"),
 		),
-		resource.WithHost(),
+	}
+	if agent == "" { // the Agent names the host itself; a second host.name makes a duplicate host
+		opts = append(opts, resource.WithHost())
+	}
+	opts = append(opts,
 		resource.WithContainer(),
 		resource.WithProcessPID(),
 		resource.WithFromEnv(),
 		resource.WithTelemetrySDK(),
 	)
-	if err != nil {
+	res, err := resource.New(ctx, opts...)
+	if errors.Is(err, resource.ErrPartialResource) {
+		otel.Handle(err) // for example, a malformed OTEL_RESOURCE_ATTRIBUTES entry; keep the rest
+	} else if err != nil {
 		return noop, err
 	}
 	traceExp, err := otlptracehttp.New(ctx,
@@ -117,7 +124,7 @@ func setupOTel(ctx context.Context) (func(context.Context) error, error) {
 }
 ```
 
-`WithEndpointURL` takes the full URL, path included, and an `http://` Agent URL turns off TLS. The periodic reader reads `OTEL_METRIC_EXPORT_INTERVAL`, which the smoke test lowers. `WithHost` and `WithContainer` add the host and container identity Datadog uses to tell replicas apart. `WithProcess` is left out because it also sends the command-line arguments, which can hold secrets.
+`WithEndpointURL` takes the full URL, path included, and an `http://` Agent URL turns off TLS. The periodic reader reads `OTEL_METRIC_EXPORT_INTERVAL`, which the smoke test lowers. `WithHost` adds the host name on the direct route, and `WithContainer` adds the container ID, which Datadog uses to tell replicas apart. A partial resource still exports, so `ErrPartialResource` is only reported. `WithProcess` is left out because it also sends the command-line arguments, which can hold secrets.
 
 ## Wire it into main
 

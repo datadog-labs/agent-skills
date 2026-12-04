@@ -26,9 +26,9 @@ Java traces, metrics and logs are all Stable, so no opt-in question applies to J
    ENV JAVA_TOOL_OPTIONS="-javaagent:/otel/opentelemetry-javaagent.jar"
    ```
 
-   Without a Dockerfile, copy the same artifact (`io.opentelemetry.javaagent:opentelemetry-javaagent`) into the build output with the build tool, for example Maven's `dependency:copy` goal or a Gradle `Copy` task.
+   Put these lines in the runtime stage, after any build step: every JVM that starts after this `ENV`, Maven and Gradle included, loads the agent. Without a Dockerfile, copy the same artifact (`io.opentelemetry.javaagent:opentelemetry-javaagent`) into the build output with the build tool, for example Maven's `dependency:copy` goal or a Gradle `Copy` task.
 2. **Attach it without changing the start command.** Set `JAVA_TOOL_OPTIONS=-javaagent:<path to jar>` in the start surface. When `JAVA_TOOL_OPTIONS` already has a value, append to it.
-3. **Configure it with the env-configured block** from [deployment.md](deployment.md), including the logs variables. The agent exports traces, metrics and logs over OTLP by default, and reads `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`.
+3. **Configure it with the env-configured block** from [deployment.md](deployment.md), including the logs variables, or on the Agent route with the variables in its "Through a Datadog Agent" section. The agent exports traces, metrics and logs over OTLP by default, and reads `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`.
 
 The agent needs Java 8 or later.
 
@@ -115,13 +115,14 @@ The plain SDK does not read `OTEL_RESOURCE_ATTRIBUTES`, so take `<env>` and `<ve
 
 ## Spring Boot starter
 
-Put the non-secret settings in the env block or `application.properties`: `otel.exporter.otlp.protocol=http/protobuf`, the per-signal endpoints and `otel.exporter.otlp.metrics.temporality.preference=delta`. Do not put the key header there as `otel.exporter.otlp.headers=dd-api-key=${DD_API_KEY:}`, because the starter can send that placeholder as literal text, and every export then gets 403. Add the headers in code with an `AutoConfigurationCustomizerProvider` bean instead:
+Put the non-secret settings in the env block or `application.properties`: `otel.exporter.otlp.protocol=http/protobuf`, the per-signal endpoints on the direct route only, and `otel.exporter.otlp.metrics.temporality.preference=delta`. On the Agent route, leave the per-signal endpoints out, because each one overrides `OTEL_EXPORTER_OTLP_ENDPOINT` (`otel.exporter.otlp.endpoint`), and add the disabled resource providers from "Through a Datadog Agent" in [deployment.md](deployment.md). Do not put the key header there as `otel.exporter.otlp.headers=dd-api-key=${DD_API_KEY:}`, because the starter can send that placeholder as literal text, and every export then gets 403. Add the headers in code with an `AutoConfigurationCustomizerProvider` bean instead. It also turns the SDK off when neither `DD_API_KEY` nor `OTEL_EXPORTER_OTLP_ENDPOINT` is set:
 
 ```java
 import io.opentelemetry.exporter.otlp.http.logs.OtlpHttpLogRecordExporter;
 import io.opentelemetry.exporter.otlp.http.metrics.OtlpHttpMetricExporter;
 import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter;
 import io.opentelemetry.sdk.autoconfigure.spi.AutoConfigurationCustomizerProvider;
+import java.util.Collections;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -131,7 +132,14 @@ public class DatadogOtlpHeaders {
   public AutoConfigurationCustomizerProvider datadogHeaders() {
     String key = System.getenv("DD_API_KEY");
     if (key == null || key.isEmpty()) {
-      return customizer -> {};
+      // OTEL_EXPORTER_OTLP_ENDPOINT is set only on the route through a Datadog Agent, which needs no key.
+      String agent = System.getenv("OTEL_EXPORTER_OTLP_ENDPOINT");
+      if (agent != null && !agent.isEmpty()) {
+        return customizer -> {};
+      }
+      // Without a key or an Agent endpoint, start no exporter, so the app still starts cleanly.
+      return customizer -> customizer.addPropertiesSupplier(
+          () -> Collections.singletonMap("otel.sdk.disabled", "true"));
     }
     return customizer -> customizer
         .addSpanExporterCustomizer((exporter, config) -> exporter instanceof OtlpHttpSpanExporter
