@@ -1,18 +1,6 @@
 ---
 name: agent-observability-build-eval-from-annotations
-description: >-
-  Fit a Datadog LLM-Obs evaluator to human labels. Takes an annotation queue, works out where in the
-  trace the labelled property actually lives, drafts an LLM-judge that predicts the human label,
-  scores that judge against the already-labelled rows with a metric agreed with the user, then
-  hill-climbs it — inspect the errors, make one focused change, re-score, keep it only if it beats
-  the best — for a bounded number of iterations, and finally publishes the winner to Datadog as a
-  DISABLED evaluator (not a Datadog draft — a real evaluator with `enabled: false`). Use when the
-  user says "build an eval from my annotations", "build an evaluator from the annotation queue",
-  "turn my annotations into an evaluator", "learn an evaluator from my labels", "fit a judge to the
-  annotation queue", "auto-label", "auto labelling", "automate this annotation queue", "scale up my
-  human labels", or wants the rest of a queue graded the way the humans graded the first rows.
-  Needs an annotation queue with at least two classes present in the human labels (e.g. one true
-  and one false for a boolean).
+description: "Fit a Datadog LLM-Obs evaluator to human labels from an annotation queue. Finds where the labelled property lives in the trace, drafts an LLM judge that predicts the human label, scores it against the labelled rows with a metric agreed with the user, then hill-climbs it for a bounded number of iterations, keeping a change only if it beats the best. Publishes the winner as a DISABLED evaluator (`enabled: false`), not a draft. Use when the user says \"build an eval from my annotations\", \"turn my annotations into an evaluator\", \"learn an evaluator from my labels\", \"fit a judge to the annotation queue\", \"auto-label\", \"scale up my human labels\", or wants the rest of a queue graded the way the humans graded the first rows. Needs a queue with at least two classes in the human labels."
 arguments: [annotation-queue-id]
 ---
 
