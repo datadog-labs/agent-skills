@@ -1780,8 +1780,8 @@
         "url": "https://api.datadoghq.com/api/v2/onboarding/skills/agent-install-docker?format=md",
         "path_type": "file"
       },
-      "status": "canonical",
-      "duplicate_of": null,
+      "status": "duplicate",
+      "duplicate_of": "agent-install-docker@s2",
       "issues": [
         "dangling requires:orchestrator remapped to category:foundation"
       ],
@@ -1812,6 +1812,7 @@
         }
       ],
       "delivers": [
+        "apm",
         "infra",
         "logs"
       ],
@@ -1825,8 +1826,8 @@
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-agent-install-docker/SKILL.md",
         "path_type": "file"
       },
-      "status": "duplicate",
-      "duplicate_of": "agent-install-docker@s1",
+      "status": "canonical",
+      "duplicate_of": null,
       "issues": [],
       "lifecycle": null,
       "enabled": true,
@@ -1868,8 +1869,8 @@
         "url": "https://api.datadoghq.com/api/v2/onboarding/skills/agent-install-kubernetes?format=md",
         "path_type": "file"
       },
-      "status": "canonical",
-      "duplicate_of": null,
+      "status": "duplicate",
+      "duplicate_of": "agent-install-kubernetes@s2",
       "issues": [
         "dangling requires:orchestrator remapped to category:foundation"
       ],
@@ -1913,8 +1914,8 @@
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-agent-install-kubernetes/SKILL.md",
         "path_type": "file"
       },
-      "status": "duplicate",
-      "duplicate_of": "agent-install-kubernetes@s1",
+      "status": "canonical",
+      "duplicate_of": null,
       "issues": [],
       "lifecycle": null,
       "enabled": true,
@@ -1956,8 +1957,8 @@
         "url": "https://api.datadoghq.com/api/v2/onboarding/skills/agent-install-linux?format=md",
         "path_type": "file"
       },
-      "status": "canonical",
-      "duplicate_of": null,
+      "status": "duplicate",
+      "duplicate_of": "agent-install-linux@s2",
       "issues": [
         "dangling requires:orchestrator remapped to category:foundation"
       ],
@@ -2001,8 +2002,8 @@
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-agent-install-linux/SKILL.md",
         "path_type": "file"
       },
-      "status": "duplicate",
-      "duplicate_of": "agent-install-linux@s1",
+      "status": "canonical",
+      "duplicate_of": null,
       "issues": [],
       "lifecycle": null,
       "enabled": true,
@@ -2271,6 +2272,60 @@
       "visibility": "public"
     },
     {
+      "key": "dd-agent-install-ecs@s2",
+      "id": "dd-agent-install-ecs",
+      "kind": "platform-install",
+      "product": null,
+      "action": "install-agent",
+      "platform": [
+        "ecs"
+      ],
+      "cloud": [
+        "aws"
+      ],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [
+        {
+          "category": "cloud-connect",
+          "cloud": "aws"
+        }
+      ],
+      "after": [],
+      "delivers": [
+        "apm",
+        "infra",
+        "logs"
+      ],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "Always sets up infrastructure metrics, logs, and APM together, whichever product was requested; on Fargate, app logs move from CloudWatch to Datadog. Covers Linux tasks on ECS Fargate and EC2 defined in Terraform, AWS CDK, CloudFormation, or task-definition JSON; Windows tasks, ECS Managed Instances, and ECS Anywhere are not automated.",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-agent-install-ecs/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "own_pipeline": [
+        "logs"
+      ],
+      "own_pipeline_except": [
+        "ecs-ec2"
+      ],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
       "key": "agent-observability.agent-observability-eval-pipeline@s2",
       "id": "agent-observability.agent-observability-eval-pipeline",
       "kind": "product-enable",
@@ -2382,6 +2437,45 @@
       "source": {
         "repo": "agent-skills",
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/linux-ssi/enable-ssi/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-instrument-aap@s2",
+      "id": "dd-instrument-aap",
+      "kind": "product-enable",
+      "product": "aap",
+      "action": "enable",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [
+        {
+          "product": "apm"
+        }
+      ],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-aap/SKILL.md",
         "path_type": "file"
       },
       "status": "canonical",
@@ -2897,7 +2991,8 @@
       "platform": [],
       "cloud": [],
       "scope": [
-        "browser"
+        "browser",
+        "react-native"
       ],
       "when": "day-1-required",
       "requires": [
@@ -2911,7 +3006,15 @@
       "trigger_products": [],
       "invokes": [],
       "composes": [],
-      "caveat": "",
+      "also_enables": [
+        {
+          "product": "rum-mobile",
+          "app_platform": [
+            "react-native"
+          ]
+        }
+      ],
+      "caveat": "Covers web apps and React Native/Expo apps; native-only iOS and Android apps are not automated.",
       "source": {
         "repo": "agent-skills",
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-rum/SKILL.md",
@@ -3029,6 +3132,45 @@
       "source": {
         "repo": "agent-skills",
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-test-optimization/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-instrument-code-coverage@s2",
+      "id": "dd-instrument-code-coverage",
+      "kind": "product-enable",
+      "product": "code-coverage",
+      "action": "enable",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [
+        {
+          "product": "test-optimization"
+        }
+      ],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-code-coverage/SKILL.md",
         "path_type": "file"
       },
       "status": "canonical",

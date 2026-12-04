@@ -40,7 +40,13 @@ PRODUCT_TOKENS = {
     "cloud cost management": "cost", "ccm": "cost", "cloud cost": "cost",
     "cloud security": "cloud-security", "csm": "cloud-security", "cspm": "cloud-security", "cws": "cloud-security",
     "cloud siem": "cloud-siem",
-    "app and api protection": "aap", "aap": "aap", "asm": "aap",
+    "app and api protection": "aap", "app & api protection": "aap", "aap": "aap", "asm": "aap",
+    "appsec": "aap", "application security management": "aap",
+    # Code Security (IAST and SCA) is a separate product with no setup skill yet, so it
+    # dead-ends honestly instead of falling into AAP through the generic "appsec" alias.
+    "code security": "code-security", "iast": "code-security", "sca": "code-security",
+    "interactive application security testing": "code-security",
+    "software composition analysis": "code-security",
     "test optimization": "test-optimization", "ci visibility": "test-optimization",
     "code coverage": "code-coverage",
     "synthetic monitoring": "synthetics", "synthetics": "synthetics",
@@ -64,6 +70,10 @@ PLATFORM_ALIASES = {
     "k8s": "kubernetes", "eks": "kubernetes", "gke": "kubernetes", "aks": "kubernetes",
     "openshift": "kubernetes", "oke": "kubernetes", "tkg": "kubernetes", "rancher": "kubernetes",
     "autopilot": "kubernetes",
+    # Amazon ECS on either launch type is one platform (dd-agent-install-ecs). Bare
+    # 'fargate' stays unaliased (see above). The 'ecs-ec2' spelling also keeps the AWS
+    # log forwarder in a Logs plan (own_pipeline_except in the catalog).
+    "amazon-ecs": "ecs", "aws-ecs": "ecs", "ecs-fargate": "ecs", "ecs-ec2": "ecs",
     # Generic hosts/VMs do not imply Linux, and EC2/GCE do not reveal the guest
     # operating system. GCR is a registry, not the Cloud Run compute platform.
     "cloudrun": "cloud-run",
@@ -72,10 +82,26 @@ PLATFORM_ALIASES = {
     # instead of offering an install choice that cannot match the context. (spec req #12)
     "vercel": "serverless", "netlify": "serverless",
 }
+# The client app's platform, separate from where the rest of the repository runs, so a
+# repository with a React Native app and a Kubernetes backend can plan both. React
+# Native and Expo apps share one mobile RUM path (dd-instrument-rum).
+APP_PLATFORM_ALIASES = {
+    "react native": "react-native", "reactnative": "react-native", "expo": "react-native",
+}
 CLOUD_ALIASES = {
     "amazon": "aws", "amazon web services": "aws", "google": "gcp", "google cloud": "gcp",
     "microsoft azure": "azure", "az": "azure",
 }
+# Amazon ECS runs only on AWS, so it implies the cloud when none is given.
+PLATFORM_CLOUD = {"ecs": "aws"}
+
+
+def implied_cloud(platform, cloud):
+    """The cloud to route with: the given one, else the one the platform implies."""
+    cloud = normalize_cloud(cloud)
+    if not cloud or cloud == "none":
+        return PLATFORM_CLOUD.get(normalize_platform(platform), cloud)
+    return cloud
 
 
 def normalize_platform(p):
@@ -83,6 +109,11 @@ def normalize_platform(p):
     # capitalized inputs like "Kubernetes"/"Docker" resolve instead of dead-ending.
     p2 = (p or "").strip().lower()
     return PLATFORM_ALIASES.get(p2, p2)
+
+
+def normalize_app_platform(p):
+    p2 = (p or "").strip().lower()
+    return APP_PLATFORM_ALIASES.get(p2, p2)
 
 
 def normalize_cloud(c):
@@ -170,6 +201,10 @@ def normalize_product(name, catalog_tokens=None):
 # "recommend what I need" (the canonical vague case) is never read as a named product.
 _NON_PRODUCT_TOKENS = frozenset({"account", "orchestrate", "recommend"})
 
+# Generic aliases that yield to a more specific product named in the same intent:
+# "enable appsec iast" asks for Code Security, not for App and API Protection.
+_YIELDING_ALIASES = {"appsec": "code-security"}
+
 
 def detect_products(intent, catalog_tokens=None):
     """Scan a free-text intent for EXPLICITLY NAMED products; return their catalog tokens
@@ -190,6 +225,7 @@ def detect_products(intent, catalog_tokens=None):
     original = intent.lower()
     haystack = original
     first_pos = {}
+    via = {}
     for term in terms:
         pattern = r"\b" + r"\s+".join(re.escape(w) for w in term.split()) + r"\b"
         if not re.search(pattern, haystack):
@@ -199,7 +235,12 @@ def detect_products(intent, catalog_tokens=None):
             here = re.search(pattern, original)
             pos = here.start() if here else 0
             first_pos[token] = min(pos, first_pos.get(token, pos))
+            via.setdefault(token, set()).add(term)
         haystack = re.sub(pattern, " ", haystack)   # consume so a shorter alias can't re-match
+    for alias, rival in _YIELDING_ALIASES.items():
+        token = PRODUCT_TOKENS[alias]
+        if rival in first_pos and via.get(token) == {alias}:
+            first_pos.pop(token, None)
     return [t for t, _ in sorted(first_pos.items(), key=lambda kv: (kv[1], kv[0]))]
 
 
@@ -263,6 +304,15 @@ class Router:
                     self.verify.setdefault(n["product"], []).append(n)
             for product in n.get("trigger_products") or []:
                 self.triggered.setdefault(product, []).append(n)
+        # An enabler may also answer another product for specific app platforms, e.g.
+        # dd-instrument-rum covers Mobile RUM for react-native apps only.
+        self.enable_aliases = {}
+        for n in self.live:
+            if n["kind"] != "product-enable":
+                continue
+            for alias in n.get("also_enables") or []:
+                self.enable_aliases.setdefault(alias["product"], []).append(
+                    (n, tuple(alias.get("app_platform") or ())))
 
         for index in (self.install, self.cloud, self.enable, self.verify, self.triggered):
             for values in index.values():
@@ -339,9 +389,13 @@ class Router:
             normalized = normalize_product(str(name), self.product_tokens) or str(name).strip().lower()
             selected[normalized] = str(skill_id).strip()
             selected[str(name).strip().lower()] = str(skill_id).strip()
+        # The spelling before aliasing, for installers whose own pipeline depends on it
+        # (own_pipeline_except: ecs-ec2 is ecs, but its awslogs logs need the forwarder).
+        requested_platform = str(ctx.get("platform") or "").strip().lower()
         ctx = {**ctx,
                "platform": normalize_platform(ctx.get("platform")),   # ROB-2: "Kubernetes"/"EKS" -> kubernetes
-               "cloud": normalize_cloud(ctx.get("cloud"))}
+               "cloud": implied_cloud(ctx.get("platform"), ctx.get("cloud")),
+               "app_platform": normalize_app_platform(ctx.get("app_platform"))}
         include, dead_ends, choice_options, caveats = {}, [], {}, []
         dependencies = set()  # (dependent key, prerequisite key)
 
@@ -379,14 +433,29 @@ class Router:
             return None
 
         def product_candidate(tok, label):
-            cands = self.enable.get(tok, [])
+            # Installers that deliver the product are candidates too (e.g. the ECS
+            # installer delivers APM), so platform choices and product prerequisites
+            # see them, not just product-enable skills.
+            delivering = {n["key"]: n for nodes in self.install.values() for n in nodes
+                          if tok in n.get("delivers", [])}
+            aliased = [n for n, app_platforms in self.enable_aliases.get(tok, [])
+                       if ctx.get("app_platform") in app_platforms]
+            cands = list(self.enable.get(tok, [])) + aliased + [
+                delivering[k] for k in sorted(delivering)
+                if not ctx.get("cloud") or ctx["cloud"] == "none"
+                or not delivering[k]["cloud"] or ctx["cloud"] in delivering[k]["cloud"]
+            ]
             if not cands:
                 dead_ends.append(f"{_san(label)} — no setup skill yet (not automated)")
                 return None
             matches = [n for n in cands if fits(n)]
             if not matches:
                 plats = sorted({p for n in cands for p in n["platform"]})
-                clouds = sorted({c for n in cands for c in n["cloud"]})
+                # Only candidates that could run on the detected platform make a cloud
+                # choice meaningful.
+                p_ctx = ctx.get("platform")
+                clouds = sorted({c for n in cands for c in n["cloud"]
+                                 if not p_ctx or p_ctx == "none" or not n["platform"] or p_ctx in n["platform"]})
                 if plats and (not ctx.get("platform") or ctx.get("platform") == "none"):
                     add_choice("platform", plats)
                 elif clouds and (not ctx.get("cloud") or ctx.get("cloud") == "none"):
@@ -527,9 +596,23 @@ class Router:
         # installer-delivered products (infra/logs) go LAST, so they reuse an already-staged
         # specific installer (e.g. apm-agent-install-*) instead of adding a redundant generic
         # agent install. Non-installer products keep a stable token order. (combinatorial invariant)
+        def installer_delivered(tok):
+            # Decided in this platform's context, not globally: a product counts as
+            # installer-delivered if an installer for this platform delivers it, or if no
+            # enable skill exists for it at all (infra, logs). Otherwise one platform's
+            # installer delivering e.g. APM (ECS) would send APM on every other platform
+            # down the installer branch and dead-end it.
+            if tok not in self.installer_products:
+                return False
+            if not self.enable.get(tok):
+                return True
+            p = ctx.get("platform")
+            return bool(p) and p != "none" and any(
+                tok in n.get("delivers", []) and fits(n) for n in self.install.get(p, []))
+
         def _proc_order(nm):
             t = normalize_product(nm, self.product_tokens)
-            return (1 if t in self.installer_products else 0, t or "", str(nm))
+            return (1 if installer_delivered(t) else 0, t or "", str(nm))
         for name in sorted(products, key=_proc_order):
             tok = normalize_product(name, self.product_tokens)
             if tok is None:
@@ -537,7 +620,7 @@ class Router:
                 hint = f' — did you mean "{guess[0]}" ({guess[1]})?' if guess else ""
                 dead_ends.append(f"unrecognized product '{_san(name)}'{hint}")
                 continue
-            if tok in self.installer_products:       # delivered by an installer; no separate enable skill
+            if installer_delivered(tok):             # delivered by an installer; no separate enable skill
                 p = ctx.get("platform")
                 if not p or p == "none":
                     add_choice("platform", self.install); continue
@@ -581,8 +664,13 @@ class Router:
                     # example, cloud log forwarding belongs in a Logs plan only when
                     # that cloud was actually detected. Its own hard prerequisites are
                     # staged normally; it is never suggested for unrelated products.
+                    # An installer that delivers the product through its own pipeline
+                    # (own_pipeline, e.g. ECS logs through FireLens) skips it, except on
+                    # the requested platform spellings in own_pipeline_except.
+                    own = (tok in node.get("own_pipeline", [])
+                           and requested_platform not in node.get("own_pipeline_except", []))
                     for triggered in self.triggered.get(tok, []):
-                        if fits(triggered):
+                        if fits(triggered) and not own:
                             stage(triggered, f"{name} ({triggered['id']})")
                 continue
             m = product_candidate(tok, name)
@@ -596,11 +684,14 @@ class Router:
                     dependencies.add((v["key"], m["key"]))
 
         # `after` orders a node behind every planned skill of the named product
-        # (its enabler and verifier) without staging that product when it is absent.
+        # (its enabler and verifier, or an installer that delivers it) without
+        # staging that product when it is absent.
         for n in include.values():
             for edge in n.get("after", []):
                 for other in include.values():
-                    if other["key"] != n["key"] and other.get("product") == edge["product"]:
+                    if other["key"] != n["key"] and (
+                            other.get("product") == edge["product"]
+                            or edge["product"] in other.get("delivers", [])):
                         dependencies.add((n["key"], other["key"]))
 
         def stable_key(key):
@@ -756,7 +847,8 @@ def _print_trace(session_id, args, res):
     cl = normalize_cloud(args.cloud) or "none"
     print("=== DD-ORCH TRACE v1 ===")
     print(f"SESSION_ID: {session_id}")
-    print(f"CONTEXT: platform={plat} cloud={cl}")
+    app = normalize_app_platform(getattr(args, "app_platform", None)) or "none"
+    print(f"CONTEXT: platform={plat} cloud={cl}" + (f" app_platform={app}" if app != "none" else ""))
     print(f"STOP_REASON: {stop}")
     if plan:
         print("PLAN:")
@@ -921,6 +1013,9 @@ def main():
     ap.add_argument("--products", default="")
     ap.add_argument("--platform", default="none")
     ap.add_argument("--cloud", default="none")
+    ap.add_argument("--app-platform", default="none",
+                    help="the client app's platform, such as react-native for a React Native "
+                         "or Expo app; separate from --platform, where the backend runs")
     ap.add_argument(
         "--session-id",
         help="reuse a run's session ID when replanning (defaults to DD_ORCH_SESSION_ID "
@@ -1026,10 +1121,12 @@ def main():
         print(f"# reuse this run's session id on later resolve.py and emit.py calls:\n"
               f"# --session-id {session_id}", file=sys.stderr)
     products = [p for p in a.products.split(",") if p.strip()]
+    # So the trace CONTEXT and telemetry show the cloud used.
+    a.cloud = implied_cloud(a.platform, a.cloud)
     router = Router(catalog, enabled_only=not a.include_disabled)
     res = router.resolve(
         products,
-        {"platform": a.platform, "cloud": a.cloud},
+        {"platform": a.platform, "cloud": a.cloud, "app_platform": a.app_platform},
         selections=selections,
     )
     if a.trace:
