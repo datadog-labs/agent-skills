@@ -46,12 +46,13 @@ Run the block below as one unit from the directory that holds the `.env.local` o
 - With `APP_ID`, the block reads the application with [Get a RUM application](https://docs.datadoghq.com/api/latest/rum/#get-a-rum-application). Only when `RUM_STATE` is `ALL` and the current state is lower, it sends `rum_event_processing_state: ALL` and nothing else with [Update a RUM application](https://docs.datadoghq.com/api/latest/rum/#update-a-rum-application). Sending `product_analytics_retention_state` could turn Product Analytics off.
 - Without `APP_ID`, it first lists the org's applications and creates one with the goal's settings with [Create a new RUM application](https://docs.datadoghq.com/api/latest/rum/#create-a-new-rum-application) only when no application has that name. A rerun after an unclear result therefore cannot create a second application.
 
-The keys reach `curl` through a pipe, so they never appear in the process list or the output. The site must match one known site exactly; any other value, including a lookalike domain, sends no keys. The block exits 0 and prints one line per request. It runs in any POSIX shell:
+The keys reach `curl` through a pipe, so they never appear in the process list or the output. The site must match one known site exactly, and `APP_ID` must be empty or a lowercase UUID; any other value, including a lookalike domain, sends no keys. The block exits 0 and prints one line per request. It runs in any POSIX shell:
 
 ```sh
 SITE='<site>' APP_ID='<application id, or empty to create one>'
 NAME='<application name>' TYPE='<browser or react-native>'
 RUM_STATE='<ALL, ERROR_FOCUSED_MODE or NONE>' PA_STATE='<MAX or NONE>'
+case "$SITE" in ddog-gov.com|us2.ddog-gov.com) PA_STATE=NONE ;; esac
 envval() { [ -f "$2" ] && sed -n "s/^$1=//p" "$2" | tail -n 1 | sed "s/^[\"']//; s/[\"']\$//"; }
 for f in .env.local .env; do
   [ -n "$DD_API_KEY" ] || DD_API_KEY=$(envval DD_API_KEY "$f")
@@ -66,8 +67,11 @@ case "$TYPE" in browser|react-native) ;; *) BAD=" TYPE" ;; esac
 case "$NAME" in ''|*[!A-Za-z0-9' '._-]*) BAD="$BAD NAME" ;; esac
 case "$RUM_STATE" in ALL|ERROR_FOCUSED_MODE|NONE) ;; *) BAD="$BAD RUM_STATE" ;; esac
 case "$PA_STATE" in MAX|NONE) ;; *) BAD="$BAD PA_STATE" ;; esac
+ID=$(printf '%s' "$APP_ID" | tr '\n' ' ' | grep -Ex '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}')
 if [ -z "$API_HOST" ] || [ -z "$DD_API_KEY" ] || [ -z "$DD_APP_KEY" ]; then
   echo "skipped: unsupported site or missing keys"
+elif [ "$ID" != "$APP_ID" ]; then
+  echo "skipped: invalid value for APP_ID; nothing was sent"
 elif [ -z "$APP_ID" ] && [ -n "$BAD" ]; then
   echo "skipped: invalid value for$BAD; nothing was sent"
 else
@@ -130,4 +134,5 @@ Build `APP_HOST` from the site:
 Never build the host as `app.` followed by the site, because that host is wrong for most sites.
 
 - **No application yet.** Stop before editing. Ask the user to open `https://APP_HOST/rum/application/create`, choose the application type (React Native, or JavaScript for a web app), create it, and send back the application ID and the client token. When RUM is the goal, they should also check that RUM event processing is on for all sessions in the application's settings.
+- **An existing application without its client token.** Ask the user for the client token, which is on the application's page under `https://APP_HOST/rum/list`; when you cannot ask, stop before editing. When RUM is the goal, also ask them to check that RUM event processing is on for all sessions in the application's settings, because its state could not be read.
 - **An existing application below `ALL` when RUM is the goal.** Continue with the code. In the summary, ask the user to open Manage Applications at `https://APP_HOST/rum/list`, select the application, and set RUM event processing to all sessions in its settings.
