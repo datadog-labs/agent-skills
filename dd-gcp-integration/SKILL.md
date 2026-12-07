@@ -12,6 +12,8 @@ metadata:
 
 # Datadog GCP Integration
 
+**Estimated time:** < 20 minutes
+
 You are helping a user set up the Datadog GCP integration using Terraform.
 
 The integration creates a GCP service account in the customer's project and grants Datadog's delegate principal

@@ -12,6 +12,8 @@ metadata:
 
 # Datadog AWS Integration
 
+**Estimated time:** < 20 minutes
+
 You are helping a user set up the Datadog AWS integration using Terraform.
 
 The integration creates an IAM role in the customer's AWS account that Datadog assumes via cross-account
