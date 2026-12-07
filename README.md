@@ -24,11 +24,13 @@ The main skills are listed here. The [Install](#install) section lists every ski
 | **dd-instrument-error-tracking** | Turn on Datadog Error Tracking for browser apps running the RUM Browser SDK — event processing switch, framework error hooks (React, Next.js, Vue, Angular, SvelteKit) |
 | **dd-instrument-llmo** | Instrument Python & Node.js/Next.js AI backends with Datadog LLM Observability — SDK init, agent/workflow spans, RUM↔LLMO session linking |
 | **dd-instrument-product-analytics** | Turn on Datadog Product Analytics for browser apps running the RUM Browser SDK — application switch, `setUser` identity, click collection |
-| **dd-instrument-rum** | Instrument browser apps with Datadog Browser RUM — React, Next.js, Angular, Vue, Nuxt, Svelte, vanilla |
+| **dd-instrument-rum** | Instrument web and React Native apps with Datadog RUM — React, Next.js, Angular, Vue, Nuxt, Svelte, vanilla, React Native, Expo; creates the RUM application or turns RUM on |
 | **dd-git-tagging** | Tag a service's traces with its Git commit and repository URL, the telemetry half of source code integration — any tracer language, agentless or through an Agent |
 | **dd-instrument-shipdog** | ShipDog backend setup for Python and Node.js — agentless traces and logs, Live Debugger, and a verifying logpoint |
 | **dd-instrument-sourcemaps** | Configure frontend JavaScript/TypeScript source map upload to Datadog using Debug IDs — Vite, webpack, Rspack, Rollup, esbuild plugins, and Next.js/Turbopack via datadog-ci |
+| **dd-agent-install-ecs** | Add the Datadog Agent to an Amazon ECS service on Fargate or EC2 — task-definition edits in Terraform, CDK, CloudFormation or JSON, with metrics, logs and APM; never deploys |
 | **dd-instrument-test-optimization** | Set up Datadog Test Optimization in CI pipelines — auto-instrumentation for GitHub Actions, GitLab, CircleCI; manual tracers; container forwarding; JUnit XML |
+| **dd-instrument-code-coverage** | Upload coverage reports to Datadog Code Coverage — one upload step in GitHub Actions, GitLab CI or Azure Pipelines, or an existing Test Optimization setup |
 | **dd-anthropic-usage-and-costs-onboarding** | Connect Anthropic to Datadog — Claude usage (org-wide on the Platform plan, per-user on Enterprise) and costs in Cloud Cost Management |
 | **dd-github-onboarding** | Connect GitHub via the Datadog GitHub App — source code in stack traces, pull-request comments |
 | **dd-github-copilot-onboarding** | Connect GitHub Copilot to Datadog — usage and license metrics for the orgs you own |
@@ -115,6 +117,7 @@ npx skills add datadog-labs/agent-skills \
   --skill k9-ownership-byod-setup \
   --skill dd-account-setup \
   --skill dd-agent-install-docker \
+  --skill dd-agent-install-ecs \
   --skill dd-agent-install-kubernetes \
   --skill dd-agent-install-linux \
   --skill dd-agent-install-macos \
@@ -143,6 +146,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-github-copilot-onboarding \
   --skill dd-github-costs-onboarding \
   --skill dd-github-onboarding \
+  --skill dd-instrument-code-coverage \
   --skill dd-instrument-llmo \
   --skill dd-instrument-product-analytics \
   --skill dd-instrument-rum \
