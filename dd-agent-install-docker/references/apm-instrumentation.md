@@ -59,15 +59,16 @@ before you start the Agent container, in this form so a failed download or insta
 
 ```bash
 if ! installer=$(curl -fsSL https://install.datadoghq.com/scripts/install_script_agent7.sh); then
-  echo "Installer download failed - stop here." >&2
+  echo "Installer download failed - stop here." >&2; false
 elif ! DD_APM_INSTRUMENTATION_ENABLED=docker \
   DD_NO_AGENT_INSTALL=true \
   bash -c "$installer"; then
-  echo "Instrumentation setup failed - stop here and read the output above." >&2
+  echo "Instrumentation setup failed - stop here and read the output above." >&2; false
 fi
 ```
 
-Stop if either message prints; do not start the Agent until the install succeeds. Put any library
+Stop if either message prints (the block then exits nonzero); do not start the Agent until the
+install succeeds. Put any library
 pins next to `DD_NO_AGENT_INSTALL=true`.
 
 After the Agent is healthy, list the application containers that should be traced, show the list,
