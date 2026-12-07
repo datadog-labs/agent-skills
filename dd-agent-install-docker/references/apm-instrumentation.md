@@ -19,10 +19,10 @@ run with `docker run`. Call it "APM Instrumentation" when you talk to the user.
   and reloads the Docker daemon. It does not install a host Agent: the Agent stays a container.
 - A container is instrumented when it is created. Containers that already run stay untraced until
   they are removed and run again; `docker stop` and `docker start` are not enough.
-- Injected tracers send traces through the sockets in `/var/run/datadog/`. The Agent listens on
-  `apm.socket` and `dsd.socket` there by default on Linux, so the Agent container needs only the
-  `-v /var/run/datadog:/var/run/datadog` mount. `DD_APM_RECEIVER_SOCKET` and `DD_DOGSTATSD_SOCKET`
-  in the install-now env file set these same default paths, so both forms give the same Agent.
+- Injected tracers send traces through the sockets in `/var/run/datadog/`. The Agent (7.57 and
+  later) listens on `apm.socket` and `dsd.socket` there by default on Linux, so the Agent container
+  needs only the `-v /var/run/datadog:/var/run/datadog` mount. `DD_APM_RECEIVER_SOCKET` and
+  `DD_DOGSTATSD_SOCKET` in the install-now env file set these same default paths.
 - Run it once per host, on every host that should send traces. Run only one Agent per host.
 
 ## The install command
