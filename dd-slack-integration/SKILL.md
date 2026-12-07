@@ -12,6 +12,8 @@ metadata:
 
 # Datadog Slack integration
 
+**Estimated time:** < 5 minutes
+
 Connect Slack to Datadog in three user-driven moves: the **workspace type** they confirm,
 the **OAuth grant** on that Slack workspace, then the **channel** they pick, added through
 the Datadog API. Once a channel is connected, the user can talk to Datadog directly in
