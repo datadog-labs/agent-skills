@@ -395,11 +395,22 @@ kubectl get datadogagents -A
 helm list -A | grep -i datadog
 ```
 
-Read a live resource or release without printing keys:
+Read a live resource or release without printing keys. Run the block as one command: the filter
+replaces API key, app key and token values with `<redacted>`, also in `env` entries such as
+`DD_API_KEY`, and keeps every other line.
 
 ```bash
-kubectl get datadogagent <NAME> -n <NAMESPACE> -o yaml | grep -viE 'apikey|appkey|last-applied-configuration'
-helm get values <RELEASE> -n <NAMESPACE> -o yaml | grep -viE 'apikey|appkey'
+redact_keys() {
+  awk '
+    /last-applied-configuration/ { next }
+    key_env && /^[ -]*value:/ { sub(/value:.*/, "value: <redacted>") }
+    { key_env = 0; line = tolower($0) }
+    line ~ /name: *"?dd_[a-z_]*(api_key|app_key|token)/ { key_env = 1 }
+    line ~ /(api[_-]?key|app[_-]?key|token)[^:]*: *[^ ]/ && line !~ /existingsecret/ { sub(/:.*/, ": <redacted>") }
+    { print }'
+}
+kubectl get datadogagent <NAME> -n <NAMESPACE> -o yaml | redact_keys
+helm get values <RELEASE> -n <NAMESPACE> -o yaml | redact_keys
 ```
 
 Compare the setup with the request. The requested items are the products the request or the run
