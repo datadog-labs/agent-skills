@@ -96,8 +96,12 @@ it runs only where the Agent was just installed:
 The one-line install command is:
 
 ```bash
-<VARS> DD_API_KEY=$DD_API_KEY bash -c "$(curl -L https://install.datadoghq.com/scripts/install_script_agent7.sh)"
+installer=$(curl -fsSL https://install.datadoghq.com/scripts/install_script_agent7.sh) && <VARS> DD_API_KEY=$DD_API_KEY bash -c "$installer"
 ```
+
+Keep the download separate from the run in every form below. With `bash -c "$(curl ...)"`, a
+failed download runs an empty script, which exits 0, so the step reports success with no Agent
+installed.
 
 ## 5. Write the change
 
@@ -115,7 +119,7 @@ variable "dd_api_key" {
 resource "terraform_data" "datadog_agent" {
   provisioner "local-exec" {
     interpreter = ["bash", "-c"]
-    command     = "command -v datadog-agent >/dev/null 2>&1 || (<VARS> sudo -E bash -c \"$(curl -L https://install.datadoghq.com/scripts/install_script_agent7.sh)\")"
+    command     = "command -v datadog-agent >/dev/null 2>&1 || (installer=$(curl -fsSL https://install.datadoghq.com/scripts/install_script_agent7.sh) && <VARS> sudo -E bash -c \"$installer\")"
     environment = {
       DD_API_KEY = var.dd_api_key
     }
@@ -151,7 +155,7 @@ resource "terraform_data" "datadog_agent" {
       private_key = file(var.ssh_key_path)
     }
     inline = [
-      "command -v datadog-agent >/dev/null 2>&1 || (<VARS> DD_API_KEY=\"${var.dd_api_key}\" sudo -E bash -c \"$(curl -L https://install.datadoghq.com/scripts/install_script_agent7.sh)\")"
+      "command -v datadog-agent >/dev/null 2>&1 || (installer=$(curl -fsSL https://install.datadoghq.com/scripts/install_script_agent7.sh) && <VARS> DD_API_KEY=\"${var.dd_api_key}\" sudo -E bash -c \"$installer\")"
     ]
   }
 }
@@ -164,7 +168,8 @@ installed first.
 ### Ansible
 
 Add two tasks to the playbook that provisions the hosts, before any application task. Put each
-variable from `<VARS>` on its own line that ends in ` \`:
+variable from `<VARS>` on its own line that ends in ` \`. Keep `no_log: true` on the install task:
+its `environment` carries the API key, which `-v` output and failure output would otherwise print.
 
 ```yaml
 - name: Check if Datadog Agent is already installed
@@ -175,9 +180,11 @@ variable from `<VARS>` on its own line that ends in ` \`:
 
 - name: Install Datadog Agent
   ansible.builtin.shell: |
+    installer=$(curl -fsSL https://install.datadoghq.com/scripts/install_script_agent7.sh) &&
     DD_SITE=<site> \
-    bash -c "$(curl -L https://install.datadoghq.com/scripts/install_script_agent7.sh)"
+    bash -c "$installer"
   become: true
+  no_log: true
   environment:
     DD_API_KEY: "{{ lookup('env', 'DD_API_KEY') }}"
   when: dd_agent_status.rc != 0
