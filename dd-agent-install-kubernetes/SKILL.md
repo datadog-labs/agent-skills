@@ -396,24 +396,43 @@ helm list -A | grep -i datadog
 ```
 
 Read a live resource or release without printing keys. Run the block as one command. The filter
-replaces the values of API keys, app keys, tokens, `key:` fields and additional endpoints with
-`<redacted>`, also in `env` entries such as `DD_API_KEY` and in multi-line values, and keeps every
-other line. It matches by name, so do not repeat a printed value that still looks like a key.
+prints `<redacted>` for a value whose name mentions a key, token, secret, password, credential or
+auth (also in `env` entries, flags and multi-line values), for a URL with credentials, a 32-character
+hex string and additional endpoints. It keeps the other lines, such as the site, cluster name, tags,
+logs settings and Secret names. It matches by name and shape, so treat the output as sensitive and
+do not repeat a value that still looks like a key.
 
 ```bash
 redact_keys() {
   awk '
     function depth(s) { match(s, /^[ -]*/); return RLENGTH }
-    BEGIN { hide = -1 }
+    BEGIN {
+      hide = -1; api = -1; scalar = -1; under = -1
+      hex32 = "[0-9a-f]"; for (i = 1; i < 32; i++) hex32 = hex32 "[0-9a-f]"
+      word = "(api[_.-]?key|app[_.-]?key|application[_.-]?key|access[_.-]?key|token|secret|password|passwd|private[_.-]?key|credential|auth|community|additional[_.-]?endpoints)"
+    }
     hide >= 0 && (/^ *$/ || depth($0) > hide) { next }
-    { hide = -1; line = tolower($0) }
-    line ~ /last-applied-configuration/ { hide = depth($0); next }
-    key_env && /^[ -]*value:/ { secret = 1 }
-    { key_env = 0 }
-    line ~ /name: *"?dd_[a-z_]*(api_key|app_key|token|additional_endpoints)/ { key_env = 1 }
-    line ~ /(api[_-]?key|app[_-]?key|token)[^:]*: *[^ ]/ && line !~ /existingsecret/ { secret = 1 }
-    line ~ /^[ -]*key: *[^ ]/ || line ~ /additional_endpoints[^:]*:/ { secret = 1 }
-    secret { sub(/:.*/, ": <redacted>"); hide = depth($0); secret = 0 }
+    { hide = -1; line = tolower($0); d = depth($0) }
+    scalar >= 0 && d <= scalar { scalar = -1 }
+    api >= 0 && d <= api { api = -1 }
+    under >= 0 && d <= under { under = -1 }
+    line ~ /last-applied-configuration/ { hide = d; next }
+    key_env && /^[ -]*value:/ || key_arg && /^[ -]*- / { secret = 1 }
+    { key_env = 0; key_arg = 0 }
+    line ~ "name: *[\"\047]?[a-z0-9_]*" word "[a-z0-9_]*[\"\047]? *$" { key_env = 1 }
+    line ~ "^[ -]*- +--?[a-z0-9_.-]*" word "[a-z0-9_.-]* *$" { key_arg = 1 }
+    api >= 0 && line ~ /^[ -]*key: *[^ ]/ { secret = 1 }
+    line ~ /^[ -]*api: *$/ { api = d }
+    under >= 0 && line !~ /^[ -]*([a-z_]*secretname|keyname|name|key|optional|enabled): / && line !~ /: *$/ { named = 1 }
+    line ~ word "[^ :]*: +[^ ]" || scalar >= 0 && line ~ word { named = 1 }
+    line ~ /^[ -]*[^ ]+: +[^ ]/ && line ~ word "[^ :]*: *$" { named = 1 }
+    named && line !~ /existingsecret|secretname|: *(true|false|null) *$/ { secret = 1 }
+    { named = 0 }
+    under < 0 && line ~ "^[ -]*[^ :]*" word "[^ :]*: *$" { under = d }
+    line ~ "\"[^\"]*" word "[^\"]*\" *:" || line ~ word "[a-z0-9_.-]*=[^ ]" || line ~ /bearer +[^ ]/ { secret = 1 }
+    line ~ /api: *(\\n *)+key: / || line ~ hex32 || line ~ /:\/\/[^\/@ ]+@/ || line ~ /additional[_.-]?endpoints[^:]*:/ { secret = 1 }
+    secret { if (!sub(/:.*/, ": <redacted>")) sub(/[^ -].*/, "<redacted>"); hide = scalar >= 0 ? scalar : d; secret = 0 }
+    scalar < 0 && line ~ /^[ -]*[^ ]+: +[^ |>]/ { scalar = d }
     { print }'
 }
 kubectl get datadogagent <NAME> -n <NAMESPACE> -o yaml | redact_keys
