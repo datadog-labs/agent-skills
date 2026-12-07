@@ -169,7 +169,7 @@ installed first.
 
 Add two tasks to the playbook that provisions the hosts, before any application task. Put each
 variable from `<VARS>` on its own line that ends in ` \`. Tell the user not to run this play with
-`-vvv`: Ansible then prints the task's environment, API key included, and `no_log` does not hide it.
+`-vvv` or higher: Ansible then prints the task's environment, API key included, and `no_log` does not hide it.
 
 ```yaml
 - name: Check if Datadog Agent is already installed
