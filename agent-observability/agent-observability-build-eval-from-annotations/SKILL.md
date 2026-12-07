@@ -1,18 +1,15 @@
 ---
 name: agent-observability-build-eval-from-annotations
 description: >-
-  Fit a Datadog LLM-Obs evaluator to human labels. Takes an annotation queue, works out where in the
-  trace the labelled property actually lives, drafts an LLM-judge that predicts the human label,
-  scores that judge against the already-labelled rows with a metric agreed with the user, then
-  hill-climbs it — inspect the errors, make one focused change, re-score, keep it only if it beats
-  the best — for a bounded number of iterations, and finally publishes the winner to Datadog as a
-  DISABLED evaluator (not a Datadog draft — a real evaluator with `enabled: false`). Use when the
-  user says "build an eval from my annotations", "build an evaluator from the annotation queue",
-  "turn my annotations into an evaluator", "learn an evaluator from my labels", "fit a judge to the
-  annotation queue", "auto-label", "auto labelling", "automate this annotation queue", "scale up my
-  human labels", or wants the rest of a queue graded the way the humans graded the first rows.
-  Needs an annotation queue with at least two classes present in the human labels (e.g. one true
-  and one false for a boolean).
+  Fit a Datadog LLM-Obs evaluator to human labels in an annotation queue. Find where the labelled
+  property lives in the trace, draft an LLM judge, score it against labelled rows using a metric
+  agreed with the user, and iteratively improve it by inspecting errors and keeping changes only
+  when they beat the best. Publish the winner as a DISABLED evaluator (`enabled: false`), not a
+  draft. Use when the user says "build an eval from my annotations", "build an evaluator from the
+  annotation queue", "turn my annotations into an evaluator", "learn an evaluator from my labels",
+  "fit a judge to the annotation queue", "auto-label", "auto labelling", "automate this annotation
+  queue", or "scale up my human labels", or wants the rest of a queue graded like its human-labelled
+  rows. Requires at least two classes in the human labels (e.g. true and false for a boolean).
 arguments: [annotation-queue-id]
 ---
 
