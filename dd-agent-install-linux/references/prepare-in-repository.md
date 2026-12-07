@@ -90,7 +90,7 @@ The install script reads no plain logs switch. When logs are on without the `log
 it runs only where the Agent was just installed:
 
 ```bash
-(sudo grep -q '^logs_enabled:' /etc/datadog-agent/datadog.yaml && sudo sed -i 's/^logs_enabled:.*/logs_enabled: true/' /etc/datadog-agent/datadog.yaml || echo 'logs_enabled: true' | sudo tee -a /etc/datadog-agent/datadog.yaml >/dev/null) && sudo systemctl restart datadog-agent
+(if sudo grep -q '^logs_enabled:' /etc/datadog-agent/datadog.yaml; then sudo sed -i 's/^logs_enabled:.*/logs_enabled: true/' /etc/datadog-agent/datadog.yaml; else echo 'logs_enabled: true' | sudo tee -a /etc/datadog-agent/datadog.yaml >/dev/null; fi) && sudo systemctl restart datadog-agent
 ```
 
 The one-line install command is:
@@ -169,7 +169,8 @@ installed first.
 
 Add two tasks to the playbook that provisions the hosts, before any application task. Put each
 variable from `<VARS>` on its own line that ends in ` \`. Tell the user not to run this play with
-`-vvv` or higher: Ansible then prints the task's environment, API key included, and `no_log` does not hide it.
+`-vvv` or higher: Ansible then prints the task's environment, API key included, and `no_log` does
+not hide it.
 
 ```yaml
 - name: Check if Datadog Agent is already installed
