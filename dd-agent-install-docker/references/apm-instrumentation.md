@@ -21,18 +21,20 @@ run with `docker run`. Call it "APM Instrumentation" when you talk to the user.
   they are removed and run again; `docker stop` and `docker start` are not enough.
 - Injected tracers send traces through the sockets in `/var/run/datadog/`. The Agent listens on
   `apm.socket` and `dsd.socket` there by default on Linux, so the Agent container needs only the
-  `-v /var/run/datadog:/var/run/datadog` mount, not extra socket settings.
+  `-v /var/run/datadog:/var/run/datadog` mount. `DD_APM_RECEIVER_SOCKET` and `DD_DOGSTATSD_SOCKET`
+  in the install-now env file set these same default paths, so both forms give the same Agent.
 - Run it once per host, on every host that should send traces. Run only one Agent per host.
 
 ## The install command
 
 ```bash
-DD_APM_INSTRUMENTATION_ENABLED=docker DD_NO_AGENT_INSTALL=true \
-  bash -c "$(curl -fsSL https://install.datadoghq.com/scripts/install_script_agent7.sh)"
+installer=$(curl -fsSL https://install.datadoghq.com/scripts/install_script_agent7.sh) &&
+  DD_APM_INSTRUMENTATION_ENABLED=docker DD_NO_AGENT_INSTALL=true bash -c "$installer"
 ```
 
 The script calls `sudo` itself when it does not run as root. The output must list the installed
-libraries without errors.
+libraries without errors. Keep the download separate from the run in every form below: with
+`bash -c "$(curl ...)"`, a failed download runs an empty script, which exits 0.
 
 **Library versions.** Add `DD_APM_INSTRUMENTATION_LIBRARIES` only when the run settings or the user
 give versions, for example `java:v1,python:v4,js:v5`. Strip each `v` and keep
@@ -90,8 +92,8 @@ Do not run the command. Deliver it in the project's own provisioning path:
 
   - name: Install Datadog APM Instrumentation
     ansible.builtin.shell: |
-      DD_APM_INSTRUMENTATION_ENABLED=docker DD_NO_AGENT_INSTALL=true \
-        bash -c "$(curl -fsSL https://install.datadoghq.com/scripts/install_script_agent7.sh)"
+      installer=$(curl -fsSL https://install.datadoghq.com/scripts/install_script_agent7.sh) &&
+        DD_APM_INSTRUMENTATION_ENABLED=docker DD_NO_AGENT_INSTALL=true bash -c "$installer"
     become: true
     when: "'Default Runtime: dd-shim' not in dd_docker_info.stdout"
   ```
@@ -103,7 +105,7 @@ Do not run the command. Deliver it in the project's own provisioning path:
   ```hcl
   resource "terraform_data" "datadog_apm_instrumentation" {
     provisioner "local-exec" {
-      command = "[ \"$(docker system info --format '{{.DefaultRuntime}}')\" = dd-shim ] || (DD_APM_INSTRUMENTATION_ENABLED=docker DD_NO_AGENT_INSTALL=true bash -c \"$(curl -fsSL https://install.datadoghq.com/scripts/install_script_agent7.sh)\")"
+      command = "[ \"$(docker system info --format '{{.DefaultRuntime}}')\" = dd-shim ] || (installer=$(curl -fsSL https://install.datadoghq.com/scripts/install_script_agent7.sh) && DD_APM_INSTRUMENTATION_ENABLED=docker DD_NO_AGENT_INSTALL=true bash -c \"$installer\")"
     }
   }
   ```
@@ -114,4 +116,4 @@ Do not run the command. Deliver it in the project's own provisioning path:
 - **Other IaC tools:** add the command as a host provisioning step that runs before the containers
   are created.
 
-Put any library pins in front of the command in every variant.
+Put any library pins next to `DD_NO_AGENT_INSTALL=true` in every variant.
