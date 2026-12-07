@@ -30,6 +30,7 @@ The main skills are listed here. The [Install](#install) section lists every ski
 | **dd-instrument-azure-serverless** | Instrument Azure Functions, App Service, and Container Apps with Datadog Serverless Monitoring — Terraform, Bicep/ARM, datadog-ci, In-Container, or the Functions compatibility layer |
 | **dd-git-tagging** | Tag a service's traces with its Git commit and repository URL, the telemetry half of source code integration — any tracer language, agentless or through an Agent |
 | **dd-instrument-shipdog** | ShipDog backend setup for Python and Node.js — agentless traces and logs, Live Debugger, and a verifying logpoint |
+| **dd-instrument-sourcemaps** | Configure frontend JavaScript/TypeScript source map upload to Datadog using Debug IDs — Vite, webpack, Rspack, Rollup, esbuild plugins, and Next.js/Turbopack via datadog-ci |
 | **dd-agent-install-ecs** | Add the Datadog Agent to an Amazon ECS service on Fargate or EC2 — task-definition edits in Terraform, CDK, CloudFormation or JSON, with metrics, logs and APM; never deploys |
 | **dd-instrument-test-optimization** | Set up Datadog Test Optimization in CI pipelines — auto-instrumentation for GitHub Actions, GitLab, CircleCI; manual tracers; container forwarding; JUnit XML |
 | **dd-instrument-code-coverage** | Upload coverage reports to Datadog Code Coverage — one upload step in GitHub Actions, GitLab CI or Azure Pipelines, or an existing Test Optimization setup |
@@ -155,6 +156,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-instrument-llmo \
   --skill dd-instrument-product-analytics \
   --skill dd-instrument-rum \
+  --skill dd-instrument-sourcemaps \
   --skill dd-instrument-test-optimization \
   --skill dd-ios-sdk \
   --skill dd-ios-sdk-v3-upgrade \

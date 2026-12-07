@@ -81,6 +81,7 @@
     "./dd-instrument-lambda/",
     "./dd-instrument-llmo/",
     "./dd-instrument-product-analytics/",
+    "./dd-instrument-sourcemaps/",
     "./dd-instrument-rum/",
     "./dd-instrument-shipdog/",
     "./dd-instrument-test-optimization/",
