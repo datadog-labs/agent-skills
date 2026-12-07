@@ -150,6 +150,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-instrument-llmo \
   --skill dd-instrument-product-analytics \
   --skill dd-instrument-rum \
+  --skill dd-instrument-sourcemaps \
   --skill dd-instrument-test-optimization \
   --skill dd-ios-sdk \
   --skill dd-ios-sdk-v3-upgrade \

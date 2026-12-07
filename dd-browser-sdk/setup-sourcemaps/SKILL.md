@@ -14,7 +14,9 @@ metadata:
   tags: datadog,browser-sdk,rum,error-tracking,sourcemaps,build-plugin,webpack,vite,rollup,esbuild,rspack
 ---
 
-# Set up Datadog sourcemap upload via the build plugin
+# Set up Datadog sourcemap upload via the build plugin (legacy service/version mode)
+
+> **Default recommendation:** For Debug ID–based source map upload (Browser SDK `>= 7.6.0`, no `service`, `releaseVersion`, or `minifiedPathPrefix` required, plus Next.js/Turbopack support), use **`dd-instrument-sourcemaps`** instead. Use this skill only when legacy `service` + `releaseVersion` + `minifiedPathPrefix` matching is required (e.g., Browser SDK `< 7.6.0`).
 
 Adds build-time sourcemap upload to a frontend project using the Datadog build plugin. Sourcemaps
 are uploaded as part of the build, so every deploy ships un-minified stack traces to RUM and Error

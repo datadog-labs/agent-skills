@@ -1,6 +1,6 @@
 ---
 name: dd-instrument-sourcemaps
-description: "Configure frontend source map generation and upload to Datadog using Debug IDs via @datadog/{vite,webpack,rspack,rollup,esbuild}-plugin or @datadog/datadog-ci (Next.js and CLI esbuild). Detects bundlers, monorepo apps, and CI secrets without requiring service or releaseVersion, and verifies Debug ID injection locally. Use when asked to upload sourcemaps, set up Debug IDs, or unminify browser stack traces. Not for setting up Browser RUM itself (use dd-instrument-rum) or non-Debug-ID uploads."
+description: "Configure frontend source map generation and upload to Datadog using Debug IDs via @datadog/{vite,webpack,rspack,rollup,esbuild}-plugin@^3.3.0 or @datadog/datadog-ci@^5.24.0 (Next.js and CLI esbuild). Default sourcemap setup for Browser SDK >= 7.6.0 without requiring service, releaseVersion, or minifiedPathPrefix. Not for setting up Browser RUM itself (use dd-instrument-rum) or legacy service/version matching (use dd-browser-sdk/setup-sourcemaps)."
 metadata:
   version: "1.0.0"
   author: datadog-labs
@@ -14,17 +14,17 @@ Configures frontend builds to emit source maps, inject Debug IDs into bundles an
 
 ## How it works
 
-Debug ID mode embeds a `ddDebugId` (`DD_SOURCE_CODE_CONTEXT`) into each generated JS bundle and matching `.map` file. Datadog matches stack traces using that Debug ID, so **do not** collect, require, or configure `service`, `releaseVersion`, or `minifiedPathPrefix`, and **do not** require `datadogRum.init()` to define them—all three belong only to legacy URL-prefix matching.
+Debug ID mode embeds a `ddDebugId` (`DD_SOURCE_CODE_CONTEXT`) into each generated JS bundle and matching `.map` file. Datadog matches stack traces using that Debug ID, so **do not** collect, require, or configure `service`, `releaseVersion`, or `minifiedPathPrefix`, and **do not** require `datadogRum.init()` to define them—all three belong only to legacy URL-prefix matching (see `dd-browser-sdk/setup-sourcemaps` for older Browser SDKs `< 7.6.0`).
 
 Two switches turn this on:
 1. **Source map emission** in the bundler or framework (`sourcemap`, `devtool`, or `productionBrowserSourceMaps`).
-2. **Debug ID injection + gated upload** via `@datadog/<bundler>-plugin@^3` (`sourcemaps: { debugId: true, upload: Boolean(...) }`) or `@datadog/datadog-ci` (`sourcemaps inject` + `sourcemaps upload --debug-id`).
+2. **Debug ID injection + gated upload** via `@datadog/<bundler>-plugin@^3.3.0` (`sourcemaps: { debugId: true, upload: Boolean(...) }`) or `@datadog/datadog-ci@^5.24.0` (`sourcemaps inject` + `sourcemaps upload --debug-id`).
 
 ## Set up
 
 Copy this checklist and tick items off as you go:
 - [ ] 1. Locate app(s) and detect bundler, config format, and existing setup
-- [ ] 2. Install `@datadog/<bundler>-plugin@^3` or `@datadog/datadog-ci`
+- [ ] 2. Install `@datadog/<bundler>-plugin@^3.3.0` or `@datadog/datadog-ci@^5.24.0`
 - [ ] 3. Enable source map emission (preserve `'hidden'` / `'hidden-source-map'`)
 - [ ] 4. Wire Debug ID injection and env-gated upload
 - [ ] 5. Identify CI/deploy secret location (no committed keys or `.env` writes)
@@ -48,13 +48,15 @@ find . -maxdepth 3 -not -path '*/node_modules/*' -not -path '*/.next/*' -not -pa
   - Rspack (`1.x` or `2.x`): `@datadog/rspack-plugin` (`datadogRspackPlugin`)
   - Rollup (`>= 3 < 5`): `@datadog/rollup-plugin` (`datadogRollupPlugin`)
   - esbuild (`esbuild.config.*` or JS/TS build script): `@datadog/esbuild-plugin` (`datadogEsbuildPlugin`)
-  - Next.js / Turbopack (`next.config.*`) or CLI-only `esbuild` in `package.json`: `@datadog/datadog-ci`
+  - Next.js / Turbopack (`next.config.*`) or CLI-only `esbuild` in `package.json`: `@datadog/datadog-ci@^5.24.0`
   - If a bundler version is outside its supported range, stop and report the constraint.
 - **Config syntax and existing setup:** Handle `.{js,ts,mjs,cjs,mts,cts}`, ESM (`import`) vs CJS (`require`), and `defineConfig(...)` or function configs. If `@datadog/*-plugin` or `datadog-ci sourcemaps` is already present, update it in place instead of adding a duplicate entry.
 
 ### 2. Install the dev dependency
 
-Use the project's package manager (`npm install -D`, `yarn add -D`, `pnpm add -D`, or `bun add -d`) to add `@datadog/<bundler>-plugin@^3` (v3+ reads env keys; v2 ignores them) or `@datadog/datadog-ci` to `devDependencies`.
+Use the project's package manager (`npm install -D`, `yarn add -D`, `pnpm add -D`, or `bun add -d`) to add `@datadog/<bundler>-plugin@^3.3.0` (top-level `sourcemaps.debugId` first shipped in `3.3.0`; `3.0–3.2` do not recognize it, and `2.x` ignores env keys) or `@datadog/datadog-ci@^5.24.0` (`sourcemaps inject` first shipped in `5.24.0`) to `devDependencies`.
+
+If the project already has `@datadog/<bundler>-plugin` or `@datadog/datadog-ci` installed, check the resolved version (`npm ls @datadog/<bundler>-plugin` or `npm ls @datadog/datadog-ci`) and upgrade it to `>= 3.3.0` / `>= 5.24.0` before editing the config.
 
 ### 3. Enable source map emission
 
@@ -92,7 +94,7 @@ export default defineConfig({
 });
 ```
 
-- **Avoid** `errorTracking.sourcemaps` (triggers legacy `service`/`releaseVersion`/`minifiedPathPrefix` checks), **avoid** `dryRun: true` (unreliable across plugin versions; env-gated `upload` is deterministic), and **never** commit `apiKey` literals because committed keys leak credentials.
+- **Avoid** legacy `errorTracking.sourcemaps` without `debugId: true` (that form requires `service`, `releaseVersion`, and `minifiedPathPrefix`; an existing `errorTracking: { sourcemaps: { debugId: true } }` setup is already valid Debug ID mode and needs no migration), **avoid** `dryRun: true` (unreliable across plugin versions; env-gated `upload` is deterministic), and **never** commit `apiKey` literals because committed keys leak credentials.
 
 **Next.js / Turbopack (`next.config.*`):**
 Respect custom `distDir` in `next.config.*` (default `.next`), enable `productionBrowserSourceMaps: true`, and chain `datadog-ci` in the `build` script:
@@ -154,8 +156,9 @@ View: https://<APP_HOST>/source-code/setup/sourcemaps (and https://<APP_HOST>/er
 
 | Mistake | Symptom | Fix |
 |---|---|---|
-| Using `errorTracking.sourcemaps` | Requires `service`, `releaseVersion`, and `minifiedPathPrefix` | Use top-level `sourcemaps: { debugId: true, upload: Boolean(...) }` |
-| Installing `@datadog/*-plugin@2.x` | Ignores `DATADOG_API_KEY` env var | Upgrade to `@datadog/<bundler>-plugin@^3` |
+| Using `errorTracking.sourcemaps` without `debugId: true` | Legacy form requires `service`, `releaseVersion`, and `minifiedPathPrefix` | Use top-level `sourcemaps: { debugId: true, upload: Boolean(...) }` (existing `errorTracking.sourcemaps.debugId: true` is also valid) |
+| Installing `@datadog/*-plugin@<3.3.0` | `2.x` ignores env keys; `3.0–3.2` do not support top-level `sourcemaps.debugId` | Upgrade to `@datadog/<bundler>-plugin@^3.3.0` |
+| Installing `@datadog/datadog-ci@<5.24.0` | `sourcemaps inject` is unavailable before `5.24.0` | Upgrade to `@datadog/datadog-ci@^5.24.0` |
 | Overwriting `'hidden'` / `'hidden-source-map'` | Exposes `sourceMappingURL` publicly | Keep existing hidden sourcemap settings |
 | Pointing `datadog-ci` at `.next` instead of `<distDir>/static` | Misses client chunks or scans server files | Target `<distDir>/static` (`.next/static` by default) |
 | Relying on `dryRun: true` for safe testing | Some versions upload anyway if key is set | Test with `env -u DATADOG_API_KEY -u DD_API_KEY <build command>` |
@@ -164,7 +167,7 @@ View: https://<APP_HOST>/source-code/setup/sourcemaps (and https://<APP_HOST>/er
 
 - [ ] Target app located (root or `apps/*` / `packages/*`) and bundler version checked
 - [ ] No `service`, `releaseVersion`, or `minifiedPathPrefix` added or required
-- [ ] `@datadog/<bundler>-plugin@^3` or `@datadog/datadog-ci` in `devDependencies`
+- [ ] `@datadog/<bundler>-plugin@^3.3.0` or `@datadog/datadog-ci@^5.24.0` in `devDependencies` (verified `>= 3.3.0` / `>= 5.24.0`)
 - [ ] Source map emission enabled (`'hidden'` / `'hidden-source-map'` preserved)
 - [ ] Plugin registered first with `sourcemaps: { debugId: true, upload: Boolean(process.env.DATADOG_API_KEY || process.env.DD_API_KEY) }`, or Next.js/CLI esbuild chained with `datadog-ci sourcemaps inject` + gated `upload --debug-id`
 - [ ] No API keys committed or written to `.env` files; CI/deploy secret target reported
