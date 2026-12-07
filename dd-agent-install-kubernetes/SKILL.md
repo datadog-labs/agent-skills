@@ -395,18 +395,25 @@ kubectl get datadogagents -A
 helm list -A | grep -i datadog
 ```
 
-Read a live resource or release without printing keys. Run the block as one command: the filter
-replaces API key, app key and token values with `<redacted>`, also in `env` entries such as
-`DD_API_KEY`, and keeps every other line.
+Read a live resource or release without printing keys. Run the block as one command. The filter
+replaces the values of API keys, app keys, tokens, `key:` fields and additional endpoints with
+`<redacted>`, also in `env` entries such as `DD_API_KEY` and in multi-line values, and keeps every
+other line. It matches by name, so do not repeat a printed value that still looks like a key.
 
 ```bash
 redact_keys() {
   awk '
-    /last-applied-configuration/ { next }
-    key_env && /^[ -]*value:/ { sub(/value:.*/, "value: <redacted>") }
-    { key_env = 0; line = tolower($0) }
-    line ~ /name: *"?dd_[a-z_]*(api_key|app_key|token)/ { key_env = 1 }
-    line ~ /(api[_-]?key|app[_-]?key|token)[^:]*: *[^ ]/ && line !~ /existingsecret/ { sub(/:.*/, ": <redacted>") }
+    function depth(s) { match(s, /^[ -]*/); return RLENGTH }
+    BEGIN { hide = -1 }
+    hide >= 0 && (/^ *$/ || depth($0) > hide) { next }
+    { hide = -1; line = tolower($0) }
+    line ~ /last-applied-configuration/ { hide = depth($0); next }
+    key_env && /^[ -]*value:/ { secret = 1 }
+    { key_env = 0 }
+    line ~ /name: *"?dd_[a-z_]*(api_key|app_key|token|additional_endpoints)/ { key_env = 1 }
+    line ~ /(api[_-]?key|app[_-]?key|token)[^:]*: *[^ ]/ && line !~ /existingsecret/ { secret = 1 }
+    line ~ /^[ -]*key: *[^ ]/ || line ~ /additional_endpoints[^:]*:/ { secret = 1 }
+    secret { sub(/:.*/, ": <redacted>"); hide = depth($0); secret = 0 }
     { print }'
 }
 kubectl get datadogagent <NAME> -n <NAMESPACE> -o yaml | redact_keys
