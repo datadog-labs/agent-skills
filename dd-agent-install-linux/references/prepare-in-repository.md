@@ -168,8 +168,8 @@ installed first.
 ### Ansible
 
 Add two tasks to the playbook that provisions the hosts, before any application task. Put each
-variable from `<VARS>` on its own line that ends in ` \`. Keep `no_log: true` on the install task:
-its `environment` carries the API key, which `-v` output and failure output would otherwise print.
+variable from `<VARS>` on its own line that ends in ` \`. Tell the user not to run this play with
+`-vvv`: Ansible then prints the task's environment, API key included, and `no_log` does not hide it.
 
 ```yaml
 - name: Check if Datadog Agent is already installed
@@ -184,7 +184,6 @@ its `environment` carries the API key, which `-v` output and failure output woul
     DD_SITE=<site> \
     bash -c "$installer"
   become: true
-  no_log: true
   environment:
     DD_API_KEY: "{{ lookup('env', 'DD_API_KEY') }}"
   when: dd_agent_status.rc != 0
