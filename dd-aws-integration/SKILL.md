@@ -116,7 +116,7 @@ wrong org. The AWS side needs no manual sign-in: `setup`'s credential step estab
 verifies it (browser sign-in via `aws login` when no usable credentials exist, account-matched
 against `--account`).
 
-## Phase 1: Determine Scope and Options
+## Phase 1: Determine Scope
 
 Settle everything in **two** `AskUserQuestion` calls (a third only on the terraform-mode branch
 below). A question allows two to four options and adds a free-text **Other** choice
@@ -148,8 +148,7 @@ picks), or choose Other and type a comma-separated list. The full menu (`elbv2`,
 `cloudfront`, `rds`, `route53`, `waf`, ...) is what `GET /api/v2/integration/aws/logs/services`
 returns for this org; the script validates the chosen names against it. In both modes an empty
 list is a legitimate answer - the forwarder deploys without autosubscription and the user
-subscribes log groups later - but confirm the cost note before running setup. (There are no log
-filters in the quickstart; the forwarder has none.)
+subscribes log groups later - but confirm the cost note before running setup.
 
 ```bash
 python3 -I -B <skill>/scripts/aws.py discover
@@ -283,7 +282,7 @@ file, then run `plan` / `apply`. If the state already holds the integration's ro
 keep their existing names: both force replacement, and renaming destroys the role Datadog is
 assuming.
 
-## Phase 3: Confirm and Apply
+## Phase 3: Confirm and Apply (Terraform mode only)
 
 **Quickstart mode:** `setup --mode quickstart` already ran everything - the stack was created,
 waited to `CREATE_COMPLETE`, and the registration POST succeeded. There is no saved plan to
