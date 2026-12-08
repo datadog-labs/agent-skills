@@ -23,9 +23,9 @@ pup auth status
 
 - `authenticated: true` → use the reported `site`. The organization in the
   response is where the account will be registered. If it may not be the
-  intended one, have the user run `pup auth login` and select the organization
-  in the browser flow; do not ask them to type an organization name or an org
-  UUID.
+  intended one, have the user run `DD_SITE=<site> pup auth login` and pick the
+  organization in the browser flow; do not ask them to type an organization
+  name or an org UUID.
 - `pup` is missing → ask before installing it:
   `brew tap datadog-labs/pack && brew install datadog-labs/pack/pup` (macOS or
   Linux with Homebrew),
@@ -64,9 +64,11 @@ curl -fsSLO "https://github.com/DataDog/pup/releases/download/v${VERSION}/pup_${
 curl -fsSLO "https://github.com/DataDog/pup/releases/download/v${VERSION}/pup_${VERSION}_checksums.txt" &&
 grep "pup_${VERSION}_Linux_x86_64.tar.gz$" "pup_${VERSION}_checksums.txt" | sha256sum -c - &&
 tar -xzf "pup_${VERSION}_Linux_x86_64.tar.gz" &&
-sudo install -m 0755 ./pup /usr/local/bin/pup &&
-pup auth login
+sudo install -m 0755 ./pup /usr/local/bin/pup
 ```
+
+Then have the user run `DD_SITE=<site> pup auth login` themselves; do not run
+the login on their behalf.
 
 ## Python 3.9 or later is on PATH
 
@@ -80,8 +82,12 @@ python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || echo "NEED pytho
 On Windows, in PowerShell:
 
 ```powershell
-python -c "import sys; sys.exit(sys.version_info < (3, 9))"
-if ($LASTEXITCODE -ne 0) { "NEED python 3.9 or later" }
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+  "NEED python 3.9 or later"
+} else {
+  python -c "import sys; sys.exit(sys.version_info < (3, 9))"
+  if ($LASTEXITCODE -ne 0) { "NEED python 3.9 or later" }
+}
 ```
 
 If Python 3.9 or later is not found, ask the user to install it and stop.
