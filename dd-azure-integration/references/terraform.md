@@ -1,189 +1,137 @@
 # Azure integration Terraform template
 
-The standalone configuration to emit when the user has no existing Terraform project. When they do,
-take only the resources below the `provider` blocks and add them to what they already have.
+The standalone configuration lives in **`references/terraform.tf.template`** (same directory as this
+file). It defines the app registration and its rotating client secret, the service principal, the
+Monitoring Reader assignments for subscriptions and management groups, the full Microsoft Graph
+permission set, the optional Security Reader assignments (CSPM), and the `datadog_integration_azure`
+registration.
 
-Placeholders to replace before writing the file:
+## Contents
+
+- **Filling it in** — the placeholder table, and the deterministic (`azure.py generate`) vs by-hand paths
+- **Variants** — subscriptions only, management groups only, CSPM, host filters, extending an existing
+  project, remote backend
+- **Automated log forwarding (LFO)** — what `--enable-log-forwarding` writes (`datadog-lfo.tf`, the
+  pinned ARM template), and the by-hand substitution table
+- **Secretless auth** — the recommended flow: the federated identity credential, where its
+  issuer and subject come from, and when the client-secret variant still applies
+
+## Filling it in
+
+**Deterministic path (preferred):** `scripts/azure.py generate` substitutes the placeholders and
+applies the right variant. See the SKILL.md "Generate" phase for the exact invocation.
+
+**By hand** (no-shell environments, or a variant the script does not cover): read the template and
+substitute every placeholder yourself:
 
 | Placeholder | Source |
 |---|---|
-| `<USER_SUBSCRIPTION_IDS>` | Phase 1 - a **complete HCL list**, e.g. `["sub-a", "sub-b"]`. Never a bare comma-separated fragment: the placeholder replaces the whole expression, brackets included |
-| `<USER_MANAGEMENT_GROUP_NAMES>` | Phase 1 - a complete HCL list, e.g. `["mg-root"]`, or `[]` when none |
 | `<TENANT_ID>` | Phase 1 - the Entra tenant ID. Both providers are pinned to it so a guest/multi-tenant login cannot create the app in a different tenant than the one you checked for duplicates |
-| `<DD_SITE>` | Phase 0 (`DD_SITE`) |
-
-```hcl
-# No root variables hold the Datadog keys. The provider reads them from DD_API_KEY and DD_APP_KEY in the
-# environment, so there is nothing for Terraform to record: no variable value in state, none in a saved
-# plan, and no `-var=` on any command line. This also means an existing project needs no variable changes.
-
-locals {
-  tenant_id              = "<TENANT_ID>"
-  azure_subscription_ids = <USER_SUBSCRIPTION_IDS>
-  management_group_names = <USER_MANAGEMENT_GROUP_NAMES>
-  # The full set Datadog requires; do not trim it. Source of truth:
-  # https://docs.datadoghq.com/integrations/guide/azure-graph-api-permissions/
-  graph_api_permissions = [
-    "AdministrativeUnit.Read.All",
-    "Application.Read.All",
-    "AuditLog.Read.All",
-    "Directory.Read.All",
-    "Domain.Read.All",
-    "Group.Read.All",
-    "Policy.Read.All",
-    "PrivilegedAssignmentSchedule.Read.AzureADGroup",
-    "PrivilegedEligibilitySchedule.Read.AzureADGroup",
-    "RoleManagement.Read.All",
-    "User.Read.All",
-  ]
-  datadog_site = "<DD_SITE>"
-}
-
-terraform {
-  required_providers {
-    datadog = { source = "DataDog/datadog", version = ">=3.61.0" }
-    azurerm = { source = "hashicorp/azurerm" }
-    azuread = { source = "hashicorp/azuread" }
-    time    = { source = "hashicorp/time" }
-  }
-}
-
-# Both providers are pinned to the tenant gathered in Phase 1. Without this, the az CLI's *current*
-# tenant wins, which for a guest or multi-tenant login is not necessarily the tenant you checked.
-provider "azurerm" {
-  features {}
-  tenant_id       = local.tenant_id
-  subscription_id = local.azure_subscription_ids[0]
-}
-
-provider "azuread" {
-  tenant_id = local.tenant_id
-}
-
-provider "datadog" {
-  # api_key and app_key are intentionally omitted: the provider picks them up from DD_API_KEY and
-  # DD_APP_KEY. api_url is not a secret, so it stays explicit.
-  api_url = "https://api.${local.datadog_site}"
-}
-
-# Create the App Registration
-resource "azuread_application" "datadog_app" {
-  display_name = "datadog-azure-integration-tf"
-
-  # Required when API access is managed by the separate azuread_application_api_access resource below:
-  # without it, later plans fight over required_resource_access and can revoke the Graph permissions.
-  # https://registry.terraform.io/providers/hashicorp/azuread/latest/docs/resources/application_api_access
-  lifecycle {
-    ignore_changes = [required_resource_access]
-  }
-}
-
-resource "time_rotating" "secret_rotation_duration" {
-  rotation_days = 365
-}
-
-resource "azuread_application_password" "datadog_app_password" {
-  application_id = azuread_application.datadog_app.id
-  display_name   = "rbac"
-  start_date     = time_rotating.secret_rotation_duration.id
-  end_date       = timeadd(time_rotating.secret_rotation_duration.id, "8760h") # 1 year
-}
-
-resource "azuread_service_principal" "datadog_sp" {
-  client_id = azuread_application.datadog_app.client_id
-}
-
-# Assign the Monitoring Reader role to each subscription
-resource "azurerm_role_assignment" "monitoring_reader_subscription" {
-  for_each             = toset(local.azure_subscription_ids)
-  scope                = "/subscriptions/${each.value}"
-  role_definition_name = "Monitoring Reader"
-  principal_id         = azuread_service_principal.datadog_sp.object_id
-}
-
-# Assign the Monitoring Reader role to each management group
-resource "azurerm_role_assignment" "monitoring_reader_management_group" {
-  for_each             = toset(local.management_group_names)
-  scope                = "/providers/Microsoft.Management/managementGroups/${each.value}"
-  role_definition_name = "Monitoring Reader"
-  principal_id         = azuread_service_principal.datadog_sp.object_id
-}
-
-# Graph API Permissions
-data "azuread_application_published_app_ids" "well_known" {}
-
-data "azuread_service_principal" "msgraph" {
-  client_id = data.azuread_application_published_app_ids.well_known.result.MicrosoftGraph
-}
-
-resource "azuread_application_api_access" "msgraph_api_access" {
-  application_id = azuread_application.datadog_app.id
-  api_client_id  = data.azuread_application_published_app_ids.well_known.result.MicrosoftGraph
-  role_ids       = [for permission in local.graph_api_permissions : data.azuread_service_principal.msgraph.app_role_ids[permission]]
-}
-
-resource "azuread_app_role_assignment" "grant_entra_consent" {
-  for_each            = toset(local.graph_api_permissions)
-  app_role_id         = data.azuread_service_principal.msgraph.app_role_ids[each.value]
-  principal_object_id = azuread_service_principal.datadog_sp.object_id
-  resource_object_id  = data.azuread_service_principal.msgraph.object_id
-}
-
-# Datadog Azure Integration
-resource "datadog_integration_azure" "datadog_integration" {
-  depends_on = [
-    azurerm_role_assignment.monitoring_reader_subscription,
-    azurerm_role_assignment.monitoring_reader_management_group,
-    azuread_application_api_access.msgraph_api_access,
-    azuread_app_role_assignment.grant_entra_consent,
-  ]
-
-  tenant_name   = local.tenant_id
-  client_id     = azuread_application.datadog_app.client_id
-  client_secret = azuread_application_password.datadog_app_password.value
-
-  automute                    = true
-  metrics_enabled             = true
-  custom_metrics_enabled      = true
-  usage_metrics_enabled       = true
-  metrics_enabled_default     = true
-  resource_collection_enabled = true
-  cspm_enabled                = false
-  resource_provider_configs   = []
-  host_filters                = ""
-  app_service_plan_filters    = ""
-  container_app_filters       = ""
-}
-```
+| `<SUBSCRIPTION_IDS>` | Phase 1 - a **complete HCL list** of the subscriptions to monitor directly, e.g. `["sub-a", "sub-b"]`, or `[]` when scope is management groups only. Never a bare comma-separated fragment: the placeholder replaces the whole expression, brackets included |
+| `<MANAGEMENT_GROUP_NAMES>` | Phase 1 - a complete HCL list, e.g. `["mg-root"]`, or `[]` when none |
+| `<PROVIDER_SUBSCRIPTION_ID>` | Provider authentication only (the `azurerm` provider needs one subscription ID); it gets **no** role assignment. Default: the first monitored subscription; for management-group-only scope use one from inside the groups |
+| `<DD_SITE>` | the confirmed site (`DD_SITE`, from setup's keys step) |
+| `<CSPM_ENABLED>` | `true` only when CSPM is wanted; `false` otherwise |
+| `<HOST_FILTERS>` | comma-separated tag list (e.g. `env:prod,team:core`), empty when monitoring everything. Escape `\` and `"` when substituting by hand |
+| `<FED_ISSUER>` / `<FED_SUBJECT>` | secretless auth only: the OIDC issuer and subject from the Azure integration tile's Terraform + Secretless Auth dialog - per-org values, never guessed. The audience is fixed: `api://AzureADTokenExchange` |
 
 ## Variants
 
 - **Subscriptions only (no management groups).** Set `management_group_names = []` and delete the
-  `azurerm_role_assignment.monitoring_reader_management_group` resource and its `depends_on` entry.
-- **Management groups only.** Keep `azure_subscription_ids` populated with at least one subscription
-  from inside one of those groups - the `azurerm` provider requires a subscription ID even when every
-  role assignment is at group scope. Datadog discovers the rest of the group's subscriptions itself.
-- **Cloud Security posture.** Set `cspm_enabled = true` to add security posture scanning. It needs the
-  `Security Reader` role in addition to `Monitoring Reader`; add a second `azurerm_role_assignment`
-  per scope if the user wants it.
-- **Host filters.** `host_filters` takes a comma-separated tag list (e.g. `"env:prod,team:core"`) to
-  restrict which VMs are monitored. Leave `""` to monitor everything.
-- **Secretless auth (Preview) - the direction to prefer, but not shippable from this template yet.**
-  This is Azure's equivalent of the keyless models AWS and GCP use (role assumption and service-account
-  impersonation): with it, no secret is minted at all, so nothing secret reaches state.
-  As written today it cannot be used here.
-  `datadog_integration_azure` accepts `secretless_auth_enabled = true`, where Datadog authenticates with
-  federated workload identity instead of a client secret, and nothing secret reaches state. The catch: the
-  federated credential must exist **on the app registration being registered**, and this template creates a
-  brand-new `azuread_application` that has none - so flipping the flag alone yields an integration that
-  cannot authenticate. Making it work means either provisioning
-  `azuread_application_federated_identity_credential` with Datadog's issuer and subject values (this skill
-  does not carry them), or replacing the new application and service-principal resources with references to
-  an existing app that already holds the credential. Both are beyond this template: tell the user secretless
-  exists and is the better end state, point at
-  [the provider docs](https://registry.terraform.io/providers/DataDog/datadog/latest/docs/resources/integration_azure),
-  and do not half-apply it. The specific gap is the federated credential's **issuer, subject, and audience**:
-  those are not published in the provider docs, the Azure integration docs, or the Azure portal setup guide
-  as of this writing, so they have to come from Datadog. If the user already has secretless enabled on an
-  existing app registration, prefer that app over creating a new one - that is the one case where this path
-  works today.
+  `azurerm_role_assignment.monitoring_reader_management_group` resource **and** its entry in the
+  `datadog_integration_azure` `depends_on` list. `generate` does both when no management groups are
+  given.
+- **Management groups only.** Set `azure_subscription_ids = []` and delete the
+  `azurerm_role_assignment.monitoring_reader_subscription` resource and its `depends_on` entry; set
+  `provider_subscription_id` to a subscription from inside one of the groups (the `azurerm` provider
+  requires one even when every role assignment is at group scope). Datadog discovers the group's
+  subscriptions itself.
+- **Cloud Security posture (CSPM).** Set `cspm_enabled = true` and keep the two
+  `security_reader_*` role assignments (`Security Reader` in addition to `Monitoring Reader`).
+  Without CSPM, delete both Security Reader blocks - `generate --cspm` keeps them, otherwise they
+  are dropped.
+- **Host filters.** `host_filters` restricts which VMs are monitored; leave `""` to monitor everything.
+- **Secretless auth (the recommended flow).** `--secretless --fed-issuer <ISSUER> --fed-subject <SUBJECT>`: the `azuread_application_federated_identity_credential` replaces the client secret, the password and `time_rotating` resources are dropped, and `secretless_auth_enabled = true` replaces `client_secret`. Not supported on the government sites or Azure sovereign clouds; there the client-secret variant applies.
+- **Extending an existing project.** Add the `locals` block (the resources reference it) and the
+  resources below the `provider` blocks to the existing project, plus any `required_providers`
+  entries it is missing - do not regenerate providers, variables, or terraform blocks that already
+  exist. `generate --resources-only` emits exactly that form; put it in a new file such as
+  `datadog-azure-integration.tf`. Check the existing providers pin the same tenant and site first
+  (see SKILL.md Phase 2).
+- **Remote backend.** The template carries no backend block by default (local state); the
+  `generate --backend-*` flags embed the `backend "azurerm"` block (see SKILL.md Phase 1 for the
+  gate and Phase 2 for the provisioning). Substituting by hand: add the
+  same block inside `terraform {}` - `resource_group_name`, `storage_account_name`,
+  `container_name`, `key`, `use_azuread_auth = true`, and the tenant/subscription
+  pinned - never a storage access key. Add it only once the backend decision is settled; while
+  it is open, keep the block commented out or absent and ask first - placeholder values such as
+  `<BACKEND_RESOURCE_GROUP>` leave the written config unusable and bake the unresolved decision
+  into `main.tf`.
+
+## Automated log forwarding (LFO) - optional, same onboarding
+
+With `--enable-log-forwarding`, `generate` writes two extra files next to the integration
+configuration (and refuses the flag on sites the product does not support):
+
+- **`datadog-lfo.tf`** - rendered from `references/lfo.tf.template`: a sensitive
+  `lfo_datadog_api_key` variable, the `lfo_*` locals, and a single
+  `azurerm_management_group_template_deployment` ordered after the integration registration.
+  It reuses the project's existing `azurerm` provider - no terraform/provider blocks of its own,
+  so it composes with the standalone configuration and with `--resources-only` alike. The locals
+  are `lfo_`-prefixed to never collide with the integration's.
+- **`lfo-azuredeploy.json`** - Datadog's own ARM template, fetched at the pinned upstream commit
+  (`azure-logging_install-v0.1.19`, `bb854e5`) and SHA-256-verified before it is written; a
+  mismatch or download failure is a hard stop. The wrapper deliberately does **not** reimplement
+  the control plane as Terraform resources: Datadog's template is the product, and a wrapper
+  cannot drift while a copy would.
+
+Substituting by hand (no-shell environments): fill the placeholders from Phase 1 the same way -
+`<LFO_MANAGEMENT_GROUP_ID>` becomes
+`/providers/Microsoft.Management/managementGroups/<name>` (root group name = tenant ID),
+`<LFO_LOCATION>` the control-plane region, `<LFO_CONTROL_PLANE_SUBSCRIPTION_ID>` /
+`<LFO_RESOURCE_GROUP>` the control plane's home, `<LFO_MONITORED_SUBSCRIPTIONS>` a complete HCL
+list of subscriptions to forward from, `<LFO_TAG_FILTERS>` the tag filter string, and
+`<LFO_PII_RULES_LINES>` a complete HCL list with **one YAML line of the scrubber rules per
+string** (the param joins them with newlines). The API key is deliberately NOT a placeholder: it
+arrives as the variable's value via `TF_VAR_lfo_datadog_api_key` at plan/apply time.
+`<LFO_TAG_FILTERS>` and `<LFO_PII_RULES_LINES>` are normally **empty** - requirements gathering
+asks no filtering question; everything in every forward-from subscription is forwarded,
+unfiltered and unredacted, unless the user asked for filters or scrubber rules.
+
+Two semantics that differ from the installer script path (the dd-azure-log-forwarding skill):
+updates here are redeployments - the ARM template extends an existing forwarder's scope, and
+because the parameters are Terraform locals, every change shows in the plan instead of the
+installer's omit-means-wipe behavior on tag filters. Teardown, however, is not
+`terraform destroy`: destroying the deployment resource removes the record, not the created
+control plane - use the uninstall script.
+
+## Secretless auth - the recommended flow
+
+Azure's equivalent of the keyless models AWS and GCP use (role assumption and service-account
+impersonation): an `azuread_application_federated_identity_credential` on the app registration
+trusts Datadog's OIDC identity, and `datadog_integration_azure` registers with
+`secretless_auth_enabled = true` and no client secret at all - no secret is minted, so nothing
+secret reaches state and the 1-year rotation problem disappears.
+`generate --secretless --fed-issuer <ISSUER> --fed-subject <SUBJECT>` renders exactly this
+variant: the federated credential replaces `azuread_application_password` and `time_rotating`, the
+credential joins the integration's `depends_on`, and `client_secret` is replaced by
+`secretless_auth_enabled = true`.
+
+The **issuer** and **subject** are per-org values - copy both from the Azure integration tile's
+**+ Add New App registration → Terraform → Secretless Auth** dialog (an existing app registration:
+its **General** tab → **Set Up Secretless Auth**), and never guess or hardcode them; the audience is
+fixed, `api://AzureADTokenExchange`. Requires the `azuread` provider (>= 3.7.0). Not supported on
+the government sites (`ddog-gov.com`, `us2.ddog-gov.com`) or Azure sovereign clouds - there, and
+for an existing registration still rotating a secret, the client-secret variant of this template
+applies unchanged.
+
+An existing integration can also migrate in place from the tile (**Set Up Secretless Auth**, via
+Azure CLI / Terraform / Azure Portal; on success Datadog removes the client secret server-side) -
+but for a Terraform-managed registration prefer the variant switch: re-render with `--secretless`,
+and the plan shows the password and rotation resources being destroyed.
+
+Substituting by hand (no-shell environments): fill `<FED_ISSUER>` and `<FED_SUBJECT>` from the same
+dialog, keep the `api://AzureADTokenExchange` audience literal, and drop the
+`azuread_application_password` and `time_rotating` blocks and the `client_secret` line. Sources:
+[Getting Started with Azure](https://docs.datadoghq.com/getting_started/integrations/azure/) and
+the [secretless announcement](https://www.datadoghq.com/blog/azure-secretless-authentication/).
