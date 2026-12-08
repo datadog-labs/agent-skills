@@ -3,9 +3,12 @@
 
 Shared files are vendored rather than fetched at run time because
 ai-setup-cli's fetchAgentSkill builds every URL as
-`<base>/<skill-name>/<file>` and rejects a skill name containing a slash,
-so a top-level directory is unreachable. Vendoring also keeps
-`pup setup` and a bare agent working offline.
+`<base>/<skill-name>/<file>` and rejects a skill name containing a slash
+(ai-setup-cli src/lib/ProductConfig.ts:1261), so a top-level directory is
+unreachable. Vendoring also keeps `pup setup` and a bare agent working
+offline.
+
+Sync never deletes a copy dropped from the manifest; remove those by hand.
 
 Usage:
   sync.py                  # write the copies
