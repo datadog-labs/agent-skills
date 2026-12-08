@@ -1,0 +1,54 @@
+# Datadog automated Azure log forwarding (LFO) - written only when log forwarding is enabled, into
+# the same directory as the integration configuration: this file reuses that project's azurerm
+# provider and orders itself after the integration registration. The control plane itself is
+# deployed by Datadog's own ARM template (lfo-azuredeploy.json, fetched at a pinned upstream commit
+# and SHA-256-verified by scripts/azure.py generate) - this wrapper only carries the parameters, so
+# an evolving LFO product never drifts a hand-maintained Terraform reimplementation.
+
+variable "lfo_datadog_api_key" {
+  type        = string
+  sensitive   = true
+  description = "Datadog API key the LFO control plane forwards with. Supplied through TF_VAR_lfo_datadog_api_key by scripts/azure.py plan/apply - never on a command line, never a value in a .tf or .tfvars file. It IS recorded in Terraform state and in the saved plan (sensitive redacts display, not state); the Phase 1 encrypted remote backend gate exists for exactly this class of value."
+}
+
+locals {
+  # The ARM template is a management-group-scoped deployment (its nested deployments create the
+  # control plane and the per-subscription forwarders). The root management group's ID is the
+  # tenant ID; deploying through it needs deployment rights at that scope.
+  lfo_management_group_id           = "<LFO_MANAGEMENT_GROUP_ID>"
+  # One region for the deployment metadata and the control plane, close to where logs are generated.
+  lfo_location                      = "<LFO_LOCATION>"
+  lfo_control_plane_subscription_id = "<LFO_CONTROL_PLANE_SUBSCRIPTION_ID>"
+  lfo_control_plane_resource_group  = "<LFO_RESOURCE_GROUP>"
+  # Subscriptions whose resources get log forwarding. Independent of the integration's monitored
+  # scope: a subset or superset is fine.
+  lfo_monitored_subscriptions       = <LFO_MONITORED_SUBSCRIPTIONS>
+  # Optional resource tag filters, e.g. "datadog:true,env:prod" - empty forwards everything.
+  lfo_resource_tag_filters          = "<LFO_TAG_FILTERS>"
+  # Optional PII scrubber rules, one YAML line per list entry - empty disables redaction.
+  lfo_pii_scrubber_rules_lines      = <LFO_PII_RULES_LINES>
+  lfo_datadog_site                  = "<LFO_DATADOG_SITE>"
+}
+
+resource "azurerm_management_group_template_deployment" "datadog_log_forwarding" {
+  name                = "datadog-lfo"
+  location            = local.lfo_location
+  management_group_id = local.lfo_management_group_id
+  template_content    = file("${path.module}/lfo-azuredeploy.json")
+
+  parameters_content = jsonencode({
+    monitoredSubscriptions        = { value = join(",", local.lfo_monitored_subscriptions) }
+    controlPlaneLocation          = { value = local.lfo_location }
+    controlPlaneSubscriptionId    = { value = local.lfo_control_plane_subscription_id }
+    controlPlaneResourceGroupName = { value = local.lfo_control_plane_resource_group }
+    datadogApiKey                 = { value = var.lfo_datadog_api_key }
+    datadogSite                   = { value = local.lfo_datadog_site }
+    resourceTagFilters            = { value = local.lfo_resource_tag_filters }
+    piiScrubberRules              = { value = join("\n", local.lfo_pii_scrubber_rules_lines) }
+  })
+
+  # The LFO does not technically need the integration, but onboarding should register the
+  # integration first; extending an existing project, adjust the reference to that project's
+  # integration resource if it carries a different name.
+  depends_on = [datadog_integration_azure.datadog_integration]
+}
