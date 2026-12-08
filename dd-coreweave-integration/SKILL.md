@@ -37,8 +37,8 @@ curl -fsSL -O --output-dir "<SKILL_DIR>/scripts" \
 
 Read `_shared/references/pup-preflight.md` in full and carry out every check
 in it before going further. It covers the Government-site stop, pup
-installation and authentication, the pup version floor, and the `python3`
-check. It is shared with the other pup skills, and the installer places it
+installation and authentication, the pup version floor, the `python3` check,
+and the confirmation of the logged-in Datadog org. It is shared with the other pup skills, and the installer places it
 with this file.
 
 If it was not installed, fetch it instead and follow it:

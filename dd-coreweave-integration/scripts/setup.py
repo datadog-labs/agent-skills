@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 # `python -I` drops the script's folder from sys.path; add it back for the
-# shared modules vendored next to this file.
+# shared modules the installer places next to this file from `_shared/scripts/`.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _accounts import accounts_status, existing_account  # noqa: E402
 from _credentials import Vendor, credential_helper, prompt_for_token  # noqa: E402
