@@ -95,6 +95,7 @@
     "./dd-oci-ccm/",
     "./dd-oci-integration/",
     "./dd-openai-onboarding/",
+    "./dd-optimization-recommendations/",
     "./dd-orchestrator/",
     "./dd-pagerduty-onboarding/",
     "./dd-product-recommender/",
