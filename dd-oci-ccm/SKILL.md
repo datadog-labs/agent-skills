@@ -1,6 +1,6 @@
 ---
 name: dd-oci-ccm
-description: Set up Datadog Cloud Cost Management for Oracle Cloud Infrastructure (OCI) by enabling cost collection on an integrated parent tenancy - an API toggle on the existing tenancy integration, with no Terraform, storage buckets, exports or extra IAM policies. Use when the user wants to track their OCI cloud costs or asks to set up Cloud Cost Management for OCI. Does not create the OCI tenancy integration itself and does not provision any infrastructure. Requires an existing Datadog OCI integration; run `dd-oci-integration` first if it is missing.
+description: Set up Datadog Cloud Cost Management for OCI - toggles cost collection on an existing Oracle Cloud tenancy integration through the Datadog API, so OCI costs appear in CCM. No Terraform, storage buckets, exports, or extra IAM policies. Use when the user wants to track their OCI cloud costs, asks to set up a cost export for Datadog on OCI, or asks to set up Cloud Cost Management (CCM) for OCI, even if they don't say "CCM" or "billing". Requires an existing Datadog OCI integration - run `dd-oci-integration` first if missing. Not for creating the OCI integration (use `dd-oci-integration`) or costs from other clouds.
 metadata:
   version: "1.1.0"
   author: datadog-labs
