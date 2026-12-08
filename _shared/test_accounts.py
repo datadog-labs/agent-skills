@@ -19,8 +19,11 @@ def test_existing_account_refuses_an_ambiguous_name():
     rows = [{"name": "prod", "id": "1"}, {"name": "prod", "id": "2"}]
     try:
         _accounts.existing_account(rows, "prod", vendor="CoreWeave")
-    except Exception as error:
+    except _accounts.SetupError as error:
         assert "Multiple Datadog CoreWeave accounts are named prod" in str(error)
+        assert error.reason == "duplicate_datadog_accounts"
+        assert error.recoverable is False
+        assert error.details == {"account_ids": ["1", "2"]}
     else:
         raise AssertionError("an ambiguous account name must be refused")
 

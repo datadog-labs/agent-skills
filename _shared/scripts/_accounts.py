@@ -7,7 +7,8 @@ behind `--list-accounts`. This file is the source of truth: edit it here, and
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from _pup import SetupError, validate_pup
 
