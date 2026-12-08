@@ -32,10 +32,6 @@ HELPER_MESSAGE_LIMIT = 16384
 HELPER_CHALLENGE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
 HELPER_CONNECT_TIMEOUT = 60
 
-# A token with no whitespace. Every integration should narrow this to the
-# credential shape its vendor actually issues.
-ANY_TOKEN = re.compile(r"\S+")
-
 # The process re-executed as the credential helper. The vendored copy of this
 # file sits in the skill's `scripts/` directory, next to the `setup.py` that
 # understands `--credential-helper`.
@@ -49,15 +45,22 @@ class Vendor:
     Everything else in this module was byte-identical across the skills it was
     extracted from; keeping the differences in one object is what makes the
     rest shareable.
+
+    `helper_script` is the one deployment detail here rather than a vendor
+    fact: it is where the per-skill wiring lives, the path of the `setup.py`
+    that the vendored copy of this module re-executes as the helper.
     """
 
     name: str  # "CoreWeave", user-facing, appears in prompts and errors
     slug: str  # "coreweave", argv-safe, appears in helper args and temp paths
     token_url: str  # where the user mints the credential
+    # The only check on the shape of the secret, so it has no default: a
+    # permissive pattern would let a bad credential through to the prompt's
+    # caller and surface as a confusing failure at account registration.
+    token_pattern: re.Pattern[str]
     # "token" for CoreWeave, "admin key" for OpenAI: the noun the error message
     # uses for the credential.
     credential_label: str = "token"
-    token_pattern: re.Pattern[str] = ANY_TOKEN
     helper_script: Path = DEFAULT_HELPER_SCRIPT
 
     def helper_arg(self) -> str:
