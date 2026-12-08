@@ -148,6 +148,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-gcp-log-forwarding \
   --skill dd-instrument-azure-serverless \
   --skill dd-instrument-cloud-run \
+  --skill dd-integration-manage-check \
   --skill dd-instrument-error-tracking \
   --skill dd-instrument-aap \
   --skill dd-github-copilot-onboarding \

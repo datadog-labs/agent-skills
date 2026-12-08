@@ -72,6 +72,7 @@
     "./dd-gcp-log-forwarding/",
     "./dd-instrument-azure-serverless/",
     "./dd-instrument-cloud-run/",
+    "./dd-integration-manage-check/",
     "./dd-instrument-error-tracking/",
     "./dd-instrument-aap/",
     "./dd-github-copilot-onboarding/",
