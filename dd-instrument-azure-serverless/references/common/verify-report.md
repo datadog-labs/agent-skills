@@ -34,7 +34,7 @@ Never claim data is flowing to Datadog. Nothing is sent until the user deploys (
 
 ## Tell the user
 
-1. What changed, file by file.
+1. What changed, file by file, including the `dd_sls_skill` resource tag you added to each app and what it's for: it lets Datadog count the apps this skill set up. Nothing in Datadog depends on it, so they can remove it.
 2. What they still need to do:
    - provide the API key (the variable, parameter, secret, or CI secret name you used), or replace any `<DATADOG_API_KEY>` placeholder. They can create a key at `<app URL>/organization-settings/api-keys`.
    - Windows App Service only: stop the app before deploying the extension and start it again afterwards (the extension doesn't load otherwise).

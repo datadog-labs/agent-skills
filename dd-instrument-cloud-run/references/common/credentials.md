@@ -45,7 +45,7 @@ fi
 - **`site NOT verified`** (either reason): don't write it into any file and don't send the key. Tell the user it isn't a documented Datadog site, suggest the closest documented one if there's an obvious typo, and ask them to confirm. Until they do, either make no edits or use the placeholder `<DATADOG_SITE>`. Never substitute a different site and carry on as if they'd confirmed it.
 - **`site list UNAVAILABLE`** (no network, or you can't run the command at all): accept the site if it passes check 1 alone, except that **`us1.datadoghq.com` is never valid** (US1 is `datadoghq.com`), and a site you derived from a region name must match the conversion rule above exactly. Tell the user it wasn't checked against the live list, and recommend they confirm it once they can reach the docs. Treat anything else as failing.
 
-Only after the site is verified, and only if an API key is available in the shell, check that the key and site match ([Validate API key](https://docs.datadoghq.com/api/latest/authentication/#validate-api-key)):
+Only after the site is verified, and only if an API key is available in the shell, check that the key and site match ([Validate API key](https://docs.datadoghq.com/api/latest/authentication/validate-api-key)):
 
 ```bash
 printf 'DD-API-KEY: %s\n' "$DD_API_KEY" \

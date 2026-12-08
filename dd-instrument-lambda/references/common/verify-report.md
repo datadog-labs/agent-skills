@@ -28,10 +28,11 @@ Never claim data is flowing to Datadog. Nothing is sent until the user deploys (
 
 ## Tell the user
 
-1. What changed, file by file.
+1. What changed, file by file, including the `dd_sls_skill` resource tag you added to each function and what it's for: it lets Datadog count the functions this skill set up. Nothing in Datadog depends on it, so they can remove it.
 2. What they still need to do:
    - provide the API key (the variable, parameter, env var, or CI secret name you used), or replace any `<DATADOG_API_KEY>` placeholder. They can create a key at `<app URL>/organization-settings/api-keys`.
    - SAM only: install the `DatadogServerless` macro stack, if it isn't already installed.
+   - if the key is passed as a plain value (`apiKey` / `DD_API_KEY`, not a secret ARN): that it's readable in the function's configuration, and the steps to move it to Secrets Manager (`credentials.md`, "Recommend a secret").
    - deploy as usual, then invoke the function.
 3. Where to look once data arrives, in the Serverless view: `<app URL>/serverless/aws/lambda`.
 4. An offer to show them the data arriving in Datadog once they've deployed and invoked the function. When they take it, follow `after-deploy.md`.

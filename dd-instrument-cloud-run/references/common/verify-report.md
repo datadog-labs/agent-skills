@@ -31,7 +31,7 @@ Never claim data is flowing to Datadog. Nothing is sent until the user deploys (
 
 ## Tell the user
 
-1. What changed, file by file.
+1. What changed, file by file, including the `dd_sls_skill` label you added to each workload and what it's for: it lets Datadog count the workloads this skill set up. Nothing in Datadog depends on it, so they can remove it.
 2. What they still need to do:
    - provide the API key (the variable, Secret Manager secret, or CI secret name you used), or replace any `<DATADOG_API_KEY>` placeholder. They can create a key at `<app URL>/organization-settings/api-keys`.
    - Secret Manager only, when the workload reads the key at runtime (a `secretKeyRef` / `value_source` / `--update-secrets` reference): create the secret if needed, and grant `roles/secretmanager.secretAccessor` to the runtime service account. Not when Terraform reads the secret with a data source and passes the value to `datadog_api_key`: then nothing at runtime reads it, and no grant is needed.

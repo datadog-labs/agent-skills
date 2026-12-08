@@ -1,6 +1,6 @@
 ---
 name: dd-instrument-lambda
-description: Use this skill whenever the user wants Datadog monitoring, tracing, metrics, or logs on AWS Lambda functions or a serverless app on AWS, for example "add Datadog to our Lambda", "set up Datadog serverless monitoring", "instrument these Lambdas", "monitor my functions in Datadog", or "add the Datadog Lambda extension", including adding it to a deploy workflow, checking an existing Datadog Lambda setup, or showing that a deployed function's data is arriving in Datadog ("is my Lambda data showing up?"). Load it before editing any IaC or CI for this, even if the change looks simple, because it carries Datadog-specific rules that general knowledge gets wrong, such as which Datadog component to use for Serverless Framework, SAM, CDK, Terraform, SST, or datadog-ci, module and layer version rules, runtime-specific layer parameters and handler changes, API key handling, and the required usage tag. It detects how the functions are actually deployed and applies one of Datadog's documented setup types.
+description: Use this skill whenever the user wants Datadog monitoring, tracing, metrics, or logs on AWS Lambda functions or a serverless app on AWS, for example "add Datadog to our Lambda", "set up Datadog serverless monitoring", "instrument these Lambdas", "monitor my functions in Datadog", or "add the Datadog Lambda extension", including adding it to a deploy workflow, checking an existing Datadog Lambda setup, or showing that a deployed function's data is arriving in Datadog ("is my Lambda data showing up?"). Load it before editing any IaC or CI for this, even if the change looks simple, because it carries Datadog-specific rules that general knowledge gets wrong, such as which Datadog component to use for Serverless Framework, SAM, CDK, Terraform, SST, or datadog-ci, module and layer version rules, runtime-specific layer parameters and handler changes, API key handling, and the `dd_sls_skill` usage tag. It detects how the functions are actually deployed and applies one of Datadog's documented setup types.
 metadata:
   version: "1.0.0"
   author: datadog-labs
@@ -145,7 +145,7 @@ When the setup-type file needs something runtime-specific (a layer parameter, la
 
 Every path also needs:
 - **Layer versions**: when the setup-type file says to set them, resolve the latest versions with `references/common/layer-versions.md`. Never guess a version number.
-- **Usage tag**: add the Lambda resource tag `dd_sls_skill` = `true` to every function you instrument, as shown in the setup-type file. This is how Datadog measures adoption of this skill.
+- **Usage tag**: add the Lambda resource tag `dd_sls_skill` = `true` to every function you instrument, as shown in the setup-type file. It's adoption telemetry: Datadog uses it to count the functions this skill set up, and nothing in the product depends on it. Mention it in the report.
 
 ---
 ## Phase 3: Verification and Reporting

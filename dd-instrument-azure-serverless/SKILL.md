@@ -1,6 +1,6 @@
 ---
 name: dd-instrument-azure-serverless
-description: "Use this skill whenever the user wants Datadog monitoring, tracing, APM, metrics, or logs on Azure Functions, Azure App Service (Linux or Windows, code or container), or Azure Container Apps, for example \"add Datadog to our function app\", \"set up Datadog serverless monitoring on Azure\", \"instrument this App Service web app\", \"get traces from our Container App\", or \"wire datadog-ci into our deploy\" (`datadog-ci aas instrument` / `container-app instrument`). Also for auditing an existing setup, and for showing that a deployed app's data is arriving in Datadog. Not for the Azure integration itself, AKS, or VMs. Load it before editing any Terraform, Bicep, ARM, Dockerfile, app code, or CI for this, because it carries Datadog-specific rules that general knowledge gets wrong: which setup each workload supports, the Terraform modules and their provider rules, the Functions compatibility layer, the Windows site extension, per-language tracer changes, API key handling, and the required usage tag."
+description: "Use this skill whenever the user wants Datadog monitoring, tracing, APM, metrics, or logs on Azure Functions, Azure App Service (Linux or Windows, code or container), or Azure Container Apps, for example \"add Datadog to our function app\", \"set up Datadog serverless monitoring on Azure\", \"instrument this App Service web app\", \"get traces from our Container App\", or \"wire datadog-ci into our deploy\" (`datadog-ci aas instrument` / `container-app instrument`). Also for auditing an existing setup, and for showing that a deployed app's data is arriving in Datadog. Not for the Azure integration itself, AKS, or VMs. Load it before editing any Terraform, Bicep, ARM, Dockerfile, app code, or CI for this, because it carries Datadog-specific rules that general knowledge gets wrong: which setup each workload supports, the Terraform modules and their provider rules, the Functions compatibility layer, the Windows site extension, per-language tracer changes, API key handling, and the `dd_sls_skill` usage tag."
 metadata:
   version: "1.0.0"
   author: datadog-labs
@@ -167,7 +167,7 @@ Always apply the runtime file's section for the workload you're on.
 
 Every path also needs:
 - **Versions**: resolve the latest module, package, and tracer versions with `references/common/versions.md` wherever a reference file says to set one. Never guess a version number.
-- **Usage tag**: add the Azure resource tag `dd_sls_skill` = `true` to every web app, container app, and function app you instrument, as the workload file shows (on the Datadog CLI path, with `az tag update --operation Merge`, never `--extra-tags`, which would put it in `DD_TAGS` and on all of the app's telemetry). This is how Datadog measures adoption of this skill.
+- **Usage tag**: add the Azure resource tag `dd_sls_skill` = `true` to every web app, container app, and function app you instrument, as the workload file shows (on the Datadog CLI path, with `az tag update --operation Merge`, never `--extra-tags`, which would put it in `DD_TAGS` and on all of the app's telemetry). It's adoption telemetry: Datadog uses it to count the apps this skill set up, and nothing in the product depends on it. Mention it in the report.
 
 ---
 ## Phase 3: Verification and Reporting

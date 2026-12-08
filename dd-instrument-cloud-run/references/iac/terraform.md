@@ -11,7 +11,8 @@ Check the `hashicorp/google` provider version constraint (in `required_providers
 | Highest `hashicorp/google` version the constraint allows | Module version |
 |---|---|
 | `7.43.0` or later, including `8.x` | the latest release — look it up with `../common/versions.md` (repo `terraform-google-cloud-run-datadog`), strip the leading `v` |
-| `7.21.x` – `7.42.x` | `2.1.0` |
+| `7.33.x` – `7.42.x` | `2.2.0` |
+| `7.21.x` – `7.32.x` | `2.1.0` |
 | `7.19.x` – `7.20.x` | `2.0.0` |
 | `7.7.x` – `7.18.x` | `1.1.4` |
 | `7.1.x` – `7.6.x` | `1.1.1` |

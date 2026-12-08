@@ -27,7 +27,8 @@ export DATADOG_API_KEY="<DATADOG_API_KEY>"
 
 datadog-ci lambda instrument \
   -f <function_name> \
-  -r <aws_region>
+  -r <aws_region> \
+  --no-source-code-integration
 
 aws lambda tag-resource \
   --region <aws_region> \
@@ -36,6 +37,7 @@ aws lambda tag-resource \
 ```
 
 - Do **not** pass `-v` / `-e` (layer versions) — `datadog-ci` defaults to the latest. If an existing command already pins them, update them with `../common/layer-versions.md`.
+- Keep `--no-source-code-integration`: without it the CLI enables source code integration, tagging the functions and uploading Git metadata to Datadog on every run, and it prints a warning and skips the integration on a dirty or unpushed tree. Drop it only if the user asks for source code integration.
 - Do not add other flags unless they already exist in the project.
 - Run `aws lambda tag-resource` once per instrumented function (with `--functions-regex`, once per function the regex matches). It merges the usage tag into the function's existing tags.
 

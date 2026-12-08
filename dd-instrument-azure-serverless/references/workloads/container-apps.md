@@ -182,6 +182,7 @@ npm install -g @datadog/datadog-ci @datadog/datadog-ci-plugin-container-app
 az login   # or the pipeline's existing azure/login step
 
 export DD_SITE="<DATADOG_SITE>"
+export DATADOG_SITE="<DATADOG_SITE>"   # the CLI prefers DATADOG_SITE over DD_SITE
 export DD_API_KEY="<DATADOG_API_KEY>"
 
 datadog-ci container-app instrument \

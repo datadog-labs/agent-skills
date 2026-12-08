@@ -10,19 +10,34 @@ The construct adds the Datadog layers to the functions you pass it, redirects ha
 
 ## 1. Install the construct library
 
-Add it to the CDK app's dependency manifest with the project's package manager:
+**Pick the construct release from the project's `aws-cdk-lib` version first.** Each major release raises the `aws-cdk-lib` it needs (its `peerDependencies`) and, from 4.0.0, needs Node.js 22 or later. Installing one the project's `aws-cdk-lib` doesn't satisfy fails, or misbehaves when peer checks are bypassed. Read the `aws-cdk-lib` version from the project's lock file or manifest (`package-lock.json` / `package.json`, `requirements.txt`, `go.mod`), and for TypeScript and Python apps the Node.js version the build uses. Then use the newest release whose `aws-cdk-lib` floor and Node.js requirement the project meets. Look them up with `npm view datadog-cdk-constructs-v2@<major> version peerDependencies engines`; the table is a snapshot for when you can't:
+
+| Project's `aws-cdk-lib` | Node.js | Construct release |
+|---|---|---|
+| `2.272.0` or later | 22 or later | **5.6.0** (5.4.0 and later need `^2.272.0`) |
+| `2.269.0` – `2.271.x` | 22 or later | **5.3.0** (needs `^2.269.0`) |
+| `2.264.0` – `2.268.x` | 22 or later | **5.2.0** (needs `^2.264.0`) |
+| `2.261.0` – `2.263.x` | 22 or later | **5.1.0** (5.0.0 and 5.1.0 need `^2.261.0`) |
+| `2.257.0` – `2.260.x` | 22 or later | **4.2.0** (needs `^2.257.0`) |
+| `2.253.0` – `2.256.x` | 22 or later | **4.1.0** (4.0.0 and 4.1.0 need `^2.253.0`) |
+| `2.245.0` – `2.252.x`, or later on Node.js 20 | 20.16 or later | **3.12.0** (needs `^2.245.0`) |
+| older | | an older 3.x whose `peerDependencies` allow it, or tell the user to upgrade `aws-cdk-lib` |
+
+The npm package, the PyPI package and the Go module share version numbers, and the Go module's import path carries the major (`.../ddcdkconstruct/v3`, `/v4`, `/v5`). Pin the release you picked:
 
 | CDK app language | Package | Install |
 |---|---|---|
-| TypeScript | `datadog-cdk-constructs-v2` | `npm install datadog-cdk-constructs-v2 --save-dev` (or the yarn/pnpm/bun equivalent) |
-| Python | `datadog-cdk-constructs-v2` | add to `requirements.txt` / `pyproject.toml`, then install |
-| Go | `github.com/DataDog/datadog-cdk-constructs-go/ddcdkconstruct/v3` | `go get github.com/DataDog/datadog-cdk-constructs-go/ddcdkconstruct/v3` |
+| TypeScript | `datadog-cdk-constructs-v2` | `npm install datadog-cdk-constructs-v2@<VERSION> --save-dev --save-exact` (or the yarn/pnpm/bun equivalent, e.g. `yarn add -D -E`, `pnpm add -D -E`, `bun add -d --exact`) |
+| Python | `datadog-cdk-constructs-v2` | add `datadog-cdk-constructs-v2==<VERSION>` to `requirements.txt` / `pyproject.toml` (or its `requirements.in`), then install |
+| Go | `github.com/DataDog/datadog-cdk-constructs-go/ddcdkconstruct/v<MAJOR>` | `go get github.com/DataDog/datadog-cdk-constructs-go/ddcdkconstruct/v<MAJOR>@v<VERSION>` |
+
+If the project already pins a construct release, keep its major unless its `aws-cdk-lib` now allows a newer one and the user wants the upgrade.
 
 ## 2. Instrument the functions
 
 Create **one** `DatadogLambda` per stack and pass it every function to instrument. If the stack already has a `DatadogLambda` (or more than one), reuse it — consolidate duplicates into one.
 
-Layer versions are **required** by the construct. Resolve them with `../common/layer-versions.md`. Set the extension version once. Then add one library layer prop for each function runtime in the stack, written in the CDK app language's casing (the runtime file's "AWS CDK" row gives all three spellings). Go functions have no library layer prop.
+Set the layer versions you resolve with `../common/layer-versions.md`. Construct 3.x requires them. From 4.2.0 the library layer props are optional and default to the versions bundled with that construct release; set them anyway, so they don't depend on which release gets installed. Set the extension version once. Then add one library layer prop for each function runtime in the stack, written in the CDK app language's casing (the runtime file's "AWS CDK" row gives all three spellings). Go functions have no library layer prop.
 
 CDK app in TypeScript:
 
@@ -56,7 +71,7 @@ CDK app in Go:
 
 ```go
 import (
-	"github.com/DataDog/datadog-cdk-constructs-go/ddcdkconstruct/v3"
+	"github.com/DataDog/datadog-cdk-constructs-go/ddcdkconstruct/v<MAJOR>" // the major you picked
 )
 
 datadogLambda := ddcdkconstruct.NewDatadogLambda(
@@ -73,6 +88,8 @@ datadogLambda.AddLambdaFunctions(&[]interface{}{<LAMBDA_FUNCTIONS>}, nil)
 
 - `site` / `apiKey` — from `../common/credentials.md`. If the project already uses a Secrets Manager ARN, use `apiKeySecretArn` / `api_key_secret_arn` / `ApiKeySecretArn` instead. Never both. With a secret ARN, the construct grants each function read access to the secret **only if you pass the stack as the second argument**: `datadogLambda.addLambdaFunctions([...], this)` (TypeScript), `add_lambda_functions([...], self)` (Python), or `AddLambdaFunctions(&[]interface{}{...}, stack)` (Go). Without it, the functions can't read the key and send nothing. If the secret uses a customer-managed KMS key, also add `kms:Decrypt` on that key to each function's role; the construct's grant doesn't cover it.
 - `<LAMBDA_FUNCTIONS>` — the existing function construct variables in that stack.
+
+- **`DD_*` variables a function already sets (construct 5.x).** From 5.0.0 the construct no longer sees variables set on a function before `addLambdaFunctions()` (its `environment` prop or `addEnvironment()`): construct defaults can overwrite them, and its `DD_TAGS` is replaced by the construct's merged tags. If an instrumented function sets a `DD_*` variable (often `DD_TAGS`), move it to `datadogLambda.setEnvironment(<fn>, "<KEY>", "<value>")` / `set_environment(...)` / `SetEnvironment(...)`, called before `addLambdaFunctions()`, keeping its value; a per-function `DD_TAGS` set that way is merged with the construct's `tags`. Leave other variables where they are. With 3.x and 4.x, leave them as they are.
 
 Do not add other construct props unless they already exist.
 

@@ -1,6 +1,6 @@
 ---
 name: dd-instrument-cloud-run
-description: Use this skill whenever the user wants Datadog monitoring, tracing, APM, metrics, or logs on Google Cloud Run services, functions, or jobs, for example "add Datadog to our Cloud Run service", "set up Datadog serverless monitoring on GCP", "instrument this Cloud Run app", "get traces from our Cloud Run functions", "add the Datadog serverless-init sidecar", or "wire datadog-ci into our deploy" (`datadog-ci cloud-run instrument`, not deployment tracking). Also for auditing an existing setup, and for showing that a deployed workload's data is arriving in Datadog. Load it before editing any Terraform, service YAML, Dockerfile, or CI for this, because it carries Datadog-specific rules that general knowledge gets wrong, such as which setup to use for Terraform, YAML deploys, gcloud or source deploys, functions, and jobs, Terraform module and Google provider version rules, the per-language tracer changes the app image needs, API key handling with Secret Manager, and the required usage label.
+description: Use this skill whenever the user wants Datadog monitoring, tracing, APM, metrics, or logs on Google Cloud Run services, functions, or jobs, for example "add Datadog to our Cloud Run service", "set up Datadog serverless monitoring on GCP", "instrument this Cloud Run app", "get traces from our Cloud Run functions", "add the Datadog serverless-init sidecar", or "wire datadog-ci into our deploy" (`datadog-ci cloud-run instrument`, not deployment tracking). Also for auditing an existing setup, and for showing that a deployed workload's data is arriving in Datadog. Load it before editing any Terraform, service YAML, Dockerfile, or CI for this, because it carries Datadog-specific rules that general knowledge gets wrong, such as which setup to use for Terraform, YAML deploys, gcloud or source deploys, functions, and jobs, Terraform module and Google provider version rules, the per-language tracer changes the app image needs, API key handling with Secret Manager, and the `dd_sls_skill` usage label.
 metadata:
   version: "1.0.0"
   author: datadog-labs
@@ -154,7 +154,7 @@ Always apply the runtime file's tracer setup for the setup type you're on (sidec
 
 Every path also needs:
 - **Versions**: resolve the latest tracer, module, and image versions with `references/common/versions.md` wherever a reference file says to set one. Never guess a version number.
-- **Usage label**: add the label `dd_sls_skill` = `true` to every service, function, and job you instrument, as shown in the setup-type file (on the datadog-ci path, a `gcloud run services update --update-labels dd_sls_skill=true` step, never `--extra-tags`, which writes `DD_TAGS` and puts the tag on all of the service's telemetry). This is how Datadog measures adoption of this skill.
+- **Usage label**: add the label `dd_sls_skill` = `true` to every service, function, and job you instrument, as shown in the setup-type file (on the datadog-ci path, a `gcloud run services update --update-labels dd_sls_skill=true` step, never `--extra-tags`, which writes `DD_TAGS` and puts the tag on all of the service's telemetry). It's adoption telemetry: Datadog uses it to count the workloads this skill set up, and nothing in the product depends on it. Mention it in the report.
 
 ---
 ## Phase 3: Verification and Reporting

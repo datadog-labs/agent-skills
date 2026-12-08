@@ -155,13 +155,14 @@ If an IaC tool defines the app, its next apply can remove the app settings the C
 - **A. Add it to the deploy pipeline (recommended for production)**, after the deploy step.
 - **B. Run it once now** against a web app in a dev or test subscription.
 
-Inputs: the subscription ID (`-s`), resource group (`-g`), and app name (`-n`), from the deploy step if possible; otherwise ask. The site and key come from the environment: `DD_SITE` (it defaults to `datadoghq.com`) and `DD_API_KEY`.
+Inputs: the subscription ID (`-s`), resource group (`-g`), and app name (`-n`), from the deploy step if possible; otherwise ask. The site and key come from the environment: the CLI reads the site from `DATADOG_SITE`, then `DD_SITE` (it defaults to `datadoghq.com` when neither is set), and writes it into the app's `DD_SITE` setting, so set both to the verified site: a `DATADOG_SITE` inherited from the shell or CI would otherwise configure the app for the wrong site. The key comes from `DD_API_KEY`.
 
 ```sh
 npm install -g @datadog/datadog-ci @datadog/datadog-ci-plugin-aas
 az login   # or the pipeline's existing azure/login step
 
 export DD_SITE="<DATADOG_SITE>"
+export DATADOG_SITE="<DATADOG_SITE>"   # the CLI prefers DATADOG_SITE over DD_SITE
 export DD_API_KEY="<DATADOG_API_KEY>"
 
 datadog-ci aas instrument \
@@ -182,7 +183,7 @@ az tag update --operation Merge --tags dd_sls_skill=true \
 
 **A. Pipeline.** Add a step after the deploy step, in the same CI file and style. The job must already be signed in to Azure the way the deploy step is (`azure/login`); reuse that. `DD_API_KEY` comes from the CI secret store; tell the user which secret to create. Install `datadog-ci` in the step itself, pinned (`npm install -g @datadog/datadog-ci@<VERSION> @datadog/datadog-ci-plugin-aas@<VERSION>`); use a dev dependency only if the pipeline installs dev dependencies (`npm ci --omit=dev` doesn't), and don't add it to an app's own `package.json` otherwise.
 
-**Windows runners** (`runs-on: windows-*`, Azure Pipelines `vmImage: windows-*`) run steps in PowerShell, where `export` and `\` line continuations fail. Either set `shell: bash` on the step, or put `DD_API_KEY` and `DD_SITE` in the step's `env:` and write the command on one line.
+**Windows runners** (`runs-on: windows-*`, Azure Pipelines `vmImage: windows-*`) run steps in PowerShell, where `export` and `\` line continuations fail. Either set `shell: bash` on the step, or put `DD_API_KEY`, `DD_SITE`, and `DATADOG_SITE` in the step's `env:` and write the command on one line.
 
 **B. One-off.** Show the exact command, run it with `--dry-run` first, and ask for explicit confirmation before running it for real. Tell the user that `datadog-ci aas uninstrument -s … -g … -n …` reverts it.
 

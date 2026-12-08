@@ -12,30 +12,40 @@ Look for the site in this order and use the first one found:
 4. `pup auth status`, if `pup` is installed and authenticated.
 5. Ask the user. Point them to the full, current list of sites at https://docs.datadoghq.com/getting_started/site/. The site is the domain they use to reach Datadog, with any leading `app.` removed.
 
-Don't validate the site against a hard-coded list; Datadog adds sites over time. Normalize it (drop any `https://`, leading `app.`, and trailing `/`).
+Don't validate the site against a hard-coded list; Datadog adds sites over time. Normalize it (lowercase it, and drop any `https://`, leading `app.`, and trailing `/`).
 
 **Turning a region name into a site.** Users often name the region ("US1", "EU", "US5") rather than the site. Convert it with this rule; don't guess:
 - **US1** is `datadoghq.com`. It has **no** region prefix: `us1.datadoghq.com` is not a Datadog site.
 - **EU** or **EU1** is `datadoghq.eu`.
-- **Any other region name** (US3, US5, AP1, AP2, …) is the lowercase name followed by `.datadoghq.com`, for example US5 → `us5.datadoghq.com`.
+- **Any other region name** (US3, US5, AP1, AP2, UK1, …) is the lowercase name followed by `.datadoghq.com`, for example US5 → `us5.datadoghq.com`.
 - **Government** sites use `ddog-gov.com`. Ask rather than guess which one.
 
 A site derived this way still goes through the verification below.
 
-**Verify the site before you use it anywhere, including before writing it into any config.** The site isn't just a label: the Datadog Lambda extension sends the API key to the configured site on every invocation, and the validation call below sends it too. A mistyped or hostile site (for example `datadoghq.co`) would receive the key. This applies whether the site came from the user, the project, or the shell. Fetch the current site list from the docs, without credentials, and require the normalized site to appear in it as an exact hostname. First reject anything that isn't a plain hostname (letters, digits, dots, and hyphens only). Otherwise regex characters in the input, like `|` in `attacker.example/?x=|datadoghq.com`, would match a documented site and send the key to the attacker's host:
+**Verify the site before you use it anywhere, including before writing it into any config.** The site isn't just a label: the Datadog Lambda extension sends the API key to the configured site on every invocation, and the validation call below sends it too. A mistyped or hostile site (for example `datadoghq.co`) would receive the key. This applies whether the site came from the user, the project, or the shell.
+
+A site passes only if both are true:
+1. **It's on one of Datadog's own domains:** exactly `datadoghq.com`, `datadoghq.eu`, or `ddog-gov.com`, or a single regional label in front of one of them (`us5.datadoghq.com`, `us2.ddog-gov.com`), but not `app.`, `api.`, `docs.`, or `www.`, which are hosts on a site rather than sites. This is what keeps other hostnames that appear on the docs page (`github.com`, analytics and CDN domains) from passing. It also rejects anything that isn't a plain lowercase hostname, so regex characters in the input (like `|` in `attacker.example/?x=|datadoghq.com`) can't match.
+2. **It's listed on the docs' site page** as an exact hostname. Fetch it without credentials. This catches regional prefixes that don't exist, like `us1.datadoghq.com` or `us9.datadoghq.com`.
 
 ```bash
-curl -fsSL --compressed --max-time 20 https://docs.datadoghq.com/getting_started/site/ \
-  | { [[ "$DD_SITE" =~ ^[a-zA-Z0-9.-]+$ ]] &&
-      grep -Eq "(^|[^a-zA-Z0-9.-])$(printf '%s' "$DD_SITE" | sed 's/\./\\./g')([^a-zA-Z0-9.-]|$)"; } \
-  && echo "site verified" || echo "site NOT verified"
+if [[ ! "$DD_SITE" =~ ^([a-z0-9][a-z0-9-]*\.)?(datadoghq\.com|datadoghq\.eu|ddog-gov\.com)$ ||
+      "$DD_SITE" =~ ^(app|api|docs|www)\. ]]; then
+  echo "site NOT verified: not a Datadog site domain"
+elif ! page=$(curl -fsSL --compressed --max-time 20 https://docs.datadoghq.com/getting_started/site/); then
+  echo "site list UNAVAILABLE: could not fetch the docs page"
+elif printf '%s' "$page" | grep -E "(^|[^a-zA-Z0-9.-])$(printf '%s' "$DD_SITE" | sed 's/\./\\./g')([^a-zA-Z0-9.-]|$)" > /dev/null; then
+  echo "site verified"
+else
+  echo "site NOT verified: not listed on the docs page"
+fi
 ```
 
-- **Site is in the list:** use it.
-- **Site is not in the list:** don't write it into any file and don't send the key. Tell the user it isn't a documented Datadog site, suggest the closest documented one if there's an obvious typo, and ask them to confirm. Until they do, either make no edits or use the placeholder `<DATADOG_SITE>`. Never substitute a different site and carry on as if they'd confirmed it.
-- **List can't be fetched** (no network): accept the site only if it's on one of Datadog's own domains, meaning exactly `datadoghq.com`, `datadoghq.eu`, or `ddog-gov.com`, or a regional subdomain of one of them (`<region>.datadoghq.com`, `<region>.ddog-gov.com`). **`us1.datadoghq.com` is never valid**: US1 is `datadoghq.com`. A site you derived from a region name must match the conversion rule above exactly. Tell the user it wasn't checked against the live list, and recommend they confirm it once they can reach the docs. Treat anything else as "not in the list".
+- **`site verified`:** use it.
+- **`site NOT verified`** (either reason): don't write it into any file and don't send the key. Tell the user it isn't a documented Datadog site, suggest the closest documented one if there's an obvious typo, and ask them to confirm. Until they do, either make no edits or use the placeholder `<DATADOG_SITE>`. Never substitute a different site and carry on as if they'd confirmed it.
+- **`site list UNAVAILABLE`** (no network, or you can't run the command at all): accept the site if it passes check 1 alone, except that **`us1.datadoghq.com` is never valid** (US1 is `datadoghq.com`), and a site you derived from a region name must match the conversion rule above exactly. Tell the user it wasn't checked against the live list, and recommend they confirm it once they can reach the docs. Treat anything else as failing.
 
-Only after the site is verified, and only if an API key is available in the shell, check that the key and site match ([Validate API key](https://docs.datadoghq.com/api/latest/authentication/#validate-api-key)):
+Only after the site is verified, and only if an API key is available in the shell, check that the key and site match ([Validate API key](https://docs.datadoghq.com/api/latest/authentication/validate-api-key)):
 
 ```bash
 printf 'DD-API-KEY: %s\n' "$DD_API_KEY" \
@@ -71,6 +81,13 @@ Choose in this order:
    - Terraform: a `sensitive = true` input variable
    - datadog-ci: the `DATADOG_API_KEY` environment variable (a CI secret in pipelines)
 3. If the project has no such mechanism, use the literal placeholder `<DATADOG_API_KEY>` and record that you did, so you can tell the user in the report.
+
+**Recommend a secret when you used a plain key (2 or 3).** A key passed as `apiKey` / `DD_API_KEY` is readable in the function's environment configuration by anyone who can view it, and with Terraform or CDK it can also end up in state or the synthesized template. Keep the plain key as the default, but in the report recommend storing it in AWS Secrets Manager instead, with the steps for this project:
+1. Create the secret, reading the key from a file or prompt rather than the command line, for example `aws secretsmanager create-secret --name datadog/api-key --secret-string file://<file>` (then delete the file). Don't run it yourself.
+2. Point the component at it instead of the plain key, never both: `apiKeySecretArn` (Serverless Framework, SAM), `DD_API_KEY_SECRET_ARN` (Terraform, SST, custom, `DATADOG_API_KEY_SECRET_ARN` for datadog-ci), or on CDK `apiKeySecret` (an `ISecret`, for example `Secret.fromSecretNameV2(this, "DatadogApiKey", "datadog/api-key")`) or `apiKeySecretArn`.
+3. Grant each function's execution role `secretsmanager:GetSecretValue` on the secret (plus `kms:Decrypt` for a customer-managed KMS key), as the setup-type file describes for an existing secret; on CDK, pass the stack to `addLambdaFunctions` so the construct grants it.
+
+Make that change only if the user asks for it.
 
 **Never write a real API key value into a file that is committed to git** (IaC, `serverless.yml`, templates, CI config). Do not print a key value in your output or report.
 
