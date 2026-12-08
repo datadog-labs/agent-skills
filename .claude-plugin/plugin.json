@@ -73,6 +73,7 @@
     "./dd-instrument-azure-serverless/",
     "./dd-instrument-cloud-run/",
     "./dd-instrument-error-tracking/",
+    "./dd-instrument-aap/",
     "./dd-github-copilot-onboarding/",
     "./dd-github-costs-onboarding/",
     "./dd-git-tagging/",
