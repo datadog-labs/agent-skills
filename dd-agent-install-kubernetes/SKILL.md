@@ -2,7 +2,7 @@
 name: dd-agent-install-kubernetes
 description: Install the Datadog Agent on a Kubernetes cluster - Amazon EKS (standard or Fargate profiles), Azure AKS, Google GKE (standard or Autopilot), OpenShift, Oracle OKE, VMware Tanzu (TKG), Rancher (RKE2/K3s), or self-managed - through the Datadog Operator (kubectl/Helm), the Datadog Helm chart, or Terraform, with metrics, logs, and APM trace intake on by default, Single Step Instrumentation off unless the user asks, and optional products; for an SSI-first install use `dd-apm/k8s-ssi` `agent-install`. Use when the user is running a Kubernetes cluster on GKE, EKS, AKS, OpenShift, OKE, or TKG, asks to install or set up the Datadog Agent on Kubernetes, wants to install the Agent with Terraform, or wants to monitor their Kubernetes pods. Does not connect a cloud provider integration or install the Agent on standalone hosts or plain Docker. Requires a Datadog account with a valid API key and application key; run `dd-account-setup` first if they are missing.
 metadata:
-  version: "1.0.3"
+  version: "1.0.4"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,agent,kubernetes,k8s,eks,aks,gke,openshift,oke,tkg,rancher,terraform
@@ -305,7 +305,7 @@ additional products the user wants, briefly calling out operational impact or pr
 - `cws` (Cloud Workload Security), `cspm` (Cloud Security Posture Management), `sbom` (container and
   host software inventory)
 - `serviceDiscovery`
-- `otelCollector` (Datadog Distribution of OpenTelemetry, "DDOT")
+- `otelCollector` (the DDOT Collector bundled in the Datadog Agent; DDOT is Datadog OpenTelemetry)
 - `autoscaling` (Kubernetes Autoscaling)
 - `fips` (FIPS mode and its platform/product compatibility requirements)
 
@@ -560,7 +560,7 @@ serviceDiscovery:
   enabled: true
 ```
 
-**Datadog Distribution of OpenTelemetry (DDOT)** - replaces a side-car OTel collector:
+**DDOT Collector bundled in the Datadog Agent** (DDOT is Datadog OpenTelemetry) - replaces a side-car OTel collector. To deploy the DDOT Collector with the OpenTelemetry Operator instead, and instrument the applications with DDOT SDKs, use the **OpenTelemetry on Kubernetes** path of `dd-apm`:
 ```yaml
 otelCollector:
   enabled: true
