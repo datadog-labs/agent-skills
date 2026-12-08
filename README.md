@@ -168,6 +168,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-oci-ccm \
   --skill dd-oci-integration \
   --skill dd-openai-onboarding \
+  --skill dd-optimization-recommendations \
   --skill dd-orchestrator \
   --skill dd-pagerduty-onboarding \
   --skill dd-product-recommender \
