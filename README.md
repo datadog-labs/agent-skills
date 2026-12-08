@@ -163,6 +163,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-ios-sdk \
   --skill dd-ios-sdk-v3-upgrade \
   --skill dd-nebius-agent-fleet-installation-on-clusters \
+  --skill dd-nebius-ccm \
   --skill dd-nebius-integration \
   --skill dd-oci-ccm \
   --skill dd-oci-integration \

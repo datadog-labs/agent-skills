@@ -91,6 +91,7 @@
     "./dd-logs/",
     "./dd-monitors/",
     "./dd-nebius-agent-fleet-installation-on-clusters/",
+    "./dd-nebius-ccm/",
     "./dd-nebius-integration/",
     "./dd-oci-ccm/",
     "./dd-oci-integration/",
