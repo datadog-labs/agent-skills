@@ -1,6 +1,6 @@
 ---
 name: dd-nebius-ccm
-description: Turns on Datadog Cloud Cost Management for a Nebius Cloud tenant that is already connected to Datadog, so the user can see and analyze their Nebius costs in Cloud Cost Management. Use when the user wants Nebius costs or billing data in Datadog, or asks to set up Cloud Cost Management for Nebius. Not for connecting a Nebius tenant or collecting its logs (use dd-nebius-integration), or for costs from other clouds (use dd-aws-ccm, dd-azure-ccm, dd-gcp-ccm or dd-oci-ccm).
+description: Set up Datadog Cloud Cost Management for Nebius - turns on cost collection for a Nebius Cloud tenant already connected to Datadog, so Nebius costs appear in Cloud Cost Management. Use when the user wants Nebius costs or billing data in Datadog, wants to track their Nebius cloud spend, or asks to set up Cloud Cost Management (CCM) for Nebius, even if they don't say "CCM" or "billing". Not for connecting a Nebius tenant or collecting its logs (use dd-nebius-integration), or for costs from other clouds (use dd-aws-ccm, dd-azure-ccm, dd-gcp-ccm, or dd-oci-ccm).
 metadata:
   version: "1.0.0"
   author: datadog-labs
