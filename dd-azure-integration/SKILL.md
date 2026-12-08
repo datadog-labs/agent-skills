@@ -1,6 +1,6 @@
 ---
 name: dd-azure-integration
-description: Set up the Datadog Azure integration with Terraform - creates an Entra ID app registration and service principal, assigns Monitoring Reader across the chosen subscriptions and management groups, grants the Microsoft Graph permissions Datadog needs for resource discovery, and registers the tenant so Azure metrics and resource collection start flowing. Optionally deploys Datadog automated Azure log forwarding (LFO) in the same Terraform onboarding, as a wrapper around Datadog's own pinned ARM template. Use when the user wants to monitor Azure VMs, App Service, SQL Database, or AKS, wants to connect an Azure subscription or management group or tenant to Datadog, wants Azure logs forwarded to Datadog, or asks to set up or repair the Azure integration.
+description: Set up the Datadog Azure integration - connects an Azure subscription, management group, or tenant to Datadog (secretless app registration where possible) so Azure metrics and resource discovery start flowing. Uses Terraform. Optionally deploys Datadog Automated Azure Log Forwarding (LFO) in the same onboarding. Use when the user wants to monitor Azure VMs, App Service, SQL Database, AKS, Functions, or Storage, wants to connect an Azure subscription / management group / tenant to Datadog, wants Azure logs forwarded to Datadog, or asks to set up or repair the Azure integration, even if they don't say "Entra", "service principal", or "LFO". Not for Azure cost management (use dd-azure-ccm).
 metadata:
   version: "2.0.0"
   author: datadog-labs
