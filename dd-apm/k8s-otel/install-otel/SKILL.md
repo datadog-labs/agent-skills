@@ -67,7 +67,8 @@ Do not ask the user for information you can find yourself.
 | `DD_SITE` | Ask the user, or read it from an existing Datadog configuration in the repository. Default `datadoghq.com` |
 | `DEPLOYMENT_ENVIRONMENT_NAME` | The environment of the workloads (`deployment.environment.name`), for example from the namespaces or the repository's deployment config. Default `production` |
 | `APPLY_MODE` | `gitops` when Argo CD or Flux manages the cluster (`kubectl get applications.argoproj.io,kustomizations.kustomize.toolkit.fluxcd.io --all-namespaces`), or the repository holds the Helm values and manifests of cluster components; otherwise `script` |
-| `HOST_PROFILER` | `false` unless the user asks for the DDOT Full Host Profiler (Linux nodes with kernel 5.10 or later, Kubernetes 1.30 or later) |
+| `HOST_PROFILER` | `false` by default: the DDOT SDKs have the Continuous Profiler. `true` only when the user asks for the DDOT Full Host Profiler, for whole-host profiling (Linux nodes with kernel 5.10 or later, Kubernetes 1.30 or later) |
+| `DD_AGENT_ENABLED` | `true` by default: the Datadog Agent for the DDOT SDK add-ons. `false` only when the user doesn't want the add-ons |
 
 ---
 
@@ -77,8 +78,9 @@ Do not ask the user for information you can find yourself.
 
 ```bash
 kubectl version --client && helm version --short && curl --version | head -1
-# Must be empty, or "error: the server doesn't have a resource type": an existing setup goes to adapt-otel
-kubectl get datadogagents,opentelemetrycollectors,instrumentations --all-namespaces
+# Each must be empty, or "error: the server doesn't have a resource type": an existing setup goes to adapt-otel.
+# One command per type: a combined `kubectl get a,b,c` fails as a whole when one type doesn't exist, and hides the others
+for type in datadogagents opentelemetrycollectors instrumentations; do kubectl get "$type" --all-namespaces; done
 kubectl get crd | grep -E 'opentelemetry.io|datadoghq.com'
 kubectl auth can-i create customresourcedefinitions && kubectl auth can-i create clusterroles
 ```
@@ -138,6 +140,7 @@ export DD_SITE=<DD_SITE>
 export K8S_CLUSTER_TYPE=<K8S_CLUSTER_TYPE>
 export DEPLOYMENT_ENVIRONMENT_NAME=<DEPLOYMENT_ENVIRONMENT_NAME>
 export DD_HOST_PROFILER_ENABLED=<HOST_PROFILER>
+export DD_AGENT_ENABLED=<DD_AGENT_ENABLED>
 # Only on platforms other than EKS, GKE, and AKS:
 # export K8S_CLUSTER_NAME=<K8S_CLUSTER_NAME>
 curl -fsSL -o install https://raw.githubusercontent.com/DataDog/opentelemetry-examples/v0.1.0/guides/kubernetes/configuration/opentelemetry-kube-stack/install
@@ -158,6 +161,8 @@ ERROR: the script stops on a conflict check — read its message. An existing op
 ### Claude runs
 
 ```bash
+# The OpenTelemetry Operator creates the OpenTelemetry Collector pods after the install script's helm command returns
+kubectl rollout status daemonset/opentelemetry-kube-stack-daemon-collector --namespace opentelemetry-operator-system --timeout=5m
 kubectl get pods --namespace opentelemetry-operator-system
 kubectl get pods --namespace datadog
 kubectl get opentelemetrycollectors --namespace opentelemetry-operator-system

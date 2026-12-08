@@ -30,7 +30,7 @@ Do NOT invoke this skill if:
 | Variable | How to resolve |
 |---|---|
 | `FAILED_CHECK` | The step of `verify-otel` that failed, and its output |
-| `APP_NAMESPACE`, `APP_LABEL`, `SERVICE_NAME`, `ENV` | From `verify-otel` |
+| `APP_NAMESPACE`, `DEPLOYMENT_NAME`, `SELECTOR`, `SERVICE_NAME`, `ENV`, `ROLLOUT_TIME` | From `verify-otel` |
 | `COLLECTOR_NAMESPACE`, `OTLP_ENDPOINT_HOST` | From `adapt-otel`: the `daemon` OpenTelemetry Collector Service, or `OTEL_EXPORTER_OTLP_ENDPOINT` of the pod |
 | `DD_SITE` | From `adapt-otel` |
 
@@ -65,7 +65,8 @@ Before investigating, state your ranked hypotheses from `FAILED_CHECK`, then che
 | Wrong or missing `service`, `env`, `version` | Unified Service Tagging and OpenTelemetry identity disagree; `deployment.environment.name` not set | `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `tags.datadoghq.com/*` labels, `DD_*` variables | S-11, C-11, C-03 |
 | Spans or logs not linked to Kubernetes or hosts | Missing resource attributes (`k8s.pod.name`, `k8s.cluster.name`), different cluster names | The `k8sattributes` and `resource` processors | C-03, C-10, A-06 |
 | Two client spans per call | An upstream OpenTelemetry instrumentation library and the DDOT SDK instrument the same library | Group spans by `operation_name` and `@otel.library.name` | `## Adapt applications`, step 1 |
-| Each log line twice | OTLP logs and the Datadog Agent both collect them | `DD_LOGS_OTEL_ENABLED`, the Datadog Agent's log collection | S-10 |
+| Each log line twice | OTLP logs and the Datadog Agent both collect them | `DD_LOGS_OTEL_ENABLED`, `OTEL_LOGS_EXPORTER`, the Datadog Agent's log collection | S-10 |
+| Duplicates or old attributes just after the rollout | The old pods keep sending with their previous SDK while they terminate | The `k8s.pod.name` of the data: compare with the pods created after `ROLLOUT_TIME` | — |
 | Kubernetes metrics twice | The Datadog Agent and the OpenTelemetry Collectors both collect them | The `DatadogAgent` features | A-01 |
 | Live Debugger, Dynamic Instrumentation, or the Continuous Profiler don't work | No Datadog Agent for the add-ons, or the SDK can't reach it | `DD_AGENT_HOST`, TCP 8126 from the pod | S-02, A-03 |
 

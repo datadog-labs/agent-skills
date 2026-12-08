@@ -57,6 +57,11 @@ awk -v h="## Adapt applications" '/^## /{p=($0==h)} p' "$G"
 awk -v h="## OpenTelemetry Collector rules" '/^## /{p=($0==h)} /^### /{if(p)exit} p' "$G"
 # One rule, by ID
 awk -v id="C-03" '/^## /{p=0} /^### [A-Z]-[0-9][0-9]:/{p=(index($0,"### " id ":")==1)} p' "$G"
+# The requirement, recommendation, and conflicts lines of rules, for the audit of Step 2: much smaller than whole rules
+for id in C-01 C-02 C-03; do
+  awk -v id="$id" '/^## /{p=0} /^### [A-Z]-[0-9][0-9]:/{p=(index($0,"### " id ":")==1)} p' "$G" \
+    | awk '/^### /{print; next} /^- \*\*(Requirement|Recommendation|Conflicts)/{q=1} /^- \*\*/&&!/^- \*\*(Requirement|Recommendation|Conflicts)/{q=0} /^$/{q=0} q'
+done
 # The link targets that a section uses ([text][ref])
 grep -E '^\[[^]]+\]: ' "$G"
 ```
@@ -100,15 +105,18 @@ Load `## Instructions for coding agents` and `### 1. Inspect the existing setup`
 ### Claude runs
 
 ```bash
-kubectl get datadogagents,opentelemetrycollectors,instrumentations --all-namespaces
+# One command per type: a combined `kubectl get a,b,c` fails as a whole when one type doesn't exist, and hides the others
+for type in datadogagents opentelemetrycollectors instrumentations; do kubectl get "$type" --all-namespaces; done
 helm list --all-namespaces
+# Installed with the OpenTelemetry Kube Stack DDOT installer: its options, including DD_INSTALL_FLOW (upstream or ddot)
+kubectl get configmap opentelemetry-kube-stack-install-options -n opentelemetry-operator-system -o jsonpath='{.data}' 2>/dev/null
 kubectl get daemonsets,deployments --all-namespaces \
   -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,IMAGES:.spec.template.spec.containers[*].image'
 kubectl get applications.argoproj.io --all-namespaces 2>/dev/null
 kubectl get kustomizations.kustomize.toolkit.fluxcd.io,helmreleases.helm.toolkit.fluxcd.io --all-namespaces 2>/dev/null
 ```
 
-An error that a resource type doesn't exist means its operator isn't installed. When `CLUSTER_ACCESS` is `no`, ask the user how the Datadog Agent is installed and its version, whether an OpenTelemetry Collector or the OpenTelemetry Operator exists, and who owns each; until they answer, the rules that depend on them are `blocked`.
+An error that a resource type doesn't exist means its operator isn't installed. When the `opentelemetry-kube-stack-install-options` ConfigMap exists, the installer deployed the setup: record its `DD_INSTALL_FLOW`. The installer refuses to switch an installation from `upstream` to `ddot`, so the change is a change of the Helm values, not a new run of the installer (Step 3). When `CLUSTER_ACCESS` is `no`, ask the user how the Datadog Agent is installed and its version, whether an OpenTelemetry Collector or the OpenTelemetry Operator exists, and who owns each; until they answer, the rules that depend on them are `blocked`.
 
 For the applications that already report to Datadog APM, record the `service`, `env`, and `version` in effect (S-11):
 
@@ -132,7 +140,7 @@ If the cluster has no OpenTelemetry Collector, no OpenTelemetry Operator, and no
 
 ## Step 2: Audit against the rules, read-only
 
-Load the section introductions and the rules of the components in the inventory (table in `## The guide`), and `## Known gaps`. When there's no OTLP receiver, load C-14 first: it chooses where the OpenTelemetry Collector runs.
+Load the section introductions and the rules of the components in the inventory (table in `## The guide`), and `## Known gaps`. When there's no OTLP receiver, load C-14 first: it chooses where the OpenTelemetry Collector runs. Audit with the requirement, recommendation, and conflicts lines of each rule (command in `## The guide`), and load a whole rule only for its fix, in Step 3. Check the rendered `OpenTelemetryCollector` and `Instrumentation` resources (`kubectl get -o json`), not only the Helm values: the chart's presets add receivers and processors.
 
 For each rule, record one finding, with the rule ID as its stable ID:
 
@@ -144,13 +152,20 @@ Status: `already satisfied`, `to apply`, `skipped` (with the reason, for example
 
 Show the audit, and list every placeholder you'll need.
 
-[DECISION: changes] Ask the user to approve the `to apply` findings. Preserve explicit disables and intentional secondary exporters unless the user approves a change.
+[DECISION: changes] Ask the user to approve the `to apply` findings, with these defaults. Preserve explicit disables and intentional secondary exporters unless the user approves a change.
+
+| Decision | Default | Alternative |
+|---|---|---|
+| APM trace metrics and export (C-01, C-02) | The Datadog connector and the Datadog exporter, replacing an `otlp_http` exporter to Datadog and a `span_metrics` connector, never next to them | The `span_metrics` connector and the OTLP HTTP exporter, only for a policy that allows only upstream OpenTelemetry components |
+| Datadog Agent (S-02, A-01 to A-06) | Add a Datadog Agent deployed alongside the OpenTelemetry setup, only for the DDOT SDK add-ons, when the cluster has none. It collects no core OpenTelemetry telemetry | No Datadog Agent: the add-ons (Live Debugger, Dynamic Instrumentation, Continuous Profiler, Data Streams Monitoring) are off |
+| DDOT Full Host Profiler | Not added: the DDOT SDKs have the Continuous Profiler | Add it when the user asks for whole-host profiling (Limited Availability) |
+| Kubernetes events (A-01) | Keep them in the Datadog Agent when no OpenTelemetry Collector collects them | The `kubernetesEvents` preset of the `cluster` OpenTelemetry Collector |
 
 ---
 
 ## Step 3: Prepare the changes in Git
 
-Work on a new branch of each repository you change; don't change the cluster directly. Apply, in order:
+Work on a new branch of each repository you change; don't change the cluster directly. Start from the configuration the cluster runs: when the repository doesn't hold the Helm values of a release, for example after the installer, save them with `helm get values <release> -n <namespace> -o yaml` and adapt that file. Apply, in order:
 
 1. **Applications**, one at a time, following `### 2. Install or reuse one SDK`, `### 3. Move compatible configuration to environment variables`, and `### 4. Configure destinations and preserve optional features` of `## Adapt applications`, with the S-xx rules. Exactly one loader activates instrumentation per application. Check the runtime against the SDK version: for example the DDOT SDK for Node.js 6.x needs Node.js 22, and on Node.js 20 it doesn't load and doesn't log it.
 2. **The OpenTelemetry Collectors** (C-xx), **the OpenTelemetry Operator and `Instrumentation`** (O-xx), and **the Datadog Agent** (A-xx).
@@ -168,6 +183,15 @@ Show the diff, and commit only when the user asks.
 
 ## Step 4: Check the OTLP endpoint, then roll out
 
+After changing the OpenTelemetry Collectors, wait for their new pods: `helm upgrade --wait` returns before the OpenTelemetry Operator has reconciled the `OpenTelemetryCollector` resources.
+
+### Claude runs
+
+```bash
+kubectl rollout status daemonset/<RELEASE>-daemon-collector -n <COLLECTOR_NAMESPACE> --timeout=5m
+kubectl rollout status deployment/<RELEASE>-cluster-collector -n <COLLECTOR_NAMESPACE> --timeout=5m
+```
+
 Before the first workload exports OTLP, check that the endpoint answers from its namespace. Any HTTP status code proves it's reachable; `000` means it isn't:
 
 ### Claude runs
@@ -180,9 +204,11 @@ kubectl run otlp-check --rm -i --restart=Never --namespace <APP_NAMESPACE> --ima
 
 For a node IP endpoint (S-12), switch one canary workload first, and check that its traces arrive in Datadog.
 
-ERROR: `000` — the OpenTelemetry Collector Service isn't reachable from this namespace (wrong host, NetworkPolicy, or the Collector isn't deployed yet). Don't switch the workloads; go to `troubleshoot-otel`.
+ERROR: `000` — **stop: don't switch the workloads.** The OpenTelemetry Collector Service isn't reachable from this namespace: its pods are still starting (rerun the rollout checks above, then the check), or the host is wrong, a NetworkPolicy blocks it, or the OpenTelemetry Collector isn't deployed. If it persists, go to `troubleshoot-otel`.
 
-[DECISION: rollout] The changes reach the cluster through the repository's own delivery (pull request, Argo CD or Flux sync, CI). When the user deploys them by hand, ask before each `helm upgrade`, `kubectl apply`, and workload restart: the OpenTelemetry Operator injects the SDK only into pods created after the annotation.
+[DECISION: rollout] The changes reach the cluster through the repository's own delivery (pull request, Argo CD or Flux sync, CI). When the user deploys them by hand, ask before each `helm upgrade`, `kubectl apply`, and workload restart: the OpenTelemetry Operator injects the SDK only into pods created after the change of the annotation or the `Instrumentation`, so restart the workloads.
+
+Record `ROLLOUT_TIME` (`date -u +%Y-%m-%dT%H:%M:%SZ`) when the workloads restart, for `verify-otel`: the old pods keep sending telemetry while they terminate.
 
 ---
 
