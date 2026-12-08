@@ -170,8 +170,10 @@ def pup_api(
 
 def parse_pup_version(text: str) -> tuple[int, ...] | None:
     """Parse `pup --version` output. None when it does not look like a version."""
-    match = re.search(r"(\d+)\.(\d+)\.(\d+)", text or "")
-    return tuple(int(part) for part in match.groups()) if match else None
+    match = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", text or "")
+    if not match:
+        return None
+    return tuple(int(part or 0) for part in match.groups())
 
 
 def pup_version() -> tuple[int, ...] | None:

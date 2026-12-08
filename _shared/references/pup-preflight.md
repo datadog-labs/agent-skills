@@ -1,19 +1,21 @@
 # Pup preflight
 
-Run this before any setup step. Every check below is a hard gate: if one
-fails, stop and tell the user, rather than continuing with a workaround.
+Run this before any setup step. Where a check offers a remedy, ask before
+applying it; where it does not, stop and tell the user rather than continuing
+with a workaround.
 
 ## Datadog for Government is not supported
 
-**Datadog for Government is not supported.** If `pup auth status` reports a
-`ddog-gov.com` site, stop and tell the user to set up the integration from the
-Datadog app instead. The script refuses Government sites too.
+If `pup auth status` reports a `ddog-gov.com` site, stop and tell the user to
+set up the integration from the Datadog app instead. The skill's setup script
+refuses Government sites too.
 
 ## Pup is installed and authenticated
 
-**Pup.** Installed and authenticated. The setup flow performs its Datadog
-requests through `pup api`, which owns authentication selection, OAuth
-refresh, site, and organization selection:
+Installed and authenticated. The setup flow performs its Datadog requests
+through `pup api`, which owns authentication selection, OAuth refresh, site,
+and organization selection, and it validates Pup itself before touching
+anything:
 
 ```bash
 pup auth status
@@ -21,7 +23,7 @@ pup auth status
 
 - `authenticated: true` → use the reported `site`. The organization in the
   response is where the account will be registered. If it may not be the
-  intended one, run `pup auth login` and have the user select the organization
+  intended one, have the user run `pup auth login` and select the organization
   in the browser flow; do not ask them to type an organization name or an org
   UUID.
 - `pup` is missing → ask before installing it:
@@ -29,19 +31,21 @@ pup auth status
   Linux with Homebrew),
   `curl -fsSL https://raw.githubusercontent.com/DataDog/pup/main/install.sh | sh`,
   or `npm install -g @datadog/pup` (Windows or anywhere with npm); see
-  https://github.com/DataDog/pup. Then run `pup auth login`.
+  https://github.com/DataDog/pup. Then have the user run
+  `DD_SITE=<site> pup auth login`.
 - `authenticated: false` → **do not declare the user unauthenticated yet.** Pup
   reports the session for the site in `DD_SITE` (default `datadoghq.com`), so a
   user logged into another site (EU `datadoghq.eu`, or staging `datad0g.com`)
   shows as unauthenticated under the default. Ask which site they authenticated
   for, then re-run with `DD_SITE=<site>`. Never guess a site. Still `false` →
-  ask before running `DD_SITE=<site> pup auth login` (it needs a browser), and
-  do not ask the user to create or export Datadog API or application keys.
+  **stop** and ask the user to run `DD_SITE=<site> pup auth login` themselves
+  (it needs a browser). Do not run the login on their behalf, and do not ask
+  them to create or export Datadog API or application keys.
 
 ## Pup is version 2 or newer
 
-**Pup version.** The setup scripts use Pup v2 CLI flags (such as
-`--no-envelope`); Pup 1.x fails with an opaque `pup_request_failed`. Check:
+Some setup scripts use Pup v2 CLI flags (such as `--no-envelope`), and Pup 1.x
+fails against them with an opaque `pup_request_failed`. Check:
 
 ```bash
 pup --version
@@ -64,22 +68,23 @@ sudo install -m 0755 ./pup /usr/local/bin/pup &&
 pup auth login
 ```
 
-## Python 3 is on PATH
+## Python 3.9 or later is on PATH
 
-**Python.** The flow runs a Python setup script, so confirm `python3` is on
-`PATH` before starting:
+The flow runs a Python setup script that needs Python 3.9 or later, so confirm
+it before starting:
 
 ```bash
-command -v python3 || echo "MISSING python3"
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || echo "NEED python3 >= 3.9"
 ```
 
-On Windows, in PowerShell (no output means Python is missing):
+On Windows, in PowerShell:
 
 ```powershell
-Get-Command python -ErrorAction SilentlyContinue
+python -c "import sys; sys.exit(sys.version_info < (3, 9))"
+if ($LASTEXITCODE -ne 0) { "NEED python 3.9 or later" }
 ```
 
-If Python 3 is not found, ask the user to install it and stop.
+If Python 3.9 or later is not found, ask the user to install it and stop.
 
 ## Confirm the logged-in Datadog org
 

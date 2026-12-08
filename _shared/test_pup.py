@@ -33,5 +33,9 @@ def test_parse_pup_version_parses_a_v2_string():
     assert _pup.parse_pup_version("pup version 2.4.3") == (2, 4, 3)
 
 
+def test_parse_pup_version_fills_a_missing_patch():
+    assert _pup.parse_pup_version("pup version 2.4") == (2, 4, 0)
+
+
 def test_parse_pup_version_rejects_unparseable():
     assert _pup.parse_pup_version("not a version") is None
