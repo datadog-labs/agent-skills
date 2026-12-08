@@ -91,9 +91,11 @@ kubectl get pod "$POD" -n <APP_NAMESPACE> -o yaml | grep -E '^\s+- name: (OTEL_|
 kubectl logs "$POD" -n <APP_NAMESPACE> | grep -m1 'DATADOG TRACER CONFIGURATION'
 # .NET writes it to a file of the container
 kubectl exec "$POD" -n <APP_NAMESPACE> -- sh -c 'grep -h -m1 "DATADOG TRACER CONFIGURATION" /var/log/datadog/dotnet/dotnet-tracer-managed-*.log'
-# Python doesn't log it by default: check that the injected package loads
+# Python doesn't log it by default: check that the injected or installed package loads, and its version
 kubectl exec "$POD" -n <APP_NAMESPACE> -- python -c 'import ddtrace; print(ddtrace.__version__)'
 ```
+
+For Python, don't use `ddtrace-run --info` to check the export: it shows the service identity, but reports "Writing traces to" the Datadog Agent URL even when the DDOT SDK exports the traces over OTLP (observed with `ddtrace` 4.17.2). Check the OTLP export in Datadog instead (Step 4): the spans of the new pod carry the resource attributes of `OTEL_RESOURCE_ATTRIBUTES`, such as `service.instance.id` and `k8s.pod.name`.
 
 Check:
 - the DDOT SDK image or package is the intended one, and exactly one loader is active (no `datadog-lib-*` init container next to `opentelemetry-auto-instrumentation-*`)
