@@ -1,8 +1,8 @@
 """Shared pup client for the Datadog onboarding skills.
 
 Error reporting, secret redaction, and the authenticated `pup` calls the skills
-make. This file is the source of truth: edit it here, and `_shared/sync.py`
-vendors it into each consuming skill.
+make. Every skill that names `_shared/scripts/_pup.py` installs this one
+copy; there is no per-skill duplicate to keep in step.
 """
 
 from __future__ import annotations

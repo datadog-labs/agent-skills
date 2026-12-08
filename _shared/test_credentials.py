@@ -15,7 +15,6 @@ sys.path.insert(0, str(SHARED / "scripts"))
 
 import _credentials  # noqa: E402
 import _pup  # noqa: E402
-import sync  # noqa: E402
 
 unix_only = pytest.mark.skipif(
     sys.platform == "win32", reason="POSIX file modes and unix sockets"
@@ -53,11 +52,15 @@ if __name__ == "__main__":
 
 
 def vendored_helper(tmp_path: Path) -> Path:
-    """Lay out `scripts/` the way sync.py vendors it into a skill."""
+    """Lay out `scripts/` the way the installer does on the user's machine.
+
+    The shared modules land flat next to `setup.py`, which is what lets them
+    import by bare name.
+    """
     scripts = tmp_path / "scripts"
     scripts.mkdir()
     for rel in ["scripts/_pup.py", "scripts/_credentials.py"]:
-        (tmp_path / rel).write_text(sync._rendered(SHARED, rel), encoding="utf-8")
+        (tmp_path / rel).write_bytes((SHARED / rel).read_bytes())
     setup = scripts / "setup.py"
     setup.write_text(STUB_SETUP, encoding="utf-8")
     return setup

@@ -124,22 +124,65 @@ fn kubernetes_and_linux_copies_stay_distinct() {
     }
 }
 
+/// Every `_shared/<path>` a SKILL.md names, anywhere in the repository.
+///
+/// The installer resolves these against the repository root rather than the
+/// skill's own directory, which is what lets one copy serve every skill. A
+/// path that names nothing is silently skipped at install time and the skill
+/// dies later on a missing file, so it has to fail here instead.
+fn shared_paths_named_in(skill: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let bytes = skill.as_bytes();
+    for (start, _) in skill.match_indices("_shared/") {
+        // A match inside a longer word is part of something else.
+        if start > 0 && (bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'/') {
+            continue;
+        }
+        let path: String = skill[start..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || "_./-".contains(*c))
+            .collect();
+        // Prose mentions the directory itself; only a file is installed.
+        if path.rsplit('/').next().is_some_and(|name| name.contains('.')) {
+            found.push(path.trim_end_matches('.').to_string());
+        }
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
 #[test]
-fn vendored_shared_files_match_their_source() {
+fn every_shared_file_a_skill_names_exists() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let output = std::process::Command::new("python3")
-        .arg(root.join("_shared/sync.py"))
-        .arg("--check")
-        .arg("--root")
-        .arg(root)
-        .output()
-        .expect("running _shared/sync.py --check");
+    let mut checked = 0;
+    let mut missing = Vec::new();
+
+    let mut queue = vec![root.to_path_buf()];
+    while let Some(dir) = queue.pop() {
+        for entry in std::fs::read_dir(&dir).expect("reading the repository") {
+            let path = entry.expect("reading a directory entry").path();
+            let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+            if path.is_dir() {
+                if !matches!(name.as_str(), ".git" | "target" | "node_modules" | "__pycache__") {
+                    queue.push(path);
+                }
+            } else if name == "SKILL.md" {
+                let skill = std::fs::read_to_string(&path).expect("reading a SKILL.md");
+                for shared in shared_paths_named_in(&skill) {
+                    checked += 1;
+                    if !root.join(&shared).is_file() {
+                        missing.push(format!("{}: {shared}", path.display()));
+                    }
+                }
+            }
+        }
+    }
 
     assert!(
-        output.status.success(),
-        "a vendored copy differs from its _shared/ source; \
-         run `python3 _shared/sync.py`\n{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
+        missing.is_empty(),
+        "a SKILL.md names a shared file that does not exist:\n  {}",
+        missing.join("\n  "),
     );
+    assert!(checked > 0, "no SKILL.md names a _shared/ file; the scan is broken");
 }

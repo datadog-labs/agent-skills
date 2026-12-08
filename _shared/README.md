@@ -1,41 +1,52 @@
 # `_shared/`: one copy of what every integration skill repeats
 
-## Why the files are vendored, not fetched
+The pup preflight, the pup client, account matching and the terminal
+credential prompt live here once. A skill names the file it wants by its
+path from the root of this repository:
 
-ai-setup-cli installs a skill with `fetchAgentSkill`
-(`src/lib/ProductConfig.ts:1261`). It accepts a skill name matching
-`/^[\w-]+$/` only, so a name containing a slash is rejected, and it builds
-every URL as `<base>/<skill-name>/<file>`. A top-level `_shared/` directory
-is therefore unreachable from `skillSources`: there is no way to ask for
-`_shared/scripts/_pup.py`. Vendoring also keeps `pup setup` and a bare agent
-working offline and without a permission prompt.
+```markdown
+Read `_shared/references/pup-preflight.md` in full.
+`scripts/setup.py` imports `_shared/scripts/_pup.py`.
+```
 
-The copies are generated and carry a banner saying so. Never edit one.
+ai-setup-cli resolves a path beginning with `_shared/` against the repository
+root instead of the skill's own directory
+(`src/lib/ProductConfig.ts`, `fetchAgentSkill`). A shared script installs
+flat in the skill's script directory, next to its `setup.py`, so
+`import _pup` works unchanged. Nothing is copied into the skill's directory
+in this repository.
+
+A reader that does not go through ai-setup-cli gets the same file from its
+raw URL, which is why each skill names that URL as the fallback:
+`https://raw.githubusercontent.com/datadog-labs/agent-skills/main/_shared/<path>`.
 
 ## Adding a new integration skill
 
 1. Create `dd-<vendor>-integration/` with `SKILL.md` and `scripts/setup.py`.
-2. Add it to `_shared/manifest.json` with what it consumes:
-   - every pup skill: `references/pup-preflight.md`, `scripts/_pup.py`
-   - any skill that registers an account: `scripts/_accounts.py`
-   - any skill that reads a token from the terminal: `scripts/_credentials.py`
-3. Run `python3 _shared/sync.py`.
-4. **Name every file in `scripts/` literally in `SKILL.md`.** This is not
-   optional and it is not cosmetic: ai-setup-cli finds a skill's scripts by
-   matching their paths in the prose, so a module the prose never mentions is
-   never downloaded, and the skill dies with `ModuleNotFoundError` on the
-   user's machine. `dd-nebius-integration` shipped exactly that bug.
-5. Keep local: the vendor credential flow, the registration payload and
+2. **Name every shared file literally in `SKILL.md`,** with its `_shared/`
+   prefix. This is not cosmetic: ai-setup-cli finds a skill's references and
+   scripts by matching their paths in the prose, so a module the prose never
+   mentions is never downloaded and the skill dies with
+   `ModuleNotFoundError` on the user's machine. `dd-nebius-integration`
+   shipped exactly that bug. What a pup skill normally names:
+   - `_shared/references/pup-preflight.md` and `_shared/scripts/_pup.py`
+   - `_shared/scripts/_accounts.py` if it registers an account
+   - `_shared/scripts/_credentials.py` if it reads a token from the terminal
+3. Keep local: the vendor credential flow, the registration payload and
    endpoint, vendor error codes, and `_account_summary` (it reads the
    `attributes.settings` keys of one integration's own schema, such as
    `ccm_enabled`).
-6. Run the checks:
+4. Run the checks:
 
    ```bash
-   python3 _shared/sync.py --check
    python3 -m pytest _shared/
    cargo test
    ```
+
+   `tests/embedded_skills.rs::every_shared_file_a_skill_names_exists` fails
+   if a `SKILL.md` names a shared file that is not here. **This repository
+   has no CI** (`.github/` holds only `CODEOWNERS`), so nothing runs
+   `cargo test` for you.
 
 ### Registering a vendor with `_credentials.py`
 
@@ -46,16 +57,13 @@ account registration. Give the real pattern, not `.+`.
 
 ## Changing a shared file
 
-Edit `_shared/<path>`, run `python3 _shared/sync.py`, and commit the shared
-file together with every regenerated copy.
-`tests/embedded_skills.rs::vendored_shared_files_match_their_source` fails if
-you commit one without the other, but **this repository has no CI**
-(`.github/` holds only `CODEOWNERS`), so nothing runs `cargo test` for you.
-Until a workflow exists, that test is a check you have to run yourself.
+Edit it here and commit. Every skill that names it picks the change up on its
+next install, so read the consumers first: a signature change breaks all of
+them at once.
 
 ## Line budget
 
 A pup integration skill with a `SKILL.md` over ~350 lines, or a `setup.py`
-over ~500, usually means something in it belongs here. For reference, after
-migrating onto `_shared/`, `dd-coreweave-integration` is 233 lines of
-`SKILL.md` and 412 lines of its own `setup.py`. Check before adding.
+over ~500, usually means something in it belongs here. For reference,
+`dd-coreweave-integration` is 232 lines of `SKILL.md` and 412 lines of its
+own `setup.py`. Check before adding.

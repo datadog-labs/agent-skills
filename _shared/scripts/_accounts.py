@@ -1,8 +1,8 @@
 """Shared Datadog account helpers for the onboarding skills.
 
 Matching an existing Datadog account by name, and the read-only account report
-behind `--list-accounts`. This file is the source of truth: edit it here, and
-`_shared/sync.py` vendors it into each consuming skill.
+behind `--list-accounts`. Every skill that names
+`_shared/scripts/_accounts.py` installs this one copy.
 """
 
 from __future__ import annotations

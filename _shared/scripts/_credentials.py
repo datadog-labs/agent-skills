@@ -2,8 +2,8 @@
 
 The setup script never reads a vendor token itself: it opens a separate,
 user-visible terminal, authenticates it over a private socket, and receives
-the token back from it. This file is the source of truth: edit it here, and
-`_shared/sync.py` vendors it into each consuming skill.
+the token back from it. Every skill that names
+`_shared/scripts/_credentials.py` installs this one copy.
 """
 
 from __future__ import annotations

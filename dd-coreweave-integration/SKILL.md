@@ -19,18 +19,29 @@ registration, the registration check (that the new account is listed), and
 secret redaction. Do not reproduce its API
 reads or writes.
 
-`scripts/setup.py` imports `scripts/_pup.py`, `scripts/_accounts.py` and
-`scripts/_credentials.py` from the same directory. All four must be present
-before you run it; if any is missing, re-install the skill rather than running
-a partial copy.
+`scripts/setup.py` imports `_shared/scripts/_pup.py`,
+`_shared/scripts/_accounts.py` and `_shared/scripts/_credentials.py`. Those
+three are shared with the other integration skills and the installer puts them
+next to `setup.py`, so they import by bare name. All four must be present
+before you run it. If any is missing, fetch it into the same directory as
+`setup.py`:
+
+```bash
+curl -fsSL -O --output-dir "<SKILL_DIR>/scripts" \
+  https://raw.githubusercontent.com/datadog-labs/agent-skills/main/_shared/scripts/_pup.py \
+  https://raw.githubusercontent.com/datadog-labs/agent-skills/main/_shared/scripts/_accounts.py \
+  https://raw.githubusercontent.com/datadog-labs/agent-skills/main/_shared/scripts/_credentials.py
+```
 
 ## Phase 0: Preflight
 
-Read `references/pup-preflight.md` in full and carry out every check in it
-before going further. It covers the Government-site stop, pup installation and
-authentication, the pup version floor, and the `python3` check.
+Read `_shared/references/pup-preflight.md` in full and carry out every check
+in it before going further. It covers the Government-site stop, pup
+installation and authentication, the pup version floor, and the `python3`
+check. It is shared with the other pup skills, and the installer places it
+with this file.
 
-If that file is not present next to this one, fetch it instead and follow it:
+If it was not installed, fetch it instead and follow it:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/datadog-labs/agent-skills/main/_shared/references/pup-preflight.md
@@ -146,7 +157,7 @@ credentials.
 | `ambiguous_datadog_post` | The write may still land, so do not rerun. Inspect the Datadog CoreWeave account list (read-only): if the name is listed, the account was created. If not, the write may still become visible later; send the user to the CoreWeave integration tile to check the account. |
 | `duplicate_datadog_accounts` | Several accounts share this display name, so it no longer identifies one. Ask the user to pick a unique name. |
 | `pup_not_authenticated`, `pup_authentication_failed`, `pup_scopes_missing` | Run `pup auth refresh`; if that fails, ask the user to run `DD_SITE=<site> pup auth login` themselves with the reported missing scopes. Do not run the login on their behalf. |
-| `pup_cli_outdated` | The installed Pup is older than v2 and cannot run this setup; ask before upgrading it (see "Pup is version 2 or newer" in `references/pup-preflight.md`), then rerun once the upgrade is done. |
+| `pup_cli_outdated` | The installed Pup is older than v2 and cannot run this setup; ask before upgrading it (see "Pup is version 2 or newer" in `_shared/references/pup-preflight.md`), then rerun once the upgrade is done. |
 | Any other status | Relay the script's message and reason code, and rerun once the cause is fixed. |
 
 This skill does not change an existing account. If the user wants to update
