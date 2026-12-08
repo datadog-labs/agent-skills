@@ -123,3 +123,23 @@ fn kubernetes_and_linux_copies_stay_distinct() {
         );
     }
 }
+
+#[test]
+fn vendored_shared_files_match_their_source() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let output = std::process::Command::new("python3")
+        .arg(root.join("_shared/sync.py"))
+        .arg("--check")
+        .arg("--root")
+        .arg(root)
+        .output()
+        .expect("running _shared/sync.py --check");
+
+    assert!(
+        output.status.success(),
+        "a vendored copy differs from its _shared/ source; \
+         run `python3 _shared/sync.py`\n{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+}
