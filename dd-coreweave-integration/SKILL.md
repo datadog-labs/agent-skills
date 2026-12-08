@@ -28,7 +28,7 @@ a partial copy.
 
 Read `references/pup-preflight.md` in full and carry out every check in it
 before going further. It covers the Government-site stop, pup installation and
-authentication, the pup version floor, and the Python 3 check.
+authentication, the pup version floor, and the `python3` check.
 
 If that file is not present next to this one, fetch it instead and follow it:
 
@@ -39,25 +39,12 @@ curl -fsSL https://raw.githubusercontent.com/datadog-labs/agent-skills/main/_sha
 Do not continue from memory if both the file and the fetch are unavailable:
 stop and tell the user the skill is incompletely installed.
 
+The org confirmation in the preflight is not optional.
+
 **CoreWeave access token.** The token owner needs the **Observability
 Viewer** role; billing metrics additionally require **Billing Viewer**.
 Datadog recommends one access token per CoreWeave namespace, and the token
 secret is displayed only once by CoreWeave.
-
-### Confirm the logged-in Datadog org
-
-Before gathering anything else, ask whether to set up the integration for the
-Datadog org the user is currently logged in to. Read the org's name from the
-same pup session and site this run uses with `pup api /api/v2/current_user`
-(the `name` of the `orgs` entry under `included`; the site is the one `pup auth
-status` reported). Then ask once with the host's native selector:
-
-> Do you want to set up this integration for the Datadog org **<org name>** on
-> **<site>**?
-
-- **Yes** → continue.
-- **No** → stop. Have the user sign pup into the right org (see the pup step
-  above), then ask again. Never continue on an org the user did not confirm.
 
 ## Workflow
 
@@ -158,8 +145,8 @@ credentials.
 | `datadog_account_not_visible` | Datadog accepted the account, but the registration check could not see it. Inspect the Datadog CoreWeave account list (read-only) before rerunning, or a rerun can create a duplicate. |
 | `ambiguous_datadog_post` | The write may still land, so do not rerun. Inspect the Datadog CoreWeave account list (read-only): if the name is listed, the account was created. If not, the write may still become visible later; send the user to the CoreWeave integration tile to check the account. |
 | `duplicate_datadog_accounts` | Several accounts share this display name, so it no longer identifies one. Ask the user to pick a unique name. |
-| `pup_not_authenticated`, `pup_authentication_failed`, `pup_scopes_missing` | Run `pup auth refresh`; if that fails, ask before running `pup auth login` with the reported missing scopes. |
-| `pup_cli_outdated` | The installed Pup is older than v2 and cannot run this setup; ask before upgrading it (see the Pup version preflight above), then rerun once the upgrade is done. |
+| `pup_not_authenticated`, `pup_authentication_failed`, `pup_scopes_missing` | Run `pup auth refresh`; if that fails, ask the user to run `DD_SITE=<site> pup auth login` themselves with the reported missing scopes. Do not run the login on their behalf. |
+| `pup_cli_outdated` | The installed Pup is older than v2 and cannot run this setup; ask before upgrading it (see "Pup is version 2 or newer" in `references/pup-preflight.md`), then rerun once the upgrade is done. |
 | Any other status | Relay the script's message and reason code, and rerun once the cause is fixed. |
 
 This skill does not change an existing account. If the user wants to update
@@ -223,8 +210,9 @@ necessarily a problem because collection can take longer to start. Suggest
 checking `coreweave.*` metrics or `source:coreweave` logs in Datadog later
 before treating it as broken.
 
-**`error`:** report the reason. For `datadog_read_not_permitted`, ask before
-running the reported `pup auth login --extra-scopes ...` command.
+**`error`:** report the reason. For `datadog_read_not_permitted`, ask the user to
+run the reported `DD_SITE=<site> pup auth login --extra-scopes ...` command
+themselves; do not run the login on their behalf.
 
 If no subagent tool is available, run the same command yourself and report the
 result the same way.
