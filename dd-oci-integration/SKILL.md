@@ -1,6 +1,6 @@
 ---
 name: dd-oci-integration
-description: Set up the Datadog OCI integration with the QuickStart Resource Manager stack - the same pinned datadog-integration release the Datadog UI's tile deploys - creating the Datadog service user, group, dynamic group and IAM policies, the Service Connector Hub pipelines, forwarding functions and vaults across the tenancy's regions, and registering the tenancy with Datadog, with optional log and event collection, all from the command line without opening the OCI console. Use when the user has Oracle Cloud resources, wants to monitor an OCI tenancy, wants to connect OCI to Datadog, or asks to set up or repair the OCI integration.
+description: Set up the Datadog OCI integration - connects an Oracle Cloud tenancy to Datadog so OCI metrics and resources start flowing, with optional log and event collection in the same onboarding. Default path is Datadog's QuickStart Resource Manager stack through the oci CLI; a Terraform mode is available for infra-as-code users. Use when the user has Oracle Cloud resources, wants to monitor an OCI tenancy, wants to connect OCI to Datadog, wants OCI logs forwarded to Datadog, or asks to set up or repair the OCI integration, even if they don't say "Resource Manager", "Service Connector Hub" or "Terraform". Not for OCI cost management (use dd-oci-ccm).
 metadata:
   version: "2.0.0"
   author: datadog-labs
