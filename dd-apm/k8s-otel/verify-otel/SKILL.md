@@ -193,7 +193,7 @@ DD_SITE=<DD_SITE> pup fleet agents list --filter "cluster_name:<K8S_CLUSTER_NAME
   | jq -c '.data[]?.attributes | {hostname, agent_version, otel_collector_distributions, otel_collector_deployment_types}'
 ```
 
-Fleet Automation lists one entry per node, with the OpenTelemetry Collectors of the node as attributes: `Datadog OpenTelemetry Collector` in `otel_collector_distributions`, and `daemonset` and `gateway` in `otel_collector_deployment_types`. Entries of the OpenTelemetry Collectors replaced by the rollout can stay listed for a while. A setup with no Datadog Agent is valid.
+Fleet Automation lists one entry per node, with the OpenTelemetry Collectors of the node as attributes: `Datadog OpenTelemetry Collector` in `otel_collector_distributions`, and their deployment types, such as `daemonset`, in `otel_collector_deployment_types`. Entries of the OpenTelemetry Collectors replaced by the rollout can stay listed for a while. A setup with no Datadog Agent is valid.
 
 ---
 

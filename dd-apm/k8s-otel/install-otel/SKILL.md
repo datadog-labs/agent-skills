@@ -62,7 +62,7 @@ Do not ask the user for information you can find yourself.
 | Variable | How to resolve |
 |---|---|
 | `KUBE_CONTEXT` | `kubectl config current-context`. Show it to the user and confirm it's the target cluster |
-| `K8S_CLUSTER_TYPE` | `eks`, `gcp` (GKE), `aks`, or `other`: from the context name, `kubectl get nodes -o jsonpath='{.items[0].spec.providerID}'` (`aws://`, `gce://`, `azure://`), or ask |
+| `K8S_CLUSTER_TYPE` | `eks`, `gcp` (GKE), `aks`, or `other`: from the context name, `kubectl get nodes -o jsonpath='{.items[0].spec.providerID}'` (`aws://`, `gce://`, `azure://`; `k3s://`, `kind://`, and others are `other`), or ask |
 | `K8S_CLUSTER_NAME` | Auto-detected on EKS, GKE, and AKS: leave unset. Otherwise ask, or derive it from the context name, following the Kubernetes cluster name constraints (lowercase letters, digits, `-`, `.`) |
 | `DD_SITE` | Ask the user, or read it from an existing Datadog configuration in the repository. Default `datadoghq.com` |
 | `DEPLOYMENT_ENVIRONMENT_NAME` | The environment of the workloads (`deployment.environment.name`), for example from the namespaces or the repository's deployment config. Default `production` |
@@ -108,21 +108,28 @@ Read `## Changes to the Kubernetes cluster` of `INSTALL.md` (command above), and
 
 Never write the API key into a file, a command line, or the chat, and never ask the user to paste it.
 
+Each command Claude runs starts a new shell, so a key exported with `! export` in the prompt doesn't reach the next commands. Pass it in a file that only the user can read, outside the repository or ignored by Git, as in `## 2. Configure the installation` of `INSTALL.md`. Use `ENV_FILE=$HOME/.config/ddot-install.env` unless the user names another path.
+
 ### What you need to do in a terminal
 
-In Claude Code, type this in the prompt, with the `!` prefix, so the key stays in your shell:
+Run this in your own terminal: it asks for the key without showing it.
 
 ```
-! export DD_API_KEY=<your-datadog-api-key>
+read -s "k?Datadog API key: " && printf 'export DD_API_KEY=%s\n' "$k" > <ENV_FILE> && chmod 600 <ENV_FILE> && unset k
 ```
 
-Or keep it in a `.env` file that Git ignores, as in `## 2. Configure the installation` of `INSTALL.md`.
+Add `export DD_APP_KEY=...` on a second line to enable Fleet Automation for the Datadog Agent.
 
 ### Claude runs
 
 ```bash
+set -a; source <ENV_FILE>; set +a
 test -n "$DD_API_KEY" && echo "DD_API_KEY is set" || echo "DD_API_KEY is missing"
+# The key works for DD_SITE: 200, never print the key
+curl -s -o /dev/null -w '%{http_code}\n' "https://api.<DD_SITE>/api/v1/validate" --header @<(printf 'DD-API-KEY: %s\n' "$DD_API_KEY")
 ```
+
+ERROR: `403` — the key is wrong or belongs to another Datadog site: ask the user to fix the file; don't install with it, the OpenTelemetry Collectors would only log the rejections.
 
 ---
 
@@ -135,6 +142,7 @@ test -n "$DD_API_KEY" && echo "DD_API_KEY is set" || echo "DD_API_KEY is missing
 ### Claude runs
 
 ```bash
+set -a; source <ENV_FILE>; set +a
 export DD_INSTALL_FLOW=ddot
 export DD_SITE=<DD_SITE>
 export K8S_CLUSTER_TYPE=<K8S_CLUSTER_TYPE>
@@ -148,7 +156,7 @@ chmod +x install
 ./install
 ```
 
-Some `WARNING` lines are expected, for example when a namespace already exists. The script never deletes anything, so re-running it is safe.
+Some `WARNING` lines are expected, for example when a namespace already exists, and so are `[DEPRECATION]` notes of the chart about component names. The script never deletes anything, so re-running it is safe.
 
 **`gitops`** — don't run the script: the next sync could revert or conflict with it. Read `## Install without the \`install\` script` of `INSTALL.md`, write the same installation into the repository that owns the cluster components, with the API key referenced from a Secret that the repository's secret mechanism creates, and deliver it through that repository's review and sync. When another team owns that repository, report the installation as `blocked` for that owner, with the changes needed.
 
@@ -162,7 +170,10 @@ ERROR: the script stops on a conflict check — read its message. An existing op
 
 ```bash
 # The OpenTelemetry Operator creates the OpenTelemetry Collector pods after the install script's helm command returns
+INSTALL_TIME=$(date -u +%s)000   # Record it before the install in Step 3 when you can
 kubectl rollout status daemonset/opentelemetry-kube-stack-daemon-collector --namespace opentelemetry-operator-system --timeout=5m
+kubectl rollout status deployment/opentelemetry-kube-stack-cluster-collector --namespace opentelemetry-operator-system --timeout=5m
+kubectl wait pod --namespace datadog -l app.kubernetes.io/component=agent --for=condition=Ready --timeout=5m
 kubectl get pods --namespace opentelemetry-operator-system
 kubectl get pods --namespace datadog
 kubectl get opentelemetrycollectors --namespace opentelemetry-operator-system
@@ -170,7 +181,7 @@ kubectl get instrumentations --namespace opentelemetry-operator-system
 kubectl get datadogagent --namespace datadog
 ```
 
-Expect one `cluster` OpenTelemetry Collector pod, one `daemon` OpenTelemetry Collector pod per node (plus one `host-profiler` pod per node when enabled), the OpenTelemetry Operator, and one Datadog Agent pod per node next to the Datadog Operator and the Datadog Cluster Agent.
+The `DatadogAgent` status can show `Progressing` for a few minutes after the pods are ready. Expect one `cluster` OpenTelemetry Collector pod, one `daemon` OpenTelemetry Collector pod per node (plus one `host-profiler` pod per node when enabled), the OpenTelemetry Operator, and one Datadog Agent pod per node next to the Datadog Operator and the Datadog Cluster Agent.
 
 Then in Datadog, after a few minutes:
 
@@ -178,11 +189,16 @@ Then in Datadog, after a few minutes:
 
 ```bash
 pup auth status --site <DD_SITE>
-pup fleet agents list --filter "cluster_name:<K8S_CLUSTER_NAME>"
+# Only the entries restarted since the installation
+pup fleet agents list --filter "cluster_name:<K8S_CLUSTER_NAME>" \
+  | jq -c --argjson t "$INSTALL_TIME" '.data[]?.attributes | select((.last_restart_at // 0) > $t) | {hostname, agent_version, otel_collector_distributions, otel_collector_deployment_types}'
+# Kubernetes metrics of the OpenTelemetry Collectors: the time of the last point. Datadog maps k8s.cluster.name to the kube_cluster_name tag
+pup metrics query --query "avg:k8s.node.cpu.usage{kube_cluster_name:<K8S_CLUSTER_NAME>}" --from 5m | jq -r '.data.series[]? | .pointlist[-1][0]/1000 | todate'
 ```
 
-Fleet Automation lists the Datadog Agents and the `cluster` and `daemon` OpenTelemetry Collectors under the cluster name. If `pup` can't filter on the cluster name, list the agents and look for the node hostnames.
+Fleet Automation lists one entry per node, the Datadog Agent, with the OpenTelemetry Collectors of the node as attributes: `Datadog OpenTelemetry Collector` in `otel_collector_distributions`, and their deployment types, such as `daemonset`. The new entries take a few minutes to appear. An entry restarted before `INSTALL_TIME` comes from an earlier installation on a node with the same hostname, not from this one.
 
+ERROR: no `k8s.node.cpu.usage` point after `INSTALL_TIME` — the OpenTelemetry Collectors don't export: read their logs for `403` or export errors, then go to `troubleshoot-otel`.
 ERROR: pods in `CrashLoopBackOff` or `Pending` — `kubectl describe pod` and `kubectl logs` the failing pod, then go to `troubleshoot-otel`.
 
 ---
