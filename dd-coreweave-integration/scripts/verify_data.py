@@ -13,17 +13,21 @@ import urllib.parse
 from pathlib import Path
 from typing import Any, Callable
 
-# `python -I` drops the script's folder from sys.path; add it back for setup.
+# `python -I` drops the script's folder from sys.path; add it back for setup
+# and the shared modules vendored beside it.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _accounts import existing_account  # noqa: E402
+from _pup import (  # noqa: E402
+    SetupError,
+    pup_base,
+    refuse_gov_site,
+    sanitize_text,
+)
 from setup import (  # noqa: E402
     ACCOUNTS_PATH,
-    SetupError,
+    VENDOR,
     _ArgumentParser,
     _account_summary,
-    _existing_account,
-    _pup_base,
-    _refuse_gov_site,
-    _sanitize_text,
     emit,
 )
 
@@ -49,7 +53,7 @@ def _pup_request(
 ) -> Any:
     # Unlike registration, polling is read-only and must fit the overall wait,
     # so each request is bounded by the time remaining.
-    command = _pup_base("api")
+    command = pup_base("api")
     command.extend(["--method", method])
     data = None
     if payload is not None:
@@ -90,7 +94,7 @@ def _pup_request(
                     ),
                 },
             )
-        raise _TransientError(_sanitize_text(stderr) or "Pup request failed.")
+        raise _TransientError(sanitize_text(stderr) or "Pup request failed.")
     stdout = result.stdout.decode(errors="replace")
     try:
         return json.loads(stdout) if stdout.strip() else {}
@@ -204,7 +208,7 @@ def verify(
 
     # Refuse Government sites before any Datadog API call.
     site = _datadog_site(timeout=min(remaining(), 10))
-    _refuse_gov_site(site or "")
+    refuse_gov_site(site or "")
 
     # Retry transient lookup failures (for example 429 or 503) within the same
     # deadline as polling, backing off quickly so a brief blip costs little.
@@ -224,7 +228,7 @@ def verify(
                     details={"message": str(error)},
                 ) from error
             sleep(wait)
-    account = _existing_account(accounts, account_name=account_name.strip())
+    account = existing_account(accounts, account_name.strip(), vendor=VENDOR.name)
     if not account:
         raise SetupError(
             "account_not_found",

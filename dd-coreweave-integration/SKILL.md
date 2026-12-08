@@ -19,72 +19,25 @@ registration, the registration check (that the new account is listed), and
 secret redaction. Do not reproduce its API
 reads or writes.
 
+`scripts/setup.py` imports `scripts/_pup.py`, `scripts/_accounts.py` and
+`scripts/_credentials.py` from the same directory. All four must be present
+before you run it; if any is missing, re-install the skill rather than running
+a partial copy.
+
 ## Phase 0: Preflight
 
-**Datadog for Government is not supported.** If `pup auth status` reports a
-`ddog-gov.com` site, stop and tell the user to set up the integration from the
-Datadog app instead. The script refuses Government sites too.
+Read `references/pup-preflight.md` in full and carry out every check in it
+before going further. It covers the Government-site stop, pup installation and
+authentication, the pup version floor, and the Python 3 check.
 
-**Pup.** Installed and authenticated. The setup script performs every Datadog
-request through `pup api`, which owns authentication selection, OAuth
-refresh, site, and organization selection, and it validates Pup itself before
-touching anything:
+If that file is not present next to this one, fetch it instead and follow it:
 
 ```bash
-pup auth status
+curl -fsSL https://raw.githubusercontent.com/datadog-labs/agent-skills/main/_shared/references/pup-preflight.md
 ```
 
-- `authenticated: true` → the organization in the response is where the
-  account will be registered. If it may not be the intended one, run
-  `pup auth login` and have the user select the organization in the browser
-  flow; do not ask them to type an organization name or an org UUID.
-- `pup` is missing → ask before installing it:
-  `brew tap datadog-labs/pack && brew install datadog-labs/pack/pup` (macOS or
-  Linux with Homebrew),
-  `curl -fsSL https://raw.githubusercontent.com/DataDog/pup/main/install.sh | sh`,
-  or `npm install -g @datadog/pup` (Windows or anywhere with npm); see
-  https://github.com/DataDog/pup. Then run `pup auth login`.
-- `authenticated: false` → ask before running `pup auth login`, and do not ask
-  the user to create or export Datadog API or application keys.
-
-**Pup version.** The setup script uses Pup v2 CLI flags (such as
-`--no-envelope`); Pup 1.x fails with an opaque `pup_request_failed`. Check:
-
-```bash
-pup --version
-```
-
-A major version of 2 or later is required. If it is older, ask before
-upgrading. When the environment allows it, upgrade with the official
-installer or npm as above. Some workspaces block piping a remote script to a
-shell (`curl | sh`), and `/usr/local/bin` may not be user-writable; there,
-install from the release archive in a fresh empty directory instead (replace
-`2.4.3` and the platform suffix with the latest release):
-
-```bash
-VERSION=2.4.3
-curl -fsSLO "https://github.com/DataDog/pup/releases/download/v${VERSION}/pup_${VERSION}_Linux_x86_64.tar.gz" &&
-curl -fsSLO "https://github.com/DataDog/pup/releases/download/v${VERSION}/pup_${VERSION}_checksums.txt" &&
-grep "pup_${VERSION}_Linux_x86_64.tar.gz$" "pup_${VERSION}_checksums.txt" | sha256sum -c - &&
-tar -xzf "pup_${VERSION}_Linux_x86_64.tar.gz" &&
-sudo install -m 0755 ./pup /usr/local/bin/pup &&
-pup auth login
-```
-
-**Python.** The flow runs `scripts/setup.py`, so confirm Python 3 is on `PATH`
-before starting:
-
-```bash
-command -v python3 || echo "MISSING python3"
-```
-
-On Windows, in PowerShell (no output means Python is missing):
-
-```powershell
-Get-Command python -ErrorAction SilentlyContinue
-```
-
-If Python 3 is not found, ask the user to install it and stop.
+Do not continue from memory if both the file and the fetch are unavailable:
+stop and tell the user the skill is incompletely installed.
 
 **CoreWeave access token.** The token owner needs the **Observability
 Viewer** role; billing metrics additionally require **Billing Viewer**.

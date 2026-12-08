@@ -1,1 +1,8 @@
-{}
+{
+  "dd-coreweave-integration": [
+    "references/pup-preflight.md",
+    "scripts/_pup.py",
+    "scripts/_accounts.py",
+    "scripts/_credentials.py"
+  ]
+}
