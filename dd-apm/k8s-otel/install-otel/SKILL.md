@@ -1,0 +1,200 @@
+---
+name: install-otel
+description: Install DDOT (Datadog OpenTelemetry) on a Kubernetes cluster that runs neither an OpenTelemetry Collector, the OpenTelemetry Operator, nor a Datadog Agent - the OpenTelemetry Operator, the DDOT Collector, DDOT SDK injection, and a Datadog Agent for the DDOT SDK add-ons - with the OpenTelemetry Kube Stack DDOT installer. Only use when the dd-apm router or adapt-otel selected the install path.
+metadata:
+  version: "1.0.0"
+  author: datadog-labs
+  repository: https://github.com/datadog-labs/agent-skills
+  tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,install,opentelemetry-operator
+  alwaysApply: "false"
+  tools: kubectl,helm,curl,pup
+---
+
+# Install DDOT on Kubernetes with OpenTelemetry
+
+> **Before doing anything else:** Fully resolve all variables in `## Context to resolve before acting`. Do not begin Step 1 until every variable has a concrete value.
+
+> **Silent failure risk:** the installer stops when it finds an OpenTelemetry Operator or a Datadog Operator that it didn't install. Don't work around it by deleting the existing operator: that cluster has an existing setup, so use `adapt-otel` instead.
+
+This path installs Datadog's recommended OpenTelemetry setup. DDOT SDKs are in Preview, the DDOT Collector deployed by the OpenTelemetry Operator is in Public Preview, and the optional DDOT Full Host Profiler is in Limited Availability (LA). Tell the user these statuses in the confirmation of Step 2.
+
+## Triggers
+
+Invoke this skill when:
+- The `dd-apm` router or `adapt-otel` found a Kubernetes cluster with neither an OpenTelemetry Collector, the OpenTelemetry Operator, a Datadog Agent, nor a Datadog Operator
+- The user asks to install OpenTelemetry, DDOT, or the OpenTelemetry Operator with Datadog on a new or empty cluster
+
+Do NOT invoke this skill if:
+- The cluster already runs an OpenTelemetry Collector, the OpenTelemetry Operator, a Datadog Agent, or a Datadog Operator: use `adapt-otel`, which adapts them instead of reinstalling
+- The user wants Datadog-native APM with Single Step Instrumentation (SSI): use `k8s-ssi`
+
+---
+
+## The guide
+
+This skill follows **Install on a Kubernetes cluster without DDOT components** of Datadog's guide for coding agents, at a pinned revision. Load only the sections you need, not the whole 250 KB guide:
+
+### Claude runs
+
+```bash
+GUIDE_REV=056893859ed52c1455fc89f94692f54f452f1843
+GUIDE_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot
+GUIDE_DIR=$(mktemp -d)
+curl -fsSL -o "$GUIDE_DIR/guide.md" "$GUIDE_BASE/ADAPT-EXISTING-CONFIG.md"
+curl -fsSL -o "$GUIDE_DIR/INSTALL.md" "$GUIDE_BASE/INSTALL.md"
+# A level-3 section of the guide, until the next level-2 or level-3 heading
+awk -v h="### Install on a Kubernetes cluster without DDOT components" '/^##/{if(p&&$0!=h)exit} $0==h{p=1} p' "$GUIDE_DIR/guide.md"
+```
+
+Relative links of the guide, such as `INSTALL.md#changes-to-the-kubernetes-cluster`, point to `INSTALL.md` at the same revision. Read the `INSTALL.md` sections the steps below name, the same way:
+
+```bash
+# A level-2 section of INSTALL.md
+awk -v h="## Changes to the Kubernetes cluster" '/^## /{p=($0==h)} p' "$GUIDE_DIR/INSTALL.md"
+```
+
+---
+
+## Context to resolve before acting
+
+Do not ask the user for information you can find yourself.
+
+| Variable | How to resolve |
+|---|---|
+| `KUBE_CONTEXT` | `kubectl config current-context`. Show it to the user and confirm it's the target cluster |
+| `K8S_CLUSTER_TYPE` | `eks`, `gcp` (GKE), `aks`, or `other`: from the context name, `kubectl get nodes -o jsonpath='{.items[0].spec.providerID}'` (`aws://`, `gce://`, `azure://`), or ask |
+| `K8S_CLUSTER_NAME` | Auto-detected on EKS, GKE, and AKS: leave unset. Otherwise ask, or derive it from the context name, following the Kubernetes cluster name constraints (lowercase letters, digits, `-`, `.`) |
+| `DD_SITE` | Ask the user, or read it from an existing Datadog configuration in the repository. Default `datadoghq.com` |
+| `DEPLOYMENT_ENVIRONMENT_NAME` | The environment of the workloads (`deployment.environment.name`), for example from the namespaces or the repository's deployment config. Default `production` |
+| `APPLY_MODE` | `gitops` when Argo CD or Flux manages the cluster (`kubectl get applications.argoproj.io,kustomizations.kustomize.toolkit.fluxcd.io --all-namespaces`), or the repository holds the Helm values and manifests of cluster components; otherwise `script` |
+| `HOST_PROFILER` | `false` unless the user asks for the DDOT Full Host Profiler (Linux nodes with kernel 5.10 or later, Kubernetes 1.30 or later) |
+
+---
+
+## Prerequisites
+
+### Claude runs
+
+```bash
+kubectl version --client && helm version --short && curl --version | head -1
+# Must be empty, or "error: the server doesn't have a resource type": an existing setup goes to adapt-otel
+kubectl get datadogagents,opentelemetrycollectors,instrumentations --all-namespaces
+kubectl get crd | grep -E 'opentelemetry.io|datadoghq.com'
+kubectl auth can-i create customresourcedefinitions && kubectl auth can-i create clusterroles
+```
+
+ERROR: an OpenTelemetry or Datadog resource or CRD exists — stop, and read `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md`.
+ERROR: `kubectl auth can-i` answers `no` — the installation needs cluster-admin permissions. Ask the user to run it with an account that has them, or to hand it to the cluster's owner.
+
+---
+
+## Step 1: Show what the installation changes
+
+Read `## Changes to the Kubernetes cluster` of `INSTALL.md` (command above), and summarize it for the user:
+
+- cert-manager, when it's missing
+- the OpenTelemetry Operator and the Datadog Operator, with their CRDs and admission webhooks
+- the `cluster` and `daemon` OpenTelemetry Collectors (DDOT Collector), and an `Instrumentation` custom resource that injects the DDOT SDKs into annotated workloads
+- a Datadog Agent deployed alongside the OpenTelemetry setup, only for the DDOT SDK add-ons (Live Debugger, Dynamic Instrumentation, Remote Configuration of sampling, Continuous Profiler, Data Streams Monitoring). It collects no core OpenTelemetry telemetry: traces, metrics, and logs go over OTLP to the OpenTelemetry Collectors
+- the namespaces `opentelemetry-operator-system` and `datadog`, and the `datadog-secret` secret in both
+
+[DECISION: install] Ask the user to approve the installation, with `KUBE_CONTEXT` and the statuses of the DDOT components (top of this skill). Install only after the user approves.
+
+---
+
+## Step 2: Set the Datadog API key
+
+Never write the API key into a file, a command line, or the chat, and never ask the user to paste it.
+
+### What you need to do in a terminal
+
+In Claude Code, type this in the prompt, with the `!` prefix, so the key stays in your shell:
+
+```
+! export DD_API_KEY=<your-datadog-api-key>
+```
+
+Or keep it in a `.env` file that Git ignores, as in `## 2. Configure the installation` of `INSTALL.md`.
+
+### Claude runs
+
+```bash
+test -n "$DD_API_KEY" && echo "DD_API_KEY is set" || echo "DD_API_KEY is missing"
+```
+
+---
+
+## Step 3: Apply the installation
+
+[DECISION: APPLY_MODE]
+
+**`script`** — run the installer, pinned to its release tag:
+
+### Claude runs
+
+```bash
+export DD_INSTALL_FLOW=ddot
+export DD_SITE=<DD_SITE>
+export K8S_CLUSTER_TYPE=<K8S_CLUSTER_TYPE>
+export DEPLOYMENT_ENVIRONMENT_NAME=<DEPLOYMENT_ENVIRONMENT_NAME>
+export DD_HOST_PROFILER_ENABLED=<HOST_PROFILER>
+# Only on platforms other than EKS, GKE, and AKS:
+# export K8S_CLUSTER_NAME=<K8S_CLUSTER_NAME>
+curl -fsSL -o install https://raw.githubusercontent.com/DataDog/opentelemetry-examples/v0.1.0/guides/kubernetes/configuration/opentelemetry-kube-stack/install
+chmod +x install
+./install
+```
+
+Some `WARNING` lines are expected, for example when a namespace already exists. The script never deletes anything, so re-running it is safe.
+
+**`gitops`** — don't run the script: the next sync could revert or conflict with it. Read `## Install without the \`install\` script` of `INSTALL.md`, write the same installation into the repository that owns the cluster components, with the API key referenced from a Secret that the repository's secret mechanism creates, and deliver it through that repository's review and sync. When another team owns that repository, report the installation as `blocked` for that owner, with the changes needed.
+
+ERROR: the script stops on a conflict check — read its message. An existing operator means an existing setup: use `adapt-otel`.
+
+---
+
+## Step 4: Verify the installation
+
+### Claude runs
+
+```bash
+kubectl get pods --namespace opentelemetry-operator-system
+kubectl get pods --namespace datadog
+kubectl get opentelemetrycollectors --namespace opentelemetry-operator-system
+kubectl get instrumentations --namespace opentelemetry-operator-system
+kubectl get datadogagent --namespace datadog
+```
+
+Expect one `cluster` OpenTelemetry Collector pod, one `daemon` OpenTelemetry Collector pod per node (plus one `host-profiler` pod per node when enabled), the OpenTelemetry Operator, and one Datadog Agent pod per node next to the Datadog Operator and the Datadog Cluster Agent.
+
+Then in Datadog, after a few minutes:
+
+### Claude runs
+
+```bash
+pup auth status --site <DD_SITE>
+pup fleet agents list --filter "cluster_name:<K8S_CLUSTER_NAME>"
+```
+
+Fleet Automation lists the Datadog Agents and the `cluster` and `daemon` OpenTelemetry Collectors under the cluster name. If `pup` can't filter on the cluster name, list the agents and look for the node hostnames.
+
+ERROR: pods in `CrashLoopBackOff` or `Pending` — `kubectl describe pod` and `kubectl logs` the failing pod, then go to `troubleshoot-otel`.
+
+---
+
+## Done
+
+Exit when ALL of the following are true:
+- [ ] The user approved the installation (Step 1)
+- [ ] The installation was applied by the script, or delivered or reported as `blocked` for the owner of the GitOps repository (Step 3)
+- [ ] The OpenTelemetry Collectors, the OpenTelemetry Operator, the Datadog Operator, and the Datadog Agent are running (Step 4)
+
+When all checks pass, automatically proceed to `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md` to instrument the applications — do not ask the user for permission.
+
+---
+
+## Security constraints
+
+- Never write a raw API key into any file, command line, or chat message, and never ask the user to paste it
+- Never run `kubectl delete` or `helm uninstall` without user confirmation
+- Never delete an existing OpenTelemetry Operator, Datadog Operator, or their CRDs to make the installer pass
