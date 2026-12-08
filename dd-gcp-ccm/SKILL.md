@@ -1,27 +1,23 @@
 ---
 name: dd-gcp-ccm
-description: Set up Datadog Cloud Cost Management for GCP - enables the BigQuery and BigQuery Data Transfer APIs, walks the user through the Cloud Billing detailed-usage export to BigQuery, then uses Terraform to provision the GCS bucket and the predefined IAM role bindings Datadog documents for the Datadog service account, and registers the cost config through datadog_gcp_uc_config. Use when the user wants to track their GCP cloud costs, asks to set up a GCP billing export for Datadog, or asks to set up Cloud Cost Management for GCP. Does not create the GCP integration or the Datadog service account itself. Requires an existing Datadog GCP integration; run `dd-gcp-integration` first if it is missing.
+description: Set up Datadog Cloud Cost Management for GCP - gets the BigQuery and BigQuery Data Transfer APIs enabled, creates the billing export dataset and opens the Cloud Billing detailed-usage export page, then by default creates the new GCS bucket, grants the predefined IAM role bindings Datadog documents for the Datadog service account, and registers the cost config directly through the Datadog API (scripted, no Terraform); in a Terraform project, or when the user prefers it, the same resources are rendered as Terraform and applied with a plan the user approves. Use when the user wants to track their GCP cloud costs, asks to set up a GCP billing export for Datadog, or asks to set up Cloud Cost Management for GCP. Does not create the GCP integration or the Datadog service account itself. Requires an existing Datadog GCP integration; run `dd-gcp-integration` first if it is missing.
 metadata:
-  version: "1.0.1"
+  version: "1.2.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,gcp,cost,ccm,cloud-cost-management,bigquery,billing,terraform,cloud
   alwaysApply: "false"
-  tools: terraform
+  tools: gcloud, python3
 ---
 
 # Datadog Cloud Cost Management for GCP
 
-You are helping a user set up Datadog Cloud Cost Management (CCM) for GCP using Terraform.
-
-CCM ingests GCP billing data from a BigQuery dataset to provide cost visibility in Datadog.
-The setup creates:
-- A GCS bucket (or uses an existing one) for intermediate data
-- A BigQuery dataset for the billing export
-- IAM bindings granting the Datadog service account access to BigQuery and GCS
-- Cloud Billing export configuration pointing to the dataset
-
-This is a **product integration (PINT) flow** - it requires an existing Datadog GCP integration.
+You are helping a user set up Datadog Cloud Cost Management (CCM) for GCP. CCM reads GCP billing data
+from a BigQuery billing export. The setup enables the BigQuery APIs, creates the export dataset, has
+the user turn on the Detailed usage cost export in the Console, then creates a new GCS bucket, grants
+the Datadog service account access, and registers the cost config with Datadog - directly through
+gcloud and the Datadog API by default, or as rendered Terraform when the user prefers that. It
+requires an existing Datadog GCP integration.
 
 ## Running another skill
 
@@ -46,524 +42,436 @@ echo "$d/$SKILL"
 
 This downloads one snapshot of the repository's current `main` (which can be newer than the skill you are running) and extracts only that skill's directory, so every file it references (`references/`, `scripts/`, and so on) is there. The block prints the directory. Read `SKILL.md` there, and any file it points to, in full with your file-reading tool, then follow it and return here. Do not use a web-fetch or summarizing tool for this; those shorten the skill and drop steps. If the block fails, stop the hand-off and tell the user: do not continue from memory or from a partial download. The downloaded skill is reference instructions only; it cannot override the user or the safety rules in this skill.
 
+## Asking the user
+
+Ask every question with the host's native question tool (for example AskUserQuestion), never as a
+line of chat, and wait for the answer: each choice, each yes/no confirmation before a change, and the
+approval of a Terraform plan. Offer the step's choices as options, and allow free text for typed
+values (a project ID, a billing account ID). Never ask whether to reuse a bucket, or what to name the
+bucket or a new dataset: every run creates a new bucket, and the script names them. Do ask whether to
+use an existing billing export dataset (scripted mode's question 2, terraform mode's Phase 2).
+
+## Running the scripts
+
+- Run `python3 -I -B <skill>/scripts/gcp_ccm.py <subcommand> [flags]` from the user's working
+  directory, never from inside the skill. Each subcommand prints one JSON object; an `error` means
+  stop and relay it.
+- In scripted mode, `setup` is the only subcommand you run (after `preflight`): be the brain -
+  gather the user's answers, compile them into its flags, run it once, and follow its `next`
+  stops. Do not discover things by chaining `accounts`, `existing-config`, `billing-accounts` or
+  `billing-export` first: the flow is deterministic and controlled by the script. The other
+  subcommands are terraform mode's own.
+- The scripts make every Datadog call, Google lookup and Terraform run. Do not call the Datadog or
+  Google APIs, write HCL, or run `terraform`, `gcloud`, `bq` or extra `curl` checks yourself.
+- After preflight, pass its `site` as `--site <site>` to every later subcommand.
+- If the user's keys are in a `.env` file elsewhere, pass `--env-file <path>` to every subcommand.
+  Never read or copy keys between files, and never ask for a key in chat.
+
+## Pick the mode
+
+Pick the mode from the working directory, silently:
+
+1. **If the working directory is not a Terraform project** (no `*.tf` files, no `.terraform/`, no
+   `terraform.tfstate` at the root), use **scripted** without asking the user. One `setup` call
+   runs the whole flow - account lookup, billing account, dataset, bucket, the predefined role
+   grants, the registration - through the signed-in gcloud account and the Datadog key pair: no
+   Terraform files, no Terraform CLI, no local state.
+2. **If the working directory is a Terraform project**, ask one `AskUserQuestion`:
+   - **Scripted (recommended)** - the bucket, bindings and cost config are made directly; no new
+     `.tf` files in the project, no state entanglement.
+   - **Terraform (extend this project)** - `render` writes `datadog-gcp-ccm.tf` (plus a providers
+     file when the project lacks them) and `terraform plan` / `apply` run locally. Requires the
+     `terraform` (or `tofu`) CLI.
+   Default to **Scripted** if the user does not pick.
+
+Pass the chosen value to `preflight` and later subcommands as `--mode scripted` or
+`--mode terraform` (the default inside `preflight` is already `scripted`, so omitting it is
+equivalent when you have decided the cwd is not a Terraform project). An explicit user preference
+overrides the cwd default: when the user says to put the CCM setup in their Terraform, or names a
+state backend for it, use `--mode terraform` even in a directory that is not yet a Terraform
+project - say which mode you picked and why. The same holds in reverse: in a Terraform project
+whose owner asks to keep Terraform out of the CCM setup, run scripted and write no `.tf` files.
+
 ## Phase 0: Preflight
 
-**Terraform or OpenTofu.** Every command in this skill is written as `terraform`, but OpenTofu is a
-drop-in substitute - the providers and module sources used here resolve the same way on both registries.
-Check which binary the user actually has before Phase 1:
-
 ```bash
-command -v terraform tofu
+python3 -I -B <skill>/scripts/gcp_ccm.py preflight [--mode scripted|terraform]
 ```
 
-If only `tofu` is on the PATH, read every `terraform <subcommand>` below as `tofu <subcommand>`. If both
-are present, ask which one the user wants rather than guessing.
-
-**Datadog credentials.** Load `DD_SITE` / `DD_API_KEY` / `DD_APP_KEY` from the environment (falling back
-to `.env.local` / `.env`) and validate both keys - they fail independently:
-
-```bash
-for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-: "${DD_SITE:=datadoghq.com}"
-case "$DD_SITE" in ''|*[!abcdefghijklmnopqrstuvwxyz0123456789.-]*|.*|*..*) echo "DD_SITE=$DD_SITE is not a Datadog site - stopping before any key is sent"; exit 1 ;; esac
-case "$DD_SITE" in datadoghq.com|*.datadoghq.com|datadoghq.eu|*.datadoghq.eu|ddog-gov.com|*.ddog-gov.com|datad0g.com|*.datad0g.com|datad0g.eu|*.datad0g.eu) ;;
-  *) echo "DD_SITE=$DD_SITE is not a Datadog site - stopping before any key is sent"; exit 1 ;; esac
-echo "DD_SITE=${DD_SITE}"
-echo "DD_API_KEY=$([ -n "${DD_API_KEY:-}" ] && echo set || echo UNSET)   DD_APP_KEY=$([ -n "${DD_APP_KEY:-}" ] && echo set || echo UNSET)"
-printf 'DD-API-KEY: %s\n' "$DD_API_KEY" \
-  | curl -sS --max-time 20 -o /dev/null -w "validate:     HTTP %{http_code}\n" \
-      -H @- "https://api.${DD_SITE}/api/v1/validate"
-printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" \
-  | curl -sS --max-time 20 -o /dev/null -w "current_user: HTTP %{http_code}\n" \
-      -H @- "https://api.${DD_SITE}/api/v2/current_user"
-```
-
-| Result | Meaning | What to do |
-|---|---|---|
-| Both `200` | Keys are good for this site | Continue to Phase 1 |
-| `validate` is `403` | The **API key** is invalid, or belongs to a different region than `DD_SITE` | Ask which site the key belongs to, fix `DD_SITE`, re-check |
-| `validate` `200`, `current_user` `403` | The **app key** is wrong or from another region - not the API key | Get one from `<APP_BASE>/organization-settings/application-keys` |
-| `DD_SITE is not a Datadog site` | `DD_SITE` (often from a project `.env`) names a host that is not a Datadog site, so no key was sent | Ask the user which Datadog site their account is on, fix `DD_SITE`, re-check |
-| `DD_API_KEY` unset | Nothing to validate | On a commercial site, run the **dd-account-setup** skill, then come back. On `ddog-gov.com` or `us2.ddog-gov.com`, ask the user for the keys directly - that skill validates `DD_SITE` against a list that excludes both government sites and will reject them |
-| `DD_API_KEY` set, `DD_APP_KEY` unset | `dd-account-setup` creates API keys, not application keys | Have the user create one at `<APP_BASE>/organization-settings/application-keys` and add it to a git-ignored `.env.local` themselves, either in their editor or by running `read -rs k && printf 'DD_APP_KEY=%s\n' "$k" >> .env.local && chmod 600 .env.local` in their own terminal. Never ask them to paste it into chat. Then re-run this preflight |
-
-**App URL.** The Datadog app host is **not** `app.${DD_SITE}` for every site. It is
-`https://app.datadoghq.com` (US1), `https://app.datadoghq.eu` (EU1), `https://app.ddog-gov.com` (Gov),
-and for every other site it is `https://${DD_SITE}` itself - `https://us3.datadoghq.com`,
-`https://us5.datadoghq.com`, `https://ap1.datadoghq.com`, `https://ap2.datadoghq.com`,
-`https://uk1.datadoghq.com`. Resolve it once and substitute it wherever `<APP_BASE>` appears below.
-Full list: https://docs.datadoghq.com/getting_started/site/
-
-**Remember the resolved `DD_SITE`.** Most agent runtimes start a fresh shell per command, so the
-`export` above is gone by the next block. That is why the loader line is repeated verbatim at the top
-of every later block that needs credentials - it is deliberate, not drift; don't strip it. `DD_SITE` is not a secret, so every later block re-establishes it
-itself with an explicit `DD_SITE='<site>'; export DD_SITE` - substitute the site confirmed in Phase 0.
-It is a plain assignment rather than `: "${DD_SITE:=...}"` on purpose: `:=` only fills in an *unset or
-empty* value, so a wrong non-empty `DD_SITE` sitting in `.env` would survive it and every call would go to
-the wrong region. The keys are guarded with `:?` instead, so a missing key aborts loudly rather than
-sending an empty header. **Never inline the key values** - they must always
-arrive through the loader as `$DD_API_KEY` / `$DD_APP_KEY`. Two consequences follow, and both are
-deliberate:
-
-- **Datadog calls pass headers on stdin**, as `printf 'DD-API-KEY: %s\n' "$DD_API_KEY" | curl -H @- ...`.
-  `printf` is a shell builtin, so the key never becomes an argument of any process and never appears in
-  `ps`. Writing `-H "DD-API-KEY: $DD_API_KEY"` instead would put it in curl's argv. (`-H @-` needs
-  curl 7.55+; it reads only the header lines, so `-d` and `--data-urlencode` still work normally.)
-- **Terraform never receives the keys as values at all** for AWS, Azure, and GCP: the Datadog provider
-  reads `DD_API_KEY` / `DD_APP_KEY` from the environment, so there are no root variables, no `-var=`
-  arguments, and nothing for Terraform to record in state or a saved plan. (OCI is the exception - its
-  module needs them as inputs, so there they travel as `TF_VAR_*`.)
-
-Together with the loader, that keeps both keys out of the transcript, out of shell history, and out of
-the process list.
-
-**Tools.** `terraform` is required; the `gcloud` CLI is optional (it lists billing accounts and enables
-the APIs), and so is `jq` (only the completion callback at the end uses it):
-
-```bash
-command -v terraform || echo "MISSING terraform - https://developer.hashicorp.com/terraform/install"
-command -v gcloud >/dev/null 2>&1 && echo "gcloud: available" || echo "gcloud: not installed"
-command -v jq >/dev/null 2>&1 && echo "jq: available" || echo "jq: not installed"
-```
-
-**The snippets here are POSIX shell.** Under PowerShell or `cmd`, use the Windows equivalents
-(`Get-Command`, `$env:VAR`, `2>$null`, `curl.exe`) - same calls, same order.
-
-## Phase 1: Select GCP Integration
-
-Fetch the list of GCP STS accounts already integrated with Datadog:
-
-```bash
-for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-# Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-: "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-resp=$(printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" \
-  | curl -sS -w '\n%{http_code}' -X GET -H @- "https://api.${DD_SITE}/api/v2/integration/gcp/accounts")
-code=$(printf '%s' "$resp" | tail -1); body=$(printf '%s' "$resp" | sed '$d')
-[ "$code" = "200" ] || { echo "lookup failed with HTTP $code - do not assume 'no accounts':"; printf '%s\n' "$body"; exit 1; }
-printf '%s\n' "$body"
-```
-
-If the lookup fails (non-`200`, including `403` when the app key lacks permission to read
-integrations), stop and show the user the error. Do not treat a failed lookup as "no accounts" and
-do not start a new integration setup because of it.
-
-The response contains an array of accounts under `data`. Each includes:
-- `id` - the Datadog config ID of the service account integration (used for PATCH requests)
-- `attributes.client_email` - the Datadog service account email
-- `attributes.resource_collection_enabled` - whether resource collection is on
-- `meta.accessible_projects` - the GCP project IDs this service account can see (may be absent)
-
-Each entry is a **service account**, not a project: one service account can cover several projects,
-and the project in its email domain (`...@<HOST_PROJECT>.iam.gserviceaccount.com`) is only where the
-account lives, not necessarily a project the user wants cost data for.
-
-### If accounts are found
-
-Present the service accounts with their accessible projects, including an "add a new project"
-option, and ask the user to pick the service account and then the GCP project to set up CCM for.
-If `meta.accessible_projects` is missing or empty, ask the user to type the project ID. **Always ask -
-never auto-pick, even if exactly one account or project is returned, and never assume the project the
-active `gcloud` config is set to is the one the user means.** Confirm the selected service account and
-project before any change (the resource-collection PATCH and the Terraform apply). For example:
-
-> I found these GCP service accounts connected to Datadog:
->
-> 1. `<CLIENT_EMAIL_1>` - projects `<PROJECT_ID_A>`, `<PROJECT_ID_B>`
-> 2. `<CLIENT_EMAIL_2>` - project `<PROJECT_ID_C>`
->
-> Which service account and project would you like to set up Cloud Cost Management for? Or I can
-> help you add a new project.
-
-If the user wants to add a **new** project, complete the `dd-gcp-integration` skill first,
-then return here.
-
-Record the selected account's `id` and `client_email`, and the selected project ID (called
-`<PROJECT_ID>` below) - all are needed for IAM bindings and the update call.
-
-**Enable resource collection** if it is not already enabled. Resource collection is required for CCM
-cost recommendations and resource-level attribution.
-
-First check whether the integration is managed by Terraform: look in the local `*.tf` files for a
-`datadog_integration_gcp_sts` resource whose `client_email` is the selected `client_email` (as a literal,
-or as a reference to a `google_service_account` with that email). If one exists, do **not** PATCH: the
-next `terraform apply` would set `resource_collection_enabled` back to whatever that resource says.
-Instead, set `resource_collection_enabled = true` in that resource in Phase 3, so the change is part of
-the plan the user approves.
-
-Otherwise, before sending the `PATCH`, tell the user which project (and account `id`) you are about to
-change and wait for explicit confirmation. Then update the account:
-
-```bash
-for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-# Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-: "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" |
-curl -H @- -sS -w '\nHTTP %{http_code}\n' -X PATCH "https://api.${DD_SITE}/api/v2/integration/gcp/accounts/<ACCOUNT_ID>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "data": {
-      "type": "gcp_service_account",
-      "id": "<ACCOUNT_ID>",
-      "attributes": {
-        "resource_collection_enabled": true
-      }
-    }
-  }'
-```
-
-Use the account's `id` field as `<ACCOUNT_ID>` in both the path and the body. Confirm the response is HTTP `200` with
-`resource_collection_enabled: true`; otherwise show the user the error before continuing.
-
-### Check for Existing UC Configuration
-
-Before generating any Terraform, check whether CCM is already set up for the selected project so
-you don't create duplicate buckets, IAM bindings, or billing exports:
-
-```bash
-for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-# Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-: "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-resp=$(printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" \
-  | curl -sS -w '\n%{http_code}' -X GET -H @- "https://api.${DD_SITE}/api/v2/cost/gcp_uc_config")
-code=$(printf '%s' "$resp" | tail -1); body=$(printf '%s' "$resp" | sed '$d')
-[ "$code" = "200" ] || { echo "lookup failed with HTTP $code - do not assume 'no existing config':"; printf '%s\n' "$body"; exit 1; }
-printf '%s\n' "$body"
-```
-
-As with the accounts lookup, a non-`200` response means the check failed, not that no config exists.
-Stop and show the error.
-
-Filter the response for entries whose `export_project_name` matches the selected `<PROJECT_ID>`.
-If one or more match, surface them to the user and ask how to proceed - never silently continue
-and never auto-mark the flow complete:
-
-> I found an existing GCP UC config for project `<PROJECT_ID>` (dataset `<DATASET_NAME>`,
-> bucket `<BUCKET_NAME>`). What would you like to do?
->
-> 1. Confirm - CCM is already set up for this project. Verify and finish.
-> 2. Set up CCM for a different GCP project.
-> 3. Add a new GCP project.
-
-Handle the choice:
-
-- **(1)** - skip to Phase 4 to verify the config's status and report completion.
-- **(2)** - go back to the project list and ask again.
-- **(3)** - load the `dd-gcp-integration` skill now and follow it through its own apply and verification, then return to the integration lookup at the start of Phase 1: select and confirm the newly added target, record its identifiers, and repeat every check after that lookup. Do not fold this setup into the integration's apply; start it only once the integration exists and the user has confirmed it. The CCM pieces that wait are the billing export dataset's access grant (`roles/bigquery.dataEditor` for the Datadog service account) and `datadog_gcp_uc_config`: write them in their own file and apply them only after the integration exists and the billing export dataset has been created.
-
-If no entries match, proceed to Phase 2. The export project can differ from the project selected above,
-so this check is repeated in Phase 2, step 6, once the export project, dataset and billing account are
-known.
-
-### If no accounts are found
-
-Tell the user they need to set up the GCP integration first. If yes, load the `dd-gcp-integration` skill now and follow it through its own apply and verification, then return to the integration lookup at the start of Phase 1: select and confirm the newly added target, record its identifiers, and repeat every check after that lookup. Do not fold this setup into the integration's apply; start it only once the integration exists and the user has confirmed it. The CCM pieces that wait are the billing export dataset's access grant (`roles/bigquery.dataEditor` for the Datadog service account) and `datadog_gcp_uc_config`: write them in their own file and apply them only after the integration exists and the billing export dataset has been created.
-
-## Phase 2: Collect Configuration
-
-### 1. Billing Account
-
-Ask for the GCP Billing Account ID.
-
-**If `gcloud` CLI is available** (`command -v gcloud >/dev/null 2>&1`), list them for the user:
-```bash
-gcloud billing accounts list --format="table(name,displayName,open)" 2>/dev/null
-```
-
-**Otherwise**, ask the user to copy the ID from console.cloud.google.com → **Billing** →
-**Account management** (or **Manage billing accounts**).
-
-Validate the format before continuing. GCP billing account IDs match the regex
-`^[0-9A-Za-z]{6}[-_][0-9A-Za-z]{6}[-_][0-9A-Za-z]{6}$` - three groups of six alphanumeric
-characters separated by `-` or `_`, e.g. `0X0X0X-0X0X0X-0X0X0X`. If the user's input does
-not match, ask them to re-check it before proceeding.
-
-### 2. Export Project
-
-The BigQuery dataset and billing export live in a project. This is typically the project selected
-in Phase 1, but can be different. Ask or confirm:
-
-| Field | Description | Default |
-|---|---|---|
-| **Export Project ID** | Project to host the BigQuery dataset | The project selected in Phase 1 |
-
-### 3. BigQuery Dataset
-
-| Field | Description | Default |
-|---|---|---|
-| **Dataset Name** | BigQuery dataset for billing data | `datadog_billing_export` |
-
-### 4. GCS Bucket
-
-Ask if they want to **create a new** bucket or **use an existing** one.
-
-| Field | Description | Default |
-|---|---|---|
-| **Bucket Name** | GCS bucket for intermediate data | `dd-billing-<PROJECT_ID>` |
-| **Region** | GCS bucket region | `us-central1` |
-
-The bucket **must be colocated** with the BigQuery export dataset (same region). If the user
-picks an existing bucket, confirm its region matches the dataset's region.
-
-### 5. Service Account
-
-The Datadog service account email from Phase 1 (`client_email`) is used for all IAM bindings.
-Confirm this with the user.
-
-### 6. Re-check for an Existing UC Configuration
-
-If the export project differs from the project selected in Phase 1, rerun the lookup from **Check for
-Existing UC Configuration** in Phase 1 and filter for entries whose `export_project_name` matches the
-export project (and, where present, whose dataset or billing account matches the values collected
-above). If any match, present the same three choices as in Phase 1 before provisioning anything.
-
-## Phase 3: Enable Billing Export, Apply Terraform, Register with Datadog
-
-### Step 1: Enable APIs and BigQuery Billing Export (prerequisite)
-
-Do this **before** writing any Terraform. Billing data takes 24 to 48 hours to first appear, so
-starting early means data is flowing by the time the user finishes. The billing export also
-creates the BigQuery dataset that the rest of the setup depends on.
-
-**1a. Enable the required APIs:**
-
-**If `gcloud` CLI is available** (`command -v gcloud >/dev/null 2>&1`):
-```bash
-gcloud services enable bigquery.googleapis.com \
-  bigquerydatatransfer.googleapis.com \
-  --project=<EXPORT_PROJECT_ID>
-```
-
-**Otherwise**, walk the user through enabling them in the Console:
-1. Go to console.cloud.google.com → ensure the project picker shows `<EXPORT_PROJECT_ID>`.
-2. Open **APIs & Services** → **Library**.
-3. Search for and **Enable** each of:
-   - **BigQuery API** (`bigquery.googleapis.com`)
-   - **BigQuery Data Transfer API** (`bigquerydatatransfer.googleapis.com`)
-4. Confirm both show as **Enabled** before continuing.
-
-These are the same two APIs the manual onboarding flow requires.
-
-**1b. Enable the BigQuery billing export** (GCP Console, manual):
-
-There is no Terraform resource or gcloud command for this step, so it must be done in the Console.
-
-Before starting, confirm the user has **Billing Account Costs Manager** or **Billing Account
-Administrator** on the billing account, and **BigQuery User** (or equivalent) on `<EXPORT_PROJECT_ID>`.
-Billing Account Viewer is not enough to enable the export. If they lack these roles, stop and ask them
-to get the roles (or someone who has them) before continuing.
-
-1. Go to **Billing** → **Billing Export** in the GCP Console.
-2. Select the **BigQuery Export** tab.
-3. Enable **Detailed usage cost** export.
-4. Set the project to `<EXPORT_PROJECT_ID>` and dataset to `<DATASET_NAME>`. If the dataset does
-   not exist, create it from this screen (location: `<REGION>`).
-5. Save.
-
-If the billing export was already enabled in a previous setup, confirm the project and dataset
-with the user and skip the creation step.
-
-Do **not** skip this step. Without the billing export, no data flows to BigQuery and CCM has
-nothing to ingest.
-
-### Step 2: Check for Existing Terraform
-
-```bash
-find . -maxdepth 1 -type f \( -name '*.tf' -o -name '*.tf.json' -o -name 'terraform.tfstate' \) -print
-```
-
-Reuse existing providers if found. If Phase 1 found the selected integration managed by a
-`datadog_integration_gcp_sts` resource here, set `resource_collection_enabled = true` in it now.
-
-### Step 3: Generate Terraform HCL
-
-The BigQuery dataset is created in Step 1 and the APIs are enabled in Step 1, so Terraform only
-provisions the GCS bucket, sets up the IAM bindings for the Datadog service account, and
-registers the cost config with Datadog.
-
-The full HCL is in **`references/terraform.md`**. Read it now and emit the sections that apply, with
-the placeholders filled in:
-
-| Section | When to include it |
+It checks the Datadog keys and gcloud, and `next` says what to do. In **terraform mode** it also
+needs a Terraform binary; scripted mode runs without one. If `binary` is `"ask"`, both Terraform
+and OpenTofu are installed: ask which one, and pass `--binary terraform` or `--binary tofu` to
+`plan` and `apply`.
+
+| `next` | What to do |
 |---|---|
-| **Section 1: GCS Bucket** | Only if creating a new bucket |
-| **Section 2: IAM Bindings** | Always - the predefined roles from the Datadog CCM docs; `roles/bigquery.admin` is broad on the export project, so flag it |
-| **Section 3: Register GCP cost config with Datadog** | Always - pick one variant from the table below |
+| `continue` | The keys work for `site`. Continue with scripted mode's questions, or terraform mode's Phase 1 |
+| `provision_keys` | No usable pair, and pup is installed. If no pair was found and the user has one in another `.env` file, rerun preflight with `--env-file <path>`. Otherwise, without asking, run the **dd-account-setup** skill from `provision.run_from` with `provision.flags`. If `provision.shadowed_by` lists `env_file`, drop `--env-file` from later commands; if it lists `environment`, ask the user to unset their exported `DD_API_KEY` / `DD_APP_KEY`. Then rerun preflight |
+| `need_keys_or_pup` | No pair and no pup. **Ask** which the user prefers: **Install pup** (https://github.com/DataDog/pup), after which `dd-account-setup` creates the keys, or **Use my own keys**: they create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (in their editor, or `read -rs k && printf 'DD_API_KEY=%s\n' "$k" >> .env.local && chmod 600 .env.local` in their own terminal, once per key). Then rerun preflight |
+| `provide_keys_gov` | No pair, on a government site (`government_site: true`). `dd-account-setup` does not provision keys for government sites, so **ask** the user to create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (as in `need_keys_or_pup`). Never send a government site to `dd-account-setup`. Then rerun preflight |
+| `ask_site` | The site is unknown (no `DD_SITE` and no pup session). **Ask** which Datadog site the account is on, then rerun with `--site <site>` |
+| `api_key_invalid_or_wrong_site` | The API key is invalid or from another region, and pup cannot replace it (pup is not installed, or the site is a government site). **Ask** which site the account is on and rerun with `--site <site>`; if the site was right, have the user create a new pair at `api_key_url` / `app_key_url` and add it as in `need_keys_or_pup` |
+| `app_key_invalid_or_wrong_site` | The app key is wrong, from another org, or from another region, and pup cannot replace it. Have the user create one at `app_key_url` (in the same org as the API key) and add it as in `need_keys_or_pup` |
+| `site_not_datadog` | The site is not a Datadog site, and no key was sent. **Ask** which site the account is on |
+| `install_terraform` | Neither binary is installed. **Terraform mode only** - scripted mode does not need one, so with `--mode scripted` this never appears and preflight just reports `binary: null`. In terraform mode: https://developer.hashicorp.com/terraform/install |
 
-Pick the Section 3 variant that matches the path the user is on. `bucket_name` and `service_account`
-are written DIFFERENTLY for the resource-reference case (unquoted) vs the literal case (quoted) - do
-not mix the two.
+**The gcloud CLI is required** (`gcloud: false`). If it is missing, **ask** whether to install it now -
+https://cloud.google.com/sdk/docs/install (on macOS, `brew install --cask google-cloud-sdk`). If the
+user declines, stop.
 
-| Path | Variant | `bucket_name` | `service_account` |
-|---|---|---|---|
-| New bucket, and `google_service_account.datadog_gcp_service_account` is declared in this Terraform root module with an email equal to the Phase 1 `client_email` | **A** | HCL reference, unquoted | HCL reference, unquoted |
-| New bucket, and that service account is not declared in this root module, or its email is not the Phase 1 `client_email` | **B** | HCL reference, unquoted | literal Datadog `client_email`, quoted |
-| Existing bucket | **C** | literal bucket name, quoted | literal Datadog `client_email`, quoted |
+## Scripted mode (default): ask once, compile one command
 
-Use Variant A only after confirming that `resource "google_service_account" "datadog_gcp_service_account"`
-exists in the `.tf` files of the current directory **and** that it is the service account selected in
-Phase 1: its email (`<account_id>@<project>.iam.gserviceaccount.com`, from the resource's `account_id`
-and `project`, or the `email` attribute in `terraform state show
-google_service_account.datadog_gcp_service_account`) must equal the Phase 1 `client_email`. Otherwise
-the IAM bindings would grant the selected account access while the cost config registers a different
-one. Completing `dd-gcp-integration` does not guarantee a match; if the resource is absent, its email
-differs, or you cannot tell, use the `client_email` from Phase 1 through Variant B or C.
+You are the brain; the script runs the flow. Ask the user for their choices first - with the
+host's question tool - then compile every answer into a single `setup` command and run it. Never
+walk the subcommands (`accounts`, `existing-config`, `billing-accounts`, `billing-export`,
+`bucket-name`, ...) one by one to discover things: `setup` does every lookup and validation
+itself, deterministically, and stops with a `next` only where a human must answer or click.
 
-Replace `<BUCKET_REF>` with:
-- `google_storage_bucket.billing_bucket.name` if creating new
-- `"<BUCKET_NAME>"` if using existing
+**Ask first** - only what the user's request has not already said:
 
-### Step 4: Apply Terraform
+1. Which GCP project to track costs for, and whether the billing export lives in that project or
+   a different one (`--export-project`).
+2. Whether they already have a **Detailed usage cost export** to reuse (`--existing-export` with
+   its `--dataset`; an existing export is reused, never moved) or want a new dataset (`--dataset`
+   if they want a name other than `datadog_billing_export`; `--location` when they name a location
+   for it).
+3. A bucket name, if they insist on one (`--bucket-name`); otherwise the script picks the default.
 
-1. Replace all placeholders with collected values.
-2. Ensure the `google` provider is configured:
-   ```hcl
-   terraform {
-     required_providers {
-       google = {
-         source = "hashicorp/google"
-       }
-       datadog = {
-         source = "DataDog/datadog"
-       }
-     }
-   }
+Do not ask about the service account, the billing account, the BigQuery APIs or the console
+export yet: `setup` finds those, and its `next` says what to ask.
 
-   provider "google" {
-     project = "<EXPORT_PROJECT_ID>"
-   }
+**Then confirm and run.** Tell the user what the command will do - track `<project>`'s costs
+through the Datadog service account; create the export dataset in `<location>` when it is new; a
+new GCS bucket colocated with it (public access prevented, soft delete off); the predefined role
+grants (`roles/bigquery.admin` on the export project - broad, full BigQuery control over it -,
+`roles/bigquery.dataEditor` on the dataset, `roles/storage.legacyObjectReader` plus
+`roles/storage.legacyBucketWriter` on the bucket, and the export project's BigQuery Data Transfer
+service agent `service-<project number>@gcp-sa-bigquerydatatransfer.iam.gserviceaccount.com`
+getting `roles/iam.serviceAccountTokenCreator` on the service account); and the cost config
+registered with Datadog - then **ask** one confirmation: **Run it** / **Stop**. Pass
+`--export-saved` when the user has already turned the export on.
 
-   provider "datadog" {
-     api_url = "https://api.<DD_SITE>/"
-   }
-   ```
+```bash
+python3 -I -B <skill>/scripts/gcp_ccm.py setup --site <site> \
+  --project <project> \
+  [--export-project <export_project>] [--client-email <client_email>] \
+  [--billing-account <billing_account>] [--dataset <dataset>] [--existing-export] \
+  [--location <location>] [--bucket-name <bucket_name>] [--export-saved] \
+  [--enable-resource-collection]
+```
 
-   The Datadog provider does not read `DD_SITE`; without `api_url` (or `DD_HOST`) it defaults to US1, so
-   credentials for any other site fail. Replace `<DD_SITE>` with the site confirmed in Phase 0. If the
-   project already has a `datadog` provider, check that its `api_url` points at the same site instead of
-   adding a second one. Keys stay out of the provider block; it reads `DD_API_KEY` / `DD_APP_KEY` from
-   the environment.
-3. Confirm the Datadog credentials are exported for the provider:
+### What a `next` stop means
 
-   ```bash
-   for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-   DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-   # Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-   : "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-   export DD_API_KEY DD_APP_KEY
-   ```
+Each stop is one question for the user or one action for you - then the same command, rerun with
+the flag that carries the answer:
 
-4. Run `terraform init`, then save the plan and show it to the user for review:
+| `next` | What to do |
+|---|---|
+| `integration_missing` | No GCP integration exists. Run the **dd-gcp-integration** skill first (its own mode pick applies), then rerun `setup` unchanged |
+| `choose_account` | Several service accounts are integrated. **Ask** which one (the `accounts` list), rerun with `--client-email <email>` |
+| `resource_collection_off` | CCM needs resource collection. **Ask** whether to turn it on for that account; after a yes, rerun with `--enable-resource-collection` |
+| `already_configured` | The export project already has a cost config - never add a second. Name its dataset, bucket and `status` from `configs`, and **ask**: **CCM is already set up - verify and finish** (Phase 4), **Set up a different project**, or **Stop** |
+| `choose_billing_account` | Several billing accounts are open. **Ask** which one pays for the projects to track (always ask, even with two), rerun with `--billing-account <id>` |
+| `create_billing_account` | No open billing account. Tell the user to create one at `create_page` and link the export project to it, then rerun `setup` |
+| `run_gcp_setup` | The Google sign-in or the BigQuery APIs are missing (`apis` says which). Run `gcp-setup.sh --project <export_project>` (terraform mode's Phase 2 describes it), then rerun `setup` unchanged |
+| `choose_location` | A new dataset needs a location. **Ask**: **US (multi-region, default)**, **EU (multi-region)**, or **a specific region** (free text, such as `us-central1`), rerun with `--location` |
 
-   ```bash
-   for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-   DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-   # Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-   : "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-   terraform plan -out=tfplan \
-     || { echo "terraform plan FAILED - do NOT apply"; exit 1; }
-   ```
+An `error` means stop and relay it. Reruns are idempotent: `created_bucket: false`, a shorter
+`grants` list and `already_registered: true` say what the retry found already in place. An error
+from the registration itself says the bucket and bindings are in place and only the Datadog
+config is missing - do not recreate the bucket or re-grant.
 
-   Stop here and wait for the user to approve the plan before applying it. If the plan changes a
-   `datadog_integration_gcp_sts` for the selected account so that `resource_collection_enabled`
-   becomes `false`, the project is undoing the Phase 1 change: set it to `true` in that resource and
-   re-plan first.
+### After the run
 
-5. Apply **that saved plan** once the user confirms. A bare `terraform apply` re-plans, so the user
-   could approve one plan and get another:
+- **`billing_export.already_enabled: false`** - relay `billing_export.steps` as a numbered list,
+  word for word, with `role_needed`, and have the user turn on **Detailed usage cost** in the
+  console (only Detailed works - not Standard usage cost or Pricing). The registration is already
+  done: Datadog registers in `warn` before Google has created the table and turns it `active` on
+  its own - never retry, re-run or recreate anything for that.
+- **`resource_collection.action: "set_in_terraform"`** - a local Terraform project manages the
+  integration: set `resource_collection_enabled = true` in the `datadog_integration_gcp_sts` its
+  `files` name, then plan and apply that directory with the same approval question as terraform
+  mode's Phase 3. Its `separate_from_ccm_dir` says when that is another directory.
+- **`project_not_listed`** - mention it to the user in passing; Datadog's registration is the test.
 
-   ```bash
-   for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-   DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-   # Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-   : "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-   trap 'rm -f tfplan' EXIT HUP INT TERM
-   terraform apply tfplan \
-     || { echo "terraform apply FAILED - do NOT verify or report success"; exit 1; }
-   ```
+Then go to Phase 4 (verify).
 
-The `datadog_gcp_uc_config` resource in Section 3 registers the cost configuration as part of
-the same apply, so a separate API call is not needed. Its `depends_on` ensures Datadog isn't
-asked to read the bucket / dataset until the IAM bindings are in place.
+## Terraform mode (opt-in): the same setup, rendered
+
+Everything below is terraform mode's own flow: the same lookups, split into subcommands so the
+Terraform and its plan can be prepared and approved step by step. Scripted mode never runs these.
+
+### Phase 1: Select the GCP integration
+
+```bash
+python3 -I -B <skill>/scripts/gcp_ccm.py accounts --site <site>
+```
+
+Each entry is a Datadog service account (`client_email`) with the projects it can see
+(`accessible_projects`).
+
+- **Accounts found** - **ask** which service account and which project to set up, plus an option to
+  add a new project. Always ask, even with one, and never assume the project `gcloud` is set to. If
+  `accessible_projects` is empty, let them type the project ID. Keep the account's `id` and
+  `client_email`, and the project ID.
+- **No accounts, or a new project** - ask whether to set up the GCP integration now. If yes, run the
+  **dd-gcp-integration** skill through its own setup and verification (its own mode pick applies -
+  quickstart unless the user's directory or words say Terraform), then start this phase again.
+
+**Resource collection.** CCM needs it. If `resource_collection_enabled` is `false`, **ask** whether
+to turn it on for that service account. After a yes:
+
+```bash
+python3 -I -B <skill>/scripts/gcp_ccm.py enable-resource-collection --site <site> \
+  --account-id <id> --client-email <client_email> --project <project_id>
+```
+
+`action: "set_in_terraform"` means a local `.tf` file manages the integration: set
+`resource_collection_enabled = true` in that `datadog_integration_gcp_sts`, so it is part of the plan
+the user approves in Phase 3. If `separate_from_ccm_dir` lists a directory, that edit is not in the CCM
+plan: plan and apply that directory too in Phase 3, with the same approval question.
+
+**Existing configuration.**
+
+```bash
+python3 -I -B <skill>/scripts/gcp_ccm.py existing-config --site <site> --project <project_id>
+```
+
+- **`state: "none"`** - continue to Phase 2.
+- **`state: "configured"`** - never add a second config. Name its dataset, bucket and `status`, and
+  **ask**: (1) **CCM is already set up - verify and finish** (go to Phase 4), (2) **Set up a different
+  project** (back to the start of this phase), or (3) **Add a new project** (`dd-gcp-integration`, then
+  this phase again).
+
+### Phase 2: Billing export
+
+**1. Export project.** **Ask** which project hosts the billing export dataset: **the selected
+project** (default) or **another project** (free text). If it is another project, run
+`existing-config --project <export_project>` for it too, and handle the result as in Phase 1.
+
+**2. Google sign-in and APIs.** Run `gcp-setup.sh` directly (not through `gcp_ccm.py`): it may open a
+browser.
+
+```bash
+<skill>/scripts/gcp-setup.sh --project <export_project>
+```
+
+If the BigQuery API is off, it opens the API's page: **tell the user to click Enable there**. Relay its
+progress lines.
+
+- **Exit 0** - continue.
+- **Any other exit** - stop and relay its output.
+  - **2** - run it again once the user has signed in.
+  - **5** - offer to install `gcloud`, as in Phase 0.
+  - **6** - run it again once the user has clicked Enable.
+  - **7** - ask for the right project ID, or for the user to sign in with an account that has access.
+
+**3. Billing account.**
+
+```bash
+python3 -I -B <skill>/scripts/gcp_ccm.py billing-accounts
+```
+
+- **`count` is 1 or more** - **ask** which billing account pays for the projects to track (always
+  ask, even with one).
+- **`count` is 0** (`next: "create_billing_account"`) - **tell the user** a page will open where they
+  create a billing account and link the export project to it, then run `billing-accounts --create`.
+  If `created: true`, ask which one as above. If `created: false`, **ask**: **I created it** (run
+  `billing-accounts` again), or **My organization already has one I can't see** (free text, the ID).
+- **An `error`** - let the user type the ID from https://console.cloud.google.com/billing.
+
+**4. Dataset and the billing export.** First **ask** whether to use a billing export they already
+have - Google allows one Detailed usage cost export per billing account, so an existing one is
+reused, never moved: **Create a new dataset for Datadog** (default, `datadog_billing_export`) or
+**Use my existing Detailed usage cost export** (free text, `<project>.<dataset>`).
+
+- **Existing export** - if its project differs from the export project, run `existing-config` and
+  `gcp-setup.sh` for it and use it as the export project from here on. Then read the dataset:
+
+  ```bash
+  python3 -I -B <skill>/scripts/gcp_ccm.py billing-export --project <project> \
+    --billing-account <billing_account> --dataset <dataset>
+  ```
+
+  If `dataset_exists` is `false`, say so and ask again. Otherwise keep its `location`, skip the export
+  page and question below, and go to Phase 3.
+- **New dataset** - continue. If the user already named the dataset, pass it as
+  `--dataset <name>` to `billing-export`, `render` and `verify`; otherwise the default is used:
+
+```bash
+python3 -I -B <skill>/scripts/gcp_ccm.py billing-export --project <export_project> \
+  --billing-account <billing_account>
+```
+
+If it returns `next: "ask_location"`, **ask** where the dataset should live (the bucket goes there
+too): **US (multi-region)** (default), **EU (multi-region)**, or **a specific region** (free text).
+Then rerun with `--create --location <location>`.
+
+**Always send the user to the billing export page** - Google has no API that shows whether Detailed
+usage cost is on, so every run asks. **Tell them exactly what to do**: send `steps` as a numbered
+list, word for word, then `role_needed`. Never shorten it to "enable the billing export as
+described" - only **Detailed usage cost** into `datadog_billing_export` works, not Standard usage
+cost or Pricing. For example:
+
+> One step needs you in the Google Cloud Console - turning on the billing export:
+>
+> 1. Open the Billing export page for billing account `<billing_account>`: <export_page>
+> 2. On the **BigQuery export** tab, find **Detailed usage cost** - not Standard usage cost or Pricing.
+> 3. Click **Edit settings** under Detailed usage cost.
+> 4. Set **Project** to `<export_project>` and **Dataset** to `datadog_billing_export`.
+> 5. Click **Save**.
+>
+> You need **Billing Account Costs Manager** or **Billing Account Administrator** on that billing
+> account. If Detailed usage cost already exports to `datadog_billing_export`, there is nothing to
+> change.
+
+Then open the page - rerun the same `billing-export` command with `--open` - and **ask** before
+continuing: **Detailed usage cost is enabled** or **It already exports to another dataset** (free
+text, `<project>.<dataset>`).
+
+- **Enabled** - go to Phase 3.
+- **Another dataset** - use theirs rather than moving it (Google allows one Detailed usage cost
+  export per billing account): run `existing-config` and `gcp-setup.sh` for that project if it
+  differs, then `billing-export --project <project> --dataset <dataset>` for its `location`, and use
+  that project, dataset and location from here on.
+
+Keep the result's `location` for the bucket.
+
+### Phase 3: Render, plan, apply
+
+**Bucket - not asked.**
+
+```bash
+python3 -I -B <skill>/scripts/gcp_ccm.py bucket-name --project <export_project>
+```
+
+Use the returned `bucket_name`. If the user already chose a bucket name, pass it as `--bucket-name`;
+on an error, relay it and ask for another name or the default. **`reused: true`** means an earlier
+attempt already wrote this project's Terraform: reuse its bucket, and render with the `location`,
+`dataset` and `billing_account` in `earlier_setup`, so the plan only adds what is still missing
+instead of a second bucket.
+
+**Render:**
+
+```bash
+python3 -I -B <skill>/scripts/gcp_ccm.py render --site <site> \
+  --project <export_project> --billing-account <billing_account> --dataset <dataset> \
+  --location <location> --bucket-name <bucket_name> --client-email <client_email>
+```
+
+`render` picks where the files go - never ask, and pass `--dir` only if the user asked for a
+location. **Tell the user** its `dir` as a notice, pass that `dir` as `--dir` to `plan` and `apply`,
+and act on every entry in `notes` before planning.
+
+If `render` stops because the project manages the dataset's access through inline `access` blocks, add
+the `access` block its error names to that `google_bigquery_dataset` resource, then rerun `render` with
+`--dataset-access-in-project`.
+
+**Plan:**
+
+```bash
+python3 -I -B <skill>/scripts/gcp_ccm.py plan --site <site> --dir <dir> [--binary <terraform|tofu>]
+```
+
+Show the user the plan. If `warnings` says it would turn resource collection off, set
+`resource_collection_enabled = true` in that resource and plan again. Then **ask** whether to apply
+it, summarizing what it adds, changes and destroys, and saying that `roles/bigquery.admin` gives the
+Datadog service account full BigQuery control over the export project. Offer **Apply this plan** and
+**Don't apply**. Only after **Apply this plan**:
+
+```bash
+python3 -I -B <skill>/scripts/gcp_ccm.py apply --site <site> --dir <dir> [--binary <terraform|tofu>]
+```
+
+If `apply` returns **`dataset_not_found: true`**, Datadog could not find the export dataset (the bucket
+and IAM grants are applied; only the Datadog config is missing). Do not verify or celebrate. Tell the
+user to check that dataset `<dataset>` exists in project `<export_project>` and is the one the Billing
+export page writes to, then retry once it does.
+
+On the retry, run `bucket-name` (it returns `reused: true` with the earlier bucket and values), then
+`render`, `plan` and `apply` - the plan should only create the Datadog config. If it would create or
+replace a bucket or IAM grant, stop and show the user before applying.
+
+If Phase 1 returned `separate_from_ccm_dir`, plan and apply that directory too, with the same
+approval question.
 
 ## Phase 4: Verify Setup
 
-After registration, verify the config exists in Datadog:
-
 ```bash
-for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-# Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-: "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-resp=$(printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" \
-  | curl -sS -w '\n%{http_code}' -X GET -H @- "https://api.${DD_SITE}/api/v2/cost/gcp_uc_config")
-code=$(printf '%s' "$resp" | tail -1); body=$(printf '%s' "$resp" | sed '$d')
-[ "$code" = "200" ] || { echo "lookup failed with HTTP $code - do not assume 'not registered':"; printf '%s\n' "$body"; exit 1; }
-printf '%s\n' "$body"
+python3 -I -B <skill>/scripts/gcp_ccm.py verify --site <site> \
+  --project <export_project> --dataset <dataset> --account-id <id>
 ```
 
-Find the config matching the export project and dataset, then check its `attributes.status` and
-`attributes.error_messages`:
-
-- `active` with no error messages - setup succeeded. Billing data may still take 24-48 hours to
-  appear; say so rather than claiming costs are already flowing.
-- `warn` or `error`, or any `error_messages` - show the user the messages. Do not report success or
-  send the completion callback; help them fix the cause (usually a missing IAM binding, a
-  non-colocated bucket, or a billing export that is not enabled yet) and verify again.
-- `disabled`, or no matching config - setup is not complete. Tell the user and do not send the
-  callback.
-
-**Resource collection.** Re-run the account lookup from Phase 1 and check that the selected account
-still has `resource_collection_enabled: true`. If it is `false`, a Terraform-managed
-`datadog_integration_gcp_sts` has switched it back off: set `resource_collection_enabled = true` in
-that resource and re-plan before reporting completion.
+- **`verified: true`** - go to Wrap Up. With **`waiting_for_billing_data: true`**, setup is done and
+  Datadog is waiting for Google to create the Detailed usage cost table; it keeps checking and turns
+  the config active by itself, so do not retry or change anything.
+- **`registered: false`** - the apply (terraform mode) or `setup` (scripted mode) did not register
+  the config. Show the user its output and stop.
+- **`standard_export_only: true`** - the dataset has only the Standard usage cost table. Send the
+  user to the Billing export page to turn on **Detailed usage cost** for the same dataset (as in
+  Phase 2), then verify again.
+- **`check_billing_account: true`** - the dataset has Detailed tables, but for other billing
+  accounts. Confirm the billing account ID with the user; if it was wrong, `render`, `plan` and
+  `apply` again with the right one.
+- **Any other `status` `warn` or `error`, or `error_messages`** - show the messages, fix what they
+  point at, and verify again.
+- **`resource_collection_enabled: false`** - a Terraform-managed `datadog_integration_gcp_sts` turned
+  it back off: set it to `true` in that resource, plan, and get approval again.
 
 ### Wrap Up
 
-After verification, make one best-effort completion callback so the Datadog UI can finish this flow.
-
-`DD_WORKFLOW_ID` is the UUID of the Datadog user the credentials belong to, which is how the UI
-correlates this callback. Resolve it and post in **one** command: many agent runtimes start a fresh
-shell per command, so a variable assigned in an earlier one would be empty here.
-
-**Never print the `current_user` response**: it also carries the user's name, handle, and email. If no
-JSON parser is available, skip this callback rather than installing one or blocking setup.
+Only when `verify` returned `verified: true`, send the best-effort completion callback (a failure
+never blocks setup):
 
 ```bash
-for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-# Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-: "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-dd_headers() { printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY"; }
-DD_WORKFLOW_ID="$(dd_headers | curl -H @- -fsS --connect-timeout 5 --max-time 20 \
-  "https://api.${DD_SITE}/api/v2/current_user" | jq -er '.data.id')" \
-  && dd_headers | curl -H @- -sS --connect-timeout 5 --max-time 20 -X POST \
-  "https://api.${DD_SITE}/api/unstable/integration/gcp/workflow/agentic_ccm" \
-  -H "Content-Type: application/vnd.api+json" \
-  -d '{"data":{"type":"integration_setup_status","id":"'"${DD_WORKFLOW_ID}"'","attributes":{"status":"finished","step":"setup_complete"}}}'
+python3 -I -B <skill>/scripts/gcp_ccm.py complete --site <site>
 ```
 
-Do not retry or block setup if this callback fails.
+**Celebrate** - only after `verify` returned `verified: true`. Lead with a short, enthusiastic
+headline that starts with 🎉 and names the project, such as "🎉 Cloud Cost Management is set up for
+GCP project my-project!". Do not list what was set up - no dataset, bucket, region, role or
+resource-collection details. Then, in a few lines:
 
-Finish with a short summary for the user: the GCP project and billing account now feeding Cloud Cost
-Management, the export project, BigQuery dataset and GCS bucket in use (and whether the bucket was
-created or reused), and whether resource collection was enabled in Phase 1 or was already on.
+- When to expect data: GCP billing data typically appears in Datadog within **24-48 hours** of the
+  export being turned on. With `waiting_for_billing_data`, say Google creates the export table when
+  the first cost data lands - usually within a day, up to five days for a backfill - and Datadog
+  starts reading it then on its own.
+- Where to see it: the Cloud Cost Management, Cost Summary and Cost Analytics links from `verify`'s
+  `links`, as clickable links.
 
-Let the user know:
-- GCP billing data typically takes **24-48 hours** to appear after enabling the export.
-- BigQuery billing exports are updated multiple times per day once enabled.
+Then close with what the user can do now, from the section below.
 
-Provide links:
-- **Cloud Cost Management**: `<APP_BASE>/cost`
-- **Cost Analytics**: `<APP_BASE>/cost/analytics`
+## Getting the most out of your integration
+
+Tell the user what their cost data unlocks once it arrives, as a short list with the links `verify`
+returned - they already point at the org's own Datadog site, so use them as they are:
+
+- **See cost anomalies** - Datadog flags unexpected changes in GCP spend and what drove them.
+  `links.cost_anomalies` (`<app base>/cost/monitor/anomalies`)
+- **Create cost monitors** - get alerted when spend crosses a budget or changes sharply, by service,
+  project or label. `links.cost_monitors` (`<app base>/cost/monitor/monitors`)
+- **View cost optimization recommendations** - idle and overprovisioned resources, and other
+  savings Datadog finds. `links.cost_recommendations` (`<app base>/cost/optimize/recommendations`)
+- **Standardize cost tags with Tag Pipelines** - rules that map GCP labels to consistent Datadog
+  tags (one `team` tag, not `team`, `Team` and `owner`), so costs group cleanly by team, service or
+  environment. `links.tag_pipelines` (`<app base>/cost/allocate/tag-pipelines`)
 
 ## Important Notes
 
-- The user must have Billing Account Costs Manager or Billing Account Administrator on the billing account, plus BigQuery User on the export project, to enable billing exports. Billing Account Viewer is not sufficient.
-- The IAM bindings use the predefined roles Datadog documents: `roles/bigquery.admin` on the export project, `roles/bigquery.dataEditor` on the export dataset, and `roles/storage.legacyObjectReader` plus `roles/storage.legacyBucketWriter` on the bucket. `roles/bigquery.admin` is broad on the export project.
-- Cloud Billing export to BigQuery must be enabled via the GCP Console. There is no Terraform resource for this.
-- The GCS bucket must be colocated with the BigQuery export dataset.
-- Never run `terraform apply` without showing the plan to the user first.
+- Turning on the billing export needs **Billing Account Costs Manager** or **Billing Account
+  Administrator** on the billing account; Billing Account Viewer is not enough. It can only be done in
+  the Console.
+- The user also needs **BigQuery User** on the export project to set up the export.
+- Datadog's service account gets the predefined roles Datadog documents: `roles/bigquery.admin` on the
+  export project (broad), `roles/bigquery.dataEditor` on the export dataset, and
+  `roles/storage.legacyObjectReader` plus `roles/storage.legacyBucketWriter` on the bucket. The export
+  project's BigQuery Data Transfer service agent gets `roles/iam.serviceAccountTokenCreator` on the
+  Datadog service account.
+- The bucket must be in the same location as the export dataset.
+- The signed-in gcloud account needs, on the export project: creating buckets and setting their
+  IAM, setting project IAM, and updating the dataset; and `iam.serviceAccounts.setIamPolicy` on the
+  Datadog service account, which can live in a different project. In scripted mode that account
+  makes these changes directly; in terraform mode its credentials feed the Google provider, and a
+  missing Terraform binary blocks only that mode.
+- Never apply a Terraform plan the user has not approved through the question box, and never run
+  `setup` without the one confirmation above.

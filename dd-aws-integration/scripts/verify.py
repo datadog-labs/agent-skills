@@ -59,6 +59,7 @@ def cmd_account(args: argparse.Namespace) -> None:
     _validate_account(args.account)
     site, api_key, app_key = _env()
 
+    # https://docs.datadoghq.com/api/latest/aws-integration/#list-all-aws-integration-accounts
     url = f"https://api.{site}/api/v2/integration/aws/accounts"
     body, status = _curl(url, api_key, app_key)
 
@@ -92,6 +93,7 @@ def cmd_metrics(args: argparse.Namespace) -> None:
     _validate_account(args.account)
     site, api_key, app_key = _env()
 
+    # https://docs.datadoghq.com/api/latest/metrics/#query-timeseries-points
     url = f"https://api.{site}/api/v1/query"
     query = f"avg:{args.metric}{{aws_account:{args.account}}} by {{host}}"
 
