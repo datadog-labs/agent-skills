@@ -11,6 +11,8 @@ metadata:
 
 # Datadog CoreWeave Cloud Integration
 
+**Estimated time:** < 10 minutes
+
 Use `scripts/setup.py` relative to this file. It owns browser handoff, hidden
 credential entry, Pup OAuth validation, duplicate prevention, one-shot
 registration, the registration check (that the new account is listed), and

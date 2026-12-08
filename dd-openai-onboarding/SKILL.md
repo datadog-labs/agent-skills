@@ -12,6 +12,8 @@ metadata:
 
 # Datadog OpenAI Integration
 
+**Estimated time:** < 10 minutes
+
 Use `scripts/setup.py` relative to this file. It owns browser handoff, hidden
 key entry in a separate terminal, the OpenAI key check, Pup OAuth validation,
 duplicate prevention, one-shot registration, and secret redaction. Do not

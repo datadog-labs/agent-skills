@@ -14,7 +14,9 @@ metadata:
   tags: datadog,browser-sdk,rum,error-tracking,sourcemaps,build-plugin,webpack,vite,rollup,esbuild,rspack
 ---
 
-# Set up Datadog sourcemap upload via the build plugin
+# Set up Datadog sourcemap upload via the build plugin (legacy service/version mode)
+
+> **Default recommendation:** For Debug ID–based source map upload (Browser SDK `>= 7.6.0`, no `service`, `releaseVersion`, or `minifiedPathPrefix` required, plus Next.js/Turbopack support), use **`dd-instrument-sourcemaps`** instead. Use this skill only when legacy `service` + `releaseVersion` + `minifiedPathPrefix` matching is required (e.g., Browser SDK `< 7.6.0`).
 
 Adds build-time sourcemap upload to a frontend project using the Datadog build plugin. Sourcemaps
 are uploaded as part of the build, so every deploy ships un-minified stack traces to RUM and Error
@@ -104,9 +106,12 @@ needs to be set up first, then re-run this skill.
 If `datadogRum.init()` has no `service`, stop and tell the user: sourcemaps cannot be matched
 without it, and it must be added to the RUM init first.
 
-**`releaseVersion`** — must equal the `version` passed to `datadogRum.init()`. Typically a git
-commit SHA, release tag, or CI build ID. Can be set here, or once at the top level as
-`metadata.version`. If both are set and differ, the build fails with
+**`releaseVersion`** — must be exactly the `version` passed to `datadogRum.init()`, because
+Datadog matches uploads to errors on that string. Copy it as written: `version: '1.4.2'` means
+`releaseVersion: '1.4.2'`, and if it reads a variable, read the same variable. Don't swap in a
+commit SHA or CI variable that `datadogRum.init()` doesn't use, even if it looks like a better
+version: it won't match. Leave `datadogRum.init()` as it is. Can be set here, or once at the top
+level as `metadata.version`. If both are set and differ, the build fails with
 `sourcemaps.releaseVersion must match metadata.version when both are configured`.
 
 **`minifiedPathPrefix`** — the URL prefix the built JS is served from. Must be a full URL or start
@@ -116,6 +121,14 @@ with `/`, otherwise the build fails with
 Worked example: if `dist/main.js` is served at `https://example.com/static/main.js`, then
 `minifiedPathPrefix` is `https://example.com/static/` or `/static/`. If JS is served from the
 server root, `/` is valid.
+
+The app's URL isn't always where its JS is served. When you know the page's URL, check the HTML
+that loads the bundle, often an `index.html` in the project root. A page served from
+`https://example.com/` with `<script src="/dist/bundle.js">` loads the build from
+`https://example.com/dist/`, so that's the prefix, not `/`. Only a script that points at the
+build output counts, not a source entry like Vite's `/src/main.js`, which the build rewrites.
+If nobody told you where the page is served, don't take the prefix from that script path: the
+page may only be used in development. Finish the checks below, and ask if they don't answer it.
 
 This is the field most often wrong, and it cannot be derived from the bundler config alone. Before
 asking the user, check the repo for how it actually deploys:
@@ -142,10 +155,13 @@ Do not write a placeholder, a `TODO`, or a guessed hostname even after checking 
 ## Step 3: Install the plugin
 
 ```
-npm install --save-dev @datadog/<bundler>-plugin
+npm install --save-dev @datadog/<bundler>-plugin@^3
 ```
 
-Use the project's package manager: `yarn add -D`, `pnpm add -D`, or `bun add -d`.
+Use the project's package manager: `yarn add -D`, `pnpm add -D`, or `bun add -d`. If you add the
+dependency to `package.json` by hand instead, its version is `"^3.0.0"`. Version 2 does not read
+`DATADOG_API_KEY` from the environment, so with the config from step 5 the build succeeds and
+nothing is ever uploaded.
 
 ## Step 4: Make the bundler emit sourcemaps
 
@@ -174,9 +190,9 @@ plugin uploads then deletes nothing, so the `.map` files still ship unless the d
 Register the plugin **first** in the `plugins` array — the plugin's own README recommends this
 across all five bundlers for complete build reporting.
 
-Do not put the API key in the config file. The plugin reads `DATADOG_API_KEY` (or `DD_API_KEY`)
-from the environment, and the environment takes precedence over the config value. Leaving it out
-keeps credentials out of version control.
+Do not put the API key in the config file. The plugin (version 3 or later, see step 3) reads
+`DATADOG_API_KEY` (or `DD_API_KEY`) from the environment, and the environment takes precedence
+over the config value. Leaving it out keeps credentials out of version control.
 
 **Vite** (`vite.config.js`):
 
@@ -191,7 +207,7 @@ export default defineConfig({
       errorTracking: {
         sourcemaps: {
           service: 'my-service',
-          releaseVersion: process.env.GIT_COMMIT_SHA,
+          releaseVersion: '1.4.2',
           minifiedPathPrefix: '/static/',
         },
       },
@@ -212,7 +228,7 @@ module.exports = {
       errorTracking: {
         sourcemaps: {
           service: 'my-service',
-          releaseVersion: process.env.GIT_COMMIT_SHA,
+          releaseVersion: '1.4.2',
           minifiedPathPrefix: '/static/',
         },
       },
@@ -236,7 +252,7 @@ export default {
       errorTracking: {
         sourcemaps: {
           service: 'my-service',
-          releaseVersion: process.env.GIT_COMMIT_SHA,
+          releaseVersion: '1.4.2',
           minifiedPathPrefix: '/static/',
         },
       },
@@ -257,7 +273,7 @@ require('esbuild').build({
       errorTracking: {
         sourcemaps: {
           service: 'my-service',
-          releaseVersion: process.env.GIT_COMMIT_SHA,
+          releaseVersion: '1.4.2',
           minifiedPathPrefix: '/static/',
         },
       },
@@ -266,8 +282,8 @@ require('esbuild').build({
 });
 ```
 
-Replace every value with the ones collected in step 2. Do not leave `'my-service'` or `'/static/'`
-in place.
+Replace every value with the ones collected in step 2. Do not leave `'my-service'`, `'1.4.2'` or
+`'/static/'` in place.
 
 Optional sub-options, only if the user asks:
 
@@ -316,6 +332,11 @@ upload," but this is not trustworthy — at least one real published plugin vers
 entirely and makes the live, authenticated upload anyway. Treat `dryRun` as unverified for safety
 purposes; it may or may not actually skip the network call in whatever version is installed.
 
+First check the installed version: `npm ls @datadog/<bundler>-plugin` (or your package manager's
+equivalent) must show 3.x or later. If it shows 2.x, go back to step 3. Version 2 never reads
+`DATADOG_API_KEY` from the environment, so the build below looks exactly the same, and the real
+upload in CI never happens either.
+
 The only way to test discovery that is actually guaranteed not to upload anything: make sure
 `DATADOG_API_KEY`/`DD_API_KEY` are **not set anywhere in the environment the build runs in** —
 check for this explicitly, a key left over from unrelated local tooling (e.g. a personal
@@ -324,10 +345,10 @@ authenticate no matter what `dryRun` does. Then run a normal production build (n
 
 - If it logs `No sourcemaps to upload`, step 4 is not correct — the plugin found no `.map` files.
   This check happens locally before any network call, regardless of credentials.
-- If it does not log that — you may see git-metadata warnings, then the build fails with
-  `No authentication token provided` — that confirms steps 4 and 5 are correct. The plugin found
-  the sourcemaps; it only stopped because no key was reachable, which is the expected, safe
-  outcome when none is set.
+- If it does not log that, and logs `No authentication token provided` instead (you may also see
+  git-metadata warnings), steps 4 and 5 are correct. The build still exits 0: the plugin found the
+  sourcemaps and only skipped the upload because no key was reachable, which is the expected,
+  safe outcome when none is set.
 
 Only move on to testing the real upload path once that passes, and only deliberately — this is a
 live action, not a verification step to run casually. Confirm with the user, explicitly, which key
@@ -359,8 +380,10 @@ Error Tracking is un-minified.
 - Leaving `service` or `releaseVersion` different from the values in `datadogRum.init()`. The upload
   succeeds and the sourcemaps are never matched to any error. This is silent.
 - Forgetting the bundler sourcemap setting in step 4. The build passes with only a warning.
-- Guessing `minifiedPathPrefix` from the output directory instead of the served URL. `dist/` is not
-  a URL prefix.
+- Guessing `minifiedPathPrefix` from the output directory instead of the served URL. `dist/` is
+  only part of the prefix when the page loads the bundle from `/dist/`.
+- Using the app's URL as the prefix when the page loads its bundle from a subfolder, like
+  `/dist/bundle.js`.
 - Putting `apiKey` in the committed config file instead of the build environment.
 - Setting `enableGit: true` because a ticket said to "enable git". It is already the default;
   setting it changes nothing.
@@ -370,7 +393,7 @@ Error Tracking is un-minified.
 ## Verification checklist
 
 - [ ] Bundler detected, version in the supported range
-- [ ] Plugin package installed as a dev dependency
+- [ ] Plugin version 3 or later installed as a dev dependency (`npm ls @datadog/<bundler>-plugin`)
 - [ ] Bundler configured to emit sourcemaps (step 4 table)
 - [ ] Plugin registered first in the `plugins` array
 - [ ] `service` matches `datadogRum.init()`'s `service`
