@@ -2,7 +2,7 @@
 name: enable-ssi
 description: Enable Single Step Instrumentation (SSI) on Kubernetes — automatically instruments applications for APM without code changes. Only use if the Datadog Agent is already running on the cluster — if not, use agent-install first.
 metadata:
-  version: "1.0.1"
+  version: "1.1.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,ssi,instrumentation,single-step
@@ -29,7 +29,12 @@ metadata:
 >   || echo "No tracer dependency found"
 > ```
 >
-> If any match — **stop**. Remove the package entirely (not just the import), rebuild the image, reload it into the cluster, and restart the pod before continuing. A package present in the manifest is enough to trigger this even if it is never imported.
+> If any match — **stop**, and act on what matched. A package present in the manifest is enough to trigger this even if it is never imported.
+>
+> - **`ddtrace` or `dd-trace`** (a Datadog SDK installed manually): remove the package entirely (not just the import), rebuild the image, reload it into the cluster, and restart the pod before continuing.
+> - **An OpenTelemetry SDK:** do not remove it on your own. Tell the user that SSI can't instrument an application that already has an OpenTelemetry SDK, and ask which path they want, then wait for the answer:
+>   - **Keep OpenTelemetry:** switch to the **OpenTelemetry on Kubernetes** path of `dd-apm`. It instruments the application with DDOT SDKs through the OpenTelemetry Operator, and keeps the existing OpenTelemetry instrumentation. Stop this skill.
+>   - **Move to Datadog-native APM with SSI:** remove the OpenTelemetry packages and the code that sets up the OpenTelemetry SDK (Step 0), then continue.
 
 ---
 
@@ -95,7 +100,7 @@ Scan all source files for: `import ddtrace`, `from ddtrace`, `require 'ddtrace'`
 
 Also check dependency manifests for `ddtrace` / `dd-trace` / OTel SDK packages.
 
-If found — remove the import/package, then rebuild and reload:
+If `ddtrace` or `dd-trace` is found — remove the import/package. If an OpenTelemetry SDK is found — remove it only if the user chose to move to SSI in the check at the top of this skill; otherwise stop and use the **OpenTelemetry on Kubernetes** path of `dd-apm`. Then rebuild and reload:
 
 ### Claude runs
 

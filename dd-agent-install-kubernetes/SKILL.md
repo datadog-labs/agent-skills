@@ -353,7 +353,7 @@ additional products the user wants, briefly calling out operational impact or pr
 - `cws` (Cloud Workload Security), `cspm` (Cloud Security Posture Management), `sbom` (container and
   host software inventory)
 - `serviceDiscovery`
-- `otelCollector` (Datadog Distribution of OpenTelemetry, "DDOT")
+- `otelCollector` (the DDOT Collector bundled in the Datadog Agent; DDOT is Datadog OpenTelemetry)
 - `autoscaling` (Kubernetes Autoscaling)
 - `fips` (FIPS mode and its platform/product compatibility requirements)
 
@@ -703,7 +703,7 @@ serviceDiscovery:
   enabled: true
 ```
 
-**Datadog Distribution of OpenTelemetry (DDOT)** - replaces a side-car OTel collector:
+**DDOT Collector bundled in the Datadog Agent** (DDOT is Datadog OpenTelemetry) - replaces a side-car OTel collector. To deploy the DDOT Collector with the OpenTelemetry Operator instead, and instrument the applications with DDOT SDKs, use the **OpenTelemetry on Kubernetes** path of `dd-apm`:
 ```yaml
 otelCollector:
   enabled: true

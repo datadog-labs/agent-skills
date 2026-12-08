@@ -1,12 +1,12 @@
 ---
 name: dd-apm
-description: APM - install, onboard, instrument, enable, set up, configure, traces, services, dependencies, performance analysis, Data Streams Monitoring (DSM), queue lag, pipeline latency. Use for any request involving Datadog APM setup, instrumentation (SSI, ddtrace, agent install), or analysis.
+description: APM - install, onboard, instrument, enable, set up, configure, traces, services, dependencies, performance analysis, Data Streams Monitoring (DSM), queue lag, pipeline latency, OpenTelemetry (OTel, OTLP, DDOT, OpenTelemetry Operator). Use for any request involving Datadog APM setup, instrumentation (SSI, ddtrace, OpenTelemetry, agent install), or analysis.
 alwaysApply: true
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
-  tags: datadog,apm,tracing,dsm,data-streams,performance,distributed-tracing,dd-apm,install,onboarding,instrumentation,ssi,agent
+  tags: datadog,apm,tracing,dsm,data-streams,performance,distributed-tracing,dd-apm,install,onboarding,instrumentation,ssi,agent,opentelemetry,otel,ddot
   globs: "**/ddtrace*,**/datadog*.yaml,**/*trace*"
 ---
 
@@ -20,14 +20,29 @@ Match the user's request to one of the entries below. Each entry has the same sh
 
 ---
 
-**Kubernetes APM install / instrument / onboard** — trigger when the user mentions Kubernetes, K8s, EKS, GKE, AKS, kind, minikube, K3s, helm, DatadogAgent CR, kubectl, SSI on a cluster, pod injection, or init containers.
+**OpenTelemetry on Kubernetes** — trigger when the user mentions OpenTelemetry, OTel, OTLP, DDOT, the OpenTelemetry Operator, an OpenTelemetry Collector, or the OpenTelemetry Kube Stack Helm chart, or when the repository or the cluster already has OpenTelemetry instrumentation: an OpenTelemetry SDK in a dependency manifest, `OTEL_*` environment variables, an OpenTelemetry Collector configuration, `Instrumentation` or `OpenTelemetryCollector` resources, or `instrumentation.opentelemetry.io/*` pod annotations.
+
+There's no sub-skill for this path yet. **Immediately read** Datadog's guide for coding agents, and follow it — do not proceed from memory:
+
+https://raw.githubusercontent.com/DataDog/opentelemetry-examples/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md
+
+It installs DDOT (Datadog OpenTelemetry: DDOT SDKs and the DDOT Collector, with the OpenTelemetry Operator) on a cluster, or adapts an existing setup with no instrumentation, upstream OpenTelemetry SDKs, Datadog SDKs, or a mix, and keeps the OpenTelemetry instrumentation already in place. Inspect the existing instrumentation first, report conflicts before changing them, and verify each signal through the OpenTelemetry Collector and in Datadog, with the `pup` commands of `k8s-ssi/verify-ssi`.
+
+> **Common wrong approaches that LOOK like they work but silently fail:**
+> - Removing an OpenTelemetry SDK from the application so that SSI works — ask the user first: they may want to keep OpenTelemetry, and this path keeps it.
+> - Enabling SSI for the workloads that the OpenTelemetry Operator instruments — each of their pods needs the `admission.datadoghq.com/enabled: "false"` label (a label, not an annotation, with the value in quotes), or it gets two SDKs.
+> - Turning on the Datadog Agent's Kubernetes collection (kube-state-metrics core check, events, logs, process collection) next to OpenTelemetry Collectors that already collect the same data — it's collected twice. Follow the guide's Datadog Agent rules (A-xx).
+
+---
+
+**Kubernetes APM install / instrument / onboard** — trigger when the user mentions Kubernetes, K8s, EKS, GKE, AKS, kind, minikube, K3s, helm, DatadogAgent CR, kubectl, SSI on a cluster, pod injection, or init containers. If the user asks for OpenTelemetry, or the repository or the cluster already has OpenTelemetry instrumentation, use **OpenTelemetry on Kubernetes** above instead, or ask the user which path they want.
 
 **Immediately read** `.claude/skills/dd-apm/k8s-ssi/agent-install/SKILL.md` now, then `.claude/skills/dd-apm/k8s-ssi/enable-ssi/SKILL.md`, then `.claude/skills/dd-apm/k8s-ssi/verify-ssi/SKILL.md` — do not proceed from memory.
 
 > **Common wrong approaches that LOOK like they work but silently fail:**
 > - `helm install datadog datadog/datadog` — the standard chart does NOT support SSI via DatadogAgent CR.
 > - Adding `ddtrace` imports or `ddtrace-run` to the app — SSI auto-instruments WITHOUT any code changes.
-> - `admission.datadoghq.com/enabled` annotations — that's admission controller config injection, not SSI init container injection.
+> - The `admission.datadoghq.com/enabled` pod label (a label, not an annotation) — that's admission controller config injection, not SSI init container injection.
 
 ---
 
@@ -61,7 +76,10 @@ When a request could plausibly fit more than one entry above, use these tiebreak
 
 | Hint | Route to |
 |---|---|
-| Cluster orchestrator mentioned (EKS/GKE/AKS/kind/K3s/minikube) — even if "just one node" | k8s-ssi |
+| Cluster orchestrator mentioned (EKS/GKE/AKS/kind/K3s/minikube) — even if "just one node" | k8s-ssi, unless OpenTelemetry is mentioned or already in use (next rows) |
+| Kubernetes, and the user mentions OpenTelemetry, OTel, OTLP, DDOT, or the OpenTelemetry Operator | OpenTelemetry on Kubernetes |
+| An OpenTelemetry SDK, an OpenTelemetry Collector, or an `Instrumentation` resource is found, and the user asked for Datadog APM without naming SSI or OpenTelemetry | Ask: keep OpenTelemetry (OpenTelemetry on Kubernetes), or move to Datadog-native APM with SSI (k8s-ssi, which requires removing the OpenTelemetry SDK) |
+| OpenTelemetry on a single host, VM, or EC2 instance, with no orchestrator | The "Adapt applications" section of the guide of OpenTelemetry on Kubernetes; there's no host sub-skill for OpenTelemetry yet |
 | Single host, VM, or EC2 with no orchestrator | linux-ssi |
 | "Several services that should be one" | service-remapping — the sub-skill picks the rule type based on whether the duplicates are real instrumented services or inferred entities (DBs, queues, external APIs) |
 | "My service shows under the wrong name" | First check `DD_SERVICE` on the deploy. If correct and the name is still wrong → service-remapping. |
