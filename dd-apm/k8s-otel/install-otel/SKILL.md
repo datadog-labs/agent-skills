@@ -156,7 +156,7 @@ chmod +x install
 ./install
 ```
 
-Some `WARNING` lines are expected, for example when a namespace already exists, and so are `[DEPRECATION]` notes of the chart about component names. The script never deletes anything, so re-running it is safe.
+The installer release can deploy older values than the guide at `GUIDE_REV`: `adapt-otel` compares them with the reference `values.yaml` in its audit. Some `WARNING` lines are expected, for example when a namespace already exists, and so are `[DEPRECATION]` notes of the chart about component names. The script never deletes anything, so re-running it is safe.
 
 **`gitops`** — don't run the script: the next sync could revert or conflict with it. Read `## Install without the \`install\` script` of `INSTALL.md`, write the same installation into the repository that owns the cluster components, with the API key referenced from a Secret that the repository's secret mechanism creates, and deliver it through that repository's review and sync. When another team owns that repository, report the installation as `blocked` for that owner, with the changes needed.
 

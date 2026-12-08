@@ -156,7 +156,7 @@ pup logs search --query "env:<ENV> service:<SERVICE_NAME> @k8s.pod.name:<NEW_POD
 pup metrics query --query "avg:<RUNTIME_METRIC>{service:<SERVICE_NAME>}" --from 10m | jq '[.data.series[]?.pointlist | length] | add // 0'
 ```
 
-Check `service`, `env`, and `version` on each signal. For runtime metrics, record whether they traveled over OTLP or DogStatsD. For the semantic convention attributes, see Step 3: Datadog's view of a span doesn't show what the SDK sent. Logs without a `trace_id` are expected when the application logs outside a request, or in plain text: the DDOT SDKs add the trace IDs to JSON logs.
+The Logs Search API allows 10 requests per 10 seconds: pause between the queries of several services. Check `service`, `env`, and `version` on each signal. For runtime metrics, record whether they traveled over OTLP or DogStatsD. For the semantic convention attributes, see Step 3: Datadog's view of a span doesn't show what the SDK sent. Logs without a `trace_id` are expected when the application logs outside a request, or in plain text: the DDOT SDKs add the trace IDs to JSON logs.
 
 ERROR: the service is missing — wait a few minutes and send traffic again; then `troubleshoot-otel`.
 ERROR: traces arrive but not metrics or logs — check that signal's exporter and protocol (S-03), then `troubleshoot-otel`.
@@ -182,6 +182,8 @@ DD_SITE=<DD_SITE> pup logs search --query "env:<ENV> service:<SERVICE_NAME> -@ot
 
 Logs over OTLP from a pod created before `ROLLOUT_TIME` come from the previous SDK while the pod terminates: not a duplicate of the new setup.
 
+Before calling two client spans a duplicate, look at their parent and their `component`: one trace (`pup traces search --query "trace_id:<TRACE_ID>"`) shows whether they describe the same call. For example, the DDOT SDK for Node.js adds `net` and `dns` child spans under each `fetch` span, all three `client` spans; the `net` and `dns` ones take the `client.request` operation name, next to `http.client.request` for the `fetch` span. Two spans of the same `component` for the same call are a duplicate.
+
 ---
 
 ## Step 6: Platform data
@@ -193,7 +195,7 @@ DD_SITE=<DD_SITE> pup fleet agents list --filter "cluster_name:<K8S_CLUSTER_NAME
   | jq -c '.data[]?.attributes | {hostname, agent_version, otel_collector_distributions, otel_collector_deployment_types}'
 ```
 
-Fleet Automation lists one entry per node, with the OpenTelemetry Collectors of the node as attributes: `Datadog OpenTelemetry Collector` in `otel_collector_distributions`, and their deployment types, such as `daemonset`, in `otel_collector_deployment_types`. Entries of the OpenTelemetry Collectors replaced by the rollout can stay listed for a while. A setup with no Datadog Agent is valid.
+Fleet Automation lists one entry per node, with the OpenTelemetry Collectors of the node as attributes: `Datadog OpenTelemetry Collector` in `otel_collector_distributions`, and their deployment types, such as `daemonset`, in `otel_collector_deployment_types`. The entry can show only one of the OpenTelemetry Collectors of the node at a time, for example `gateway` for the `cluster` OpenTelemetry Collector and later `daemonset`. Entries of the OpenTelemetry Collectors replaced by the rollout can stay listed for a while. A setup with no Datadog Agent is valid.
 
 ---
 

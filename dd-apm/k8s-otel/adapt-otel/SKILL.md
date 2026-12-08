@@ -116,7 +116,7 @@ kubectl get applications.argoproj.io --all-namespaces 2>/dev/null
 kubectl get kustomizations.kustomize.toolkit.fluxcd.io,helmreleases.helm.toolkit.fluxcd.io --all-namespaces 2>/dev/null
 ```
 
-An error that a resource type doesn't exist means its operator isn't installed. When the `opentelemetry-kube-stack-install-options` ConfigMap exists, the installer deployed the setup: record its `DD_INSTALL_FLOW`. The installer refuses to switch an installation from `upstream` to `ddot`, so the change is a change of the Helm values, not a new run of the installer (Step 3). When `CLUSTER_ACCESS` is `no`, ask the user how the Datadog Agent is installed and its version, whether an OpenTelemetry Collector or the OpenTelemetry Operator exists, and who owns each; until they answer, the rules that depend on them are `blocked`.
+An error that a resource type doesn't exist means its operator isn't installed. When the `opentelemetry-kube-stack-install-options` ConfigMap exists, the installer deployed the setup: record its `DD_INSTALL_FLOW`. An installer release can deploy older values than the guide's reference at `GUIDE_REV`: compare `helm get values` with `values.yaml` in Step 2, for example the `env` of each language section of `instrumentation`. The installer refuses to switch an installation from `upstream` to `ddot`, so the change is a change of the Helm values, not a new run of the installer (Step 3). When `CLUSTER_ACCESS` is `no`, ask the user how the Datadog Agent is installed and its version, whether an OpenTelemetry Collector or the OpenTelemetry Operator exists, and who owns each; until they answer, the rules that depend on them are `blocked`.
 
 For the applications that already report to Datadog APM, record the `service`, `env`, and `version` in effect (S-11):
 
@@ -183,7 +183,7 @@ Show the diff, and commit only when the user asks.
 
 ## Step 4: Check the OTLP endpoint, then roll out
 
-After changing the OpenTelemetry Collectors, wait for their new pods: `helm upgrade --wait` returns before the OpenTelemetry Operator has reconciled the `OpenTelemetryCollector` resources.
+After a `helm upgrade` of the OpenTelemetry Kube Stack Helm chart, wait for the new OpenTelemetry Collector pods, even when only the `Instrumentation` changed: the chart can restart them, and `helm upgrade --wait` returns before the OpenTelemetry Operator has reconciled the `OpenTelemetryCollector` resources. Run the OTLP check below after that wait, right before restarting the workloads.
 
 ### Claude runs
 
@@ -206,7 +206,7 @@ For a node IP endpoint (S-12), switch one canary workload first, and check that 
 
 ERROR: `000` — **stop: don't switch the workloads.** The OpenTelemetry Collector Service isn't reachable from this namespace: its pods are still starting (rerun the rollout checks above, then the check), or the host is wrong, a NetworkPolicy blocks it, or the OpenTelemetry Collector isn't deployed. If it persists, go to `troubleshoot-otel`.
 
-[DECISION: rollout] The changes reach the cluster through the repository's own delivery (pull request, Argo CD or Flux sync, CI). When the user deploys them by hand, ask before each `helm upgrade`, `kubectl apply`, and workload restart: the OpenTelemetry Operator injects the SDK only into pods created after the change of the annotation or the `Instrumentation`, so restart the workloads.
+[DECISION: rollout] The changes reach the cluster through the repository's own delivery (pull request, Argo CD or Flux sync, CI). When the user deploys them by hand, ask before each `helm upgrade`, `kubectl apply`, and workload restart: the OpenTelemetry Operator injects the SDK only into pods created after the change of the annotation or the `Instrumentation`, so restart the workloads. A change of the pod template, such as a new annotation, restarts the workload when it's applied; a change of the `Instrumentation` alone needs a `kubectl rollout restart`.
 
 Record `ROLLOUT_TIME` (`date -u +%Y-%m-%dT%H:%M:%SZ`) when the workloads restart, for `verify-otel`: the old pods keep sending telemetry while they terminate.
 
