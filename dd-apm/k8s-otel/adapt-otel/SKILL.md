@@ -57,10 +57,20 @@ awk -v h="## Adapt applications" '/^## /{p=($0==h)} p' "$G"
 awk -v h="## OpenTelemetry Collector rules" '/^## /{p=($0==h)} /^### /{if(p)exit} p' "$G"
 # One rule, by ID
 awk -v id="C-03" '/^## /{p=0} /^### [A-Z]-[0-9][0-9]:/{p=(index($0,"### " id ":")==1)} p' "$G"
-# The requirement, recommendation, and conflicts lines of rules, for the audit of Step 2: much smaller than whole rules
+# The requirement, recommendation, and conflicts lines of rules, for the audit of Step 2: much smaller than whole rules.
+# Also keeps the first line of each nested bullet, and lists the other bullets of the rule as "(also)" lines, such as
+# "**Node.js: register the TracerProvider of the DDOT SDK.**" in S-01: load the whole rule when one applies
 for id in C-01 C-02 C-03; do
   awk -v id="$id" '/^## /{p=0} /^### [A-Z]-[0-9][0-9]:/{p=(index($0,"### " id ":")==1)} p' "$G" \
-    | awk '/^### /{print; next} /^- \*\*(Requirement|Recommendation|Conflicts)/{q=1} /^- \*\*/&&!/^- \*\*(Requirement|Recommendation|Conflicts)/{q=0} /^$/{q=0} q'
+    | awk '/^```/{c=!c; next} c{next}
+      /^### /{print; next}
+      /^- \*\*(Requirement|Recommendation|Conflicts)/{q=1; t=1; print; next}
+      /^- \*\*/{q=0; t=0; if ($0 !~ /^- \*\*(Why|Fix|Docs)/) print "  (also) " $0; next}
+      /^[^ ]/{q=0; t=0; next}
+      /^$/{t=0; next}
+      q && /^  - \*\*/{t=1; print; next}
+      q && /^  - /{t=0; next}
+      q && t'
 done
 # The link targets that a section uses ([text][ref])
 grep -E '^\[[^]]+\]: ' "$G"
@@ -116,6 +126,21 @@ kubectl get applications.argoproj.io --all-namespaces 2>/dev/null
 kubectl get kustomizations.kustomize.toolkit.fluxcd.io,helmreleases.helm.toolkit.fluxcd.io --all-namespaces 2>/dev/null
 ```
 
+Also record, for the audit and the rollout:
+- **The middleware** that the charts or the cluster run next to the applications, such as databases, message brokers, and caches: its `app.kubernetes.io/name` label, often the one of the application, from which the OpenTelemetry Collector derives `service.name`, so that its logs show under the application's service (C-03); and its storage, `emptyDir`, in memory, or a PersistentVolumeClaim (Step 4).
+- **The existing metrics**: `prometheus.io/scrape` pod annotations, and what scrapes them today, if anything (C-12).
+- **The health of each application before the change**, so that `verify-otel` tells a pre-existing failure from one that the migration causes:
+
+### Claude runs
+
+```bash
+# Errors of each workload before the change, for example a message broker that refuses the application's user
+kubectl logs deployment/<DEPLOYMENT_NAME> -n <APP_NAMESPACE> --since=1h --all-containers | grep -iE 'error|exception|refused|denied' | sort | uniq -c | sort -rn | head
+kubectl get statefulsets,deployments -n <APP_NAMESPACE> -o json | jq -r '.items[] | "\(.metadata.name) name-label=\(.spec.template.metadata.labels["app.kubernetes.io/name"] // "-") volumes=\([.spec.template.spec.volumes[]? | .name + ":" + (keys - ["name"] | join(","))] | join(" ")) pvc-templates=\(.spec.volumeClaimTemplates // [] | length)"'
+```
+
+Report the pre-existing failures in the inventory: they're not findings of the guide, but the user decides whether to fix them in the same change.
+
 An error that a resource type doesn't exist means its operator isn't installed. When the `opentelemetry-kube-stack-install-options` ConfigMap exists, the installer deployed the setup: record its `DD_INSTALL_FLOW`. An installer release can deploy older values than the guide's reference at `GUIDE_REV`: compare `helm get values` with `values.yaml` in Step 2, for example the `env` of each language section of `instrumentation`. The installer refuses to switch an installation from `upstream` to `ddot`, so the change is a change of the Helm values, not a new run of the installer (Step 3). When `CLUSTER_ACCESS` is `no`, ask the user how the Datadog Agent is installed and its version, whether an OpenTelemetry Collector or the OpenTelemetry Operator exists, and who owns each; until they answer, the rules that depend on them are `blocked`.
 
 For the applications that already report to Datadog APM, record the `service`, `env`, and `version` in effect (S-11):
@@ -140,7 +165,9 @@ If the cluster has no OpenTelemetry Collector, no OpenTelemetry Operator, and no
 
 ## Step 2: Audit against the rules, read-only
 
-Load the section introductions and the rules of the components in the inventory (table in `## The guide`), and `## Known gaps`. When there's no OTLP receiver, load C-14 first: it chooses where the OpenTelemetry Collector runs. Audit with the requirement, recommendation, and conflicts lines of each rule (command in `## The guide`), and load a whole rule only for its fix, in Step 3. Check the rendered `OpenTelemetryCollector` and `Instrumentation` resources (`kubectl get -o json`), not only the Helm values: the chart's presets add receivers and processors.
+Load the section introductions and the rules of the components in the inventory (table in `## The guide`), and `## Known gaps`. When there's no OTLP receiver, load C-14 first: it chooses where the OpenTelemetry Collector runs. Audit with the requirement, recommendation, and conflicts lines of each rule (command in `## The guide`), and load a whole rule only for its fix, in Step 3, or when one of its `(also)` lines applies to the inventory, such as a language, a middleware, or existing Prometheus metrics. Check the rendered `OpenTelemetryCollector` and `Instrumentation` resources (`kubectl get -o json`), not only the Helm values: the chart's presets add receivers and processors.
+
+Compare the installed chart version, the `CHART` column of `helm list`, with the version that the `install` script at `GUIDE_REV` installs (`grep -n -- '--version' install`), and read `### Chart version` of the guide: an older chart needs workarounds, and ignores the values of later versions, such as `resourceAttributesAction`. Propose the upgrade as a decision.
 
 For each rule, record one finding, with the rule ID as its stable ID:
 
@@ -160,6 +187,11 @@ Show the audit, and list every placeholder you'll need.
 | Datadog Agent (S-02, A-01 to A-06) | Add a Datadog Agent deployed alongside the OpenTelemetry setup, only for the DDOT SDK add-ons, when the cluster has none. It collects no core OpenTelemetry telemetry | No Datadog Agent: the add-ons (Live Debugger, Dynamic Instrumentation, Continuous Profiler, Data Streams Monitoring) are off |
 | DDOT Full Host Profiler | Not added: the DDOT SDKs have the Continuous Profiler | Add it when the user asks for whole-host profiling (Limited Availability) |
 | Kubernetes events (A-01) | Keep them in the Datadog Agent when no OpenTelemetry Collector collects them | The `kubernetesEvents` preset of the `cluster` OpenTelemetry Collector |
+| Chart version (`### Chart version`) | Upgrade to the version of the `install` script at `GUIDE_REV`, and remove the workarounds that it makes unnecessary | Keep the installed version, with the workarounds, and report the values that it doesn't support as `blocked` |
+| Middleware identity (C-03) | `resource.opentelemetry.io/service.name` and `datadog.log.source` annotations on the middleware pods, so that their telemetry doesn't show under the application's service | — |
+| Logs linked to traces (S-10, `## Known gaps`) | When the applications log plain text, which the `daemon` OpenTelemetry Collector tails without trace IDs, log JSON lines with the trace and span IDs, such as Spring Boot structured logging | Keep plain text: the logs aren't linked to the traces |
+| Existing Prometheus metrics (C-12) | Keep what scrapes them today, or collect them in the `daemon` OpenTelemetry Collector before removing it | Report them as `skipped` when nothing scrapes them today |
+| Database Monitoring and Data Streams Monitoring (S-06) | Off: they need the Datadog Agent's database and broker integrations, and, for Data Streams Monitoring, `enable-dsm` | Enable them per workload |
 
 ---
 
@@ -176,6 +208,8 @@ While writing the changes:
 - **Unknown values are placeholders** (`<K8S_CLUSTER_NAME>`), listed in the report. API and application keys come from Kubernetes Secrets.
 - **Workarounds get a comment** next to the setting: what it works around, the issue link, and what to remove once it's fixed.
 - **Changes in another team's repository** are `blocked` findings with the owner and the exact change, not skipped.
+- **Use the repository's deployment tooling:** select the DDOT values of an environment the way the repository already selects its environments, for example a helmfile environment variable or values file, so that the deployment stays reproducible from the repository. Keep the existing deployments, such as an `inject-sdk` annotation of another OpenTelemetry distribution, as the default (O-05).
+- **Render what you changed:** `helm template` the charts with the deployment values, at the installed chart version, and check the rendered resources. A value that the chart version doesn't support renders nothing, with no error.
 
 Show the diff, and commit only when the user asks.
 
@@ -208,6 +242,11 @@ ERROR: `000` — **stop: don't switch the workloads.** The OpenTelemetry Collect
 
 [DECISION: rollout] The changes reach the cluster through the repository's own delivery (pull request, Argo CD or Flux sync, CI). When the user deploys them by hand, ask before each `helm upgrade`, `kubectl apply`, and workload restart: the OpenTelemetry Operator injects the SDK only into pods created after the change of the annotation or the `Instrumentation`, so restart the workloads. A change of the pod template, such as a new annotation, restarts the workload when it's applied; a change of the `Instrumentation` alone needs a `kubectl rollout restart`.
 
+Before the first `helm upgrade` or `kubectl apply` of the application charts:
+- **Middleware storage:** a change of the pod template of a middleware with `emptyDir` or in-memory storage (Step 1), such as a new annotation, restarts it and **deletes its data**. Tell the user before the rollout. Applications that create their schema, tables, or queues only at startup fail until they restart: plan their `kubectl rollout restart` right after the middleware, with the user's confirmation.
+- **Generated Secrets:** `helm template` can't read the cluster, so charts that look up an existing password (`lookup`) generate a new one. Don't `kubectl apply` a `helm template` rendering of them. Check with `helm upgrade --install --dry-run=server` that the rendered Secrets keep their values, without printing them.
+- **Resources applied with `kubectl apply`**, for example from a release manifest: Helm only takes them over with the `meta.helm.sh/release-name` and `meta.helm.sh/release-namespace` annotations and the `app.kubernetes.io/managed-by: Helm` label on each resource. Helm 4 installs with server-side apply, and also needs `--force-conflicts` for the fields that `kubectl apply` owns, such as the image.
+
 Record `ROLLOUT_TIME` (`date -u +%Y-%m-%dT%H:%M:%SZ`) when the workloads restart, for `verify-otel`: the old pods keep sending telemetry while they terminate.
 
 ---
@@ -227,5 +266,6 @@ When the changes are deployed, automatically proceed to `.claude/skills/dd-apm/k
 
 - Never write a raw API key into any file, command line, or chat message; reference Kubernetes Secrets
 - Read-only on the cluster in Steps 1 and 2; never run `kubectl apply`, `kubectl delete`, `helm upgrade`, or a pod restart without user confirmation
+- When the user asks for a dry run or a plan, stop at each `[DECISION]` with the read-only results, and ask whether to apply: approving a plan isn't approving a change to the cluster
 - Never remove the OpenTelemetry instrumentation, an explicit disable, or a secondary exporter without user approval
 - Redact headers and credentials from the output you show or keep

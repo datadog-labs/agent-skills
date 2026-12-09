@@ -108,7 +108,7 @@ ERROR: no startup line where the language writes it — with the DDOT SDK for No
 
 ---
 
-## Step 2: Generate identifiable traffic
+## Step 2: Generate identifiable traffic, and check that the application works
 
 ### Claude runs
 
@@ -117,7 +117,13 @@ ERROR: no startup line where the language writes it — with the DDOT SDK for No
 kubectl port-forward deployment/<DEPLOYMENT_NAME> 8099:<APP_PORT> -n <APP_NAMESPACE> &
 sleep 2 && for i in $(seq 1 20); do curl -s -o /dev/null http://localhost:8099/<PATH>; done
 sleep 60 && kill %1 2>/dev/null
+# Errors of each new pod since the rollout, to compare with the baseline that adapt-otel recorded before the change
+kubectl logs deployment/<DEPLOYMENT_NAME> -n <APP_NAMESPACE> --since-time=<ROLLOUT_TIME> --all-containers | grep -iE 'error|exception|refused|denied' | sort | uniq -c | sort -rn | head
 ```
+
+Drive the flows that reach every service and middleware, not only the entry point: for example, a checkout that writes to a database and publishes to a message broker. Telemetry that arrives doesn't prove that the application works: a producer that a broker refuses still sends its HTTP spans.
+
+ERROR: errors that the baseline didn't have — the change broke the application: go to `troubleshoot-otel`. Errors that the baseline had are pre-existing: report them as such, not as a pass of the application.
 
 ---
 
@@ -149,8 +155,9 @@ pup traces search --query "env:<ENV> service:<SERVICE_NAME>" --from <ROLLOUT_TIM
   | jq -r '.data[]?.attributes | "\(.service) \(.operation_name) \(.custom.otel.library.name // "-")"' | sort | uniq -c
 # APM trace metrics of the Datadog connector, for example trace.http.server.request.hits or trace.servlet.request.hits
 pup metrics query --query "sum:trace.http.server.request.hits{env:<ENV>} by {service}.as_count()" --from 10m | jq -r '.data.series[]?.expression'
-# Logs of the new pods: the trace correlation is the reserved trace_id of the log, outside .attributes
-pup logs search --query "env:<ENV> service:<SERVICE_NAME> @k8s.pod.name:<NEW_POD_NAME>" --from <ROLLOUT_TIME> --limit 200 \
+# Logs of the new pods: the trace correlation is the reserved trace_id of the log, outside .attributes.
+# --storage indexes: without it, pup can print a Flex storage notice before the JSON, which breaks jq
+pup logs search --storage indexes --query "env:<ENV> service:<SERVICE_NAME> @k8s.pod.name:<NEW_POD_NAME>" --from <ROLLOUT_TIME> --limit 200 \
   | jq -r '[.data[]?.attributes] | "\(length) logs, \(map(select(.trace_id != null)) | length) with a trace_id"'
 # Runtime metrics, when enabled (S-07): OpenTelemetry names over OTLP (jvm.memory.used, dotnet.process.memory.working_set,
 # nodejs.eventloop.delay.p50, v8js.memory.heap.used), or Datadog names over DogStatsD (runtime.go.mem_stats.heap_alloc,
@@ -159,6 +166,10 @@ pup metrics query --query "avg:<RUNTIME_METRIC>{service:<SERVICE_NAME>}" --from 
 ```
 
 The Logs Search API allows 10 requests per 10 seconds: pause between the queries of several services. Check `service`, `env`, and `version` on each signal. For runtime metrics, record whether they traveled over OTLP or DogStatsD. For the semantic convention attributes, see Step 3: Datadog's view of a span doesn't show what the SDK sent. Logs without a `trace_id` are expected when the application logs outside a request, or in plain text: the DDOT SDKs add the trace IDs to JSON logs.
+
+Also check, from the same queries:
+- **The spans that the application creates with the OpenTelemetry API** arrive: its custom spans, and the upstream instrumentation libraries that it wires itself, with their `otel.library.name`, such as `nestjs-otel`. When only the DDOT SDK's own instrumentation shows (`dd-trace-js`), the SDK doesn't register that API: for Node.js, the application must register the `TracerProvider` of the DDOT SDK (S-01). Otherwise these spans, and the trace IDs that a logger reads from the active span, are no-ops.
+- **The middleware's telemetry shows under its own service:** group the logs of the middleware pods by `k8s.pod.name` and `service`. A database or a broker under the application's service lacks its `resource.opentelemetry.io/service.name` annotation (C-03).
 
 ERROR: the service is missing — wait a few minutes and send traffic again; then `troubleshoot-otel`.
 ERROR: traces arrive but not metrics or logs — check that signal's exporter and protocol (S-03), then `troubleshoot-otel`.
@@ -178,7 +189,7 @@ ERROR: traces arrive but not metrics or logs — check that signal's exporter an
 DD_SITE=<DD_SITE> pup traces search --query "env:<ENV> service:<SERVICE_NAME> @span.kind:client" --from <ROLLOUT_TIME> --limit 200 \
   | jq -r '.data[]?.attributes | "\(.operation_name) \(.custom.otel.library.name // "-")"' | sort | uniq -c
 # Log lines sent twice: the same message and timestamp, through file_log and through OTLP (scope other than filelogreceiver)
-DD_SITE=<DD_SITE> pup logs search --query "env:<ENV> service:<SERVICE_NAME> -@otel.scope.name:*filelogreceiver" --from <ROLLOUT_TIME> --limit 200 \
+DD_SITE=<DD_SITE> pup logs search --storage indexes --query "env:<ENV> service:<SERVICE_NAME> -@otel.scope.name:*filelogreceiver" --from <ROLLOUT_TIME> --limit 200 \
   | jq -r '.data[]?.attributes | "\(.attributes.k8s.pod.name // "?") \(.attributes.otel.scope.name // "?")"' | sort | uniq -c
 ```
 
@@ -205,6 +216,7 @@ Fleet Automation lists one entry per node, with the OpenTelemetry Collectors of 
 
 Exit when, for each workload, ALL of the following are recorded:
 - [ ] Step 1: one active SDK, the intended configuration, and the startup line
+- [ ] Step 2: no new errors in the application logs compared with the baseline, and the pre-existing ones listed
 - [ ] Steps 3 and 4: each enabled signal received by the OpenTelemetry Collector and in Datadog since `ROLLOUT_TIME`, from the new pods, with `service`, `env`, and `version`, or marked `failed`, `blocked`, or `untested` with the reason
 - [ ] Step 5: no duplicate spans, log lines, or metric series
 

@@ -59,6 +59,10 @@ List every rule of the components found, including `already satisfied` and `skip
 
 Outcome: `passed`, `failed`, `blocked`, or `untested`, with the reason. A blocked or untested signal is not a pass. Limit the claim to the recorded languages, versions, runtimes, and signals.
 
+**Pre-existing issues**
+
+The failures that the baseline of `adapt-otel` Step 1 recorded before the change, such as `orders: the message broker refuses its user`, with whether this change fixes them. Without any: "None found in the logs before the change".
+
 **Left to do**
 - Placeholders to fill: `<list>`
 - Changes for other owners: `<owner>: <change> (<rule>)`

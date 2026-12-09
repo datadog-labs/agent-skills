@@ -99,8 +99,9 @@ Read `## Changes to the Kubernetes cluster` of `INSTALL.md` (command above), and
 - the `cluster` and `daemon` OpenTelemetry Collectors (DDOT Collector), and an `Instrumentation` custom resource that injects the DDOT SDKs into annotated workloads
 - a Datadog Agent deployed alongside the OpenTelemetry setup, only for the DDOT SDK add-ons (Live Debugger, Dynamic Instrumentation, Remote Configuration of sampling, Continuous Profiler, Data Streams Monitoring). It collects no core OpenTelemetry telemetry: traces, metrics, and logs go over OTLP to the OpenTelemetry Collectors
 - the namespaces `opentelemetry-operator-system` and `datadog`, and the `datadog-secret` secret in both
+- the install telemetry that the script sends to Datadog when it exits, unless `DD_INSTRUMENTATION_TELEMETRY_ENABLED=false`
 
-[DECISION: install] Ask the user to approve the installation, with `KUBE_CONTEXT` and the statuses of the DDOT components (top of this skill). Install only after the user approves.
+[DECISION: install] Ask the user to approve the installation, with `KUBE_CONTEXT` and the statuses of the DDOT components (top of this skill). Install only after the user approves. When the user asked for a dry run or a plan, ask explicitly whether to install now, or to stop here and continue with the read-only audit of `adapt-otel`.
 
 ---
 
@@ -137,7 +138,7 @@ ERROR: `403` — the key is wrong or belongs to another Datadog site: ask the us
 
 [DECISION: APPLY_MODE]
 
-**`script`** — run the installer, pinned to its release tag:
+**`script`** — run the installer, with its script and its configuration files pinned to the revision of the guide, `GUIDE_REV`. Not to the `v0.1.0` release tag: it installs the OpenTelemetry Kube Stack Helm chart 0.27.3 with older values than the guide's rules and reference `values.yaml`. The script at `GUIDE_REV` installs the chart version of the guide, but still reports `INSTALLER_VERSION=v0.1.0`, and downloads its configuration files from that tag unless `TESTING_BASE_URL` points elsewhere. This is a workaround: pin both to the next installer release tag once it matches the guide, and remove `TESTING_BASE_URL`.
 
 ### Claude runs
 
@@ -151,12 +152,19 @@ export DD_HOST_PROFILER_ENABLED=<HOST_PROFILER>
 export DD_AGENT_ENABLED=<DD_AGENT_ENABLED>
 # Only on platforms other than EKS, GKE, and AKS:
 # export K8S_CLUSTER_NAME=<K8S_CLUSTER_NAME>
-curl -fsSL -o install https://raw.githubusercontent.com/DataDog/opentelemetry-examples/v0.1.0/guides/kubernetes/configuration/opentelemetry-kube-stack/install
-chmod +x install
-./install
+GUIDE_REV=03c7e2f39086ff43924a8d2658383416cfbfaedf
+KUBE_STACK_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack
+# Workaround: the configuration files of the same revision as the script, instead of the v0.1.0 tag
+export TESTING_BASE_URL=$KUBE_STACK_BASE
+INSTALL_DIR=$(mktemp -d)
+curl -fsSL -o "$INSTALL_DIR/install" "$KUBE_STACK_BASE/install"
+chmod +x "$INSTALL_DIR/install"
+# The chart version it installs, to check against the guide's ### Chart version
+grep -n -- '--version' "$INSTALL_DIR/install"
+"$INSTALL_DIR/install"
 ```
 
-The installer release can deploy older values than the guide at `GUIDE_REV`: `adapt-otel` compares them with the reference `values.yaml` in its audit. Some `WARNING` lines are expected, for example when a namespace already exists, and so are `[DEPRECATION]` notes of the chart about component names. The script never deletes anything, so re-running it is safe.
+An installation made earlier with another release of the installer can run older values than the guide at `GUIDE_REV`: `adapt-otel` compares them with the reference `values.yaml`, and the chart version with the guide's `### Chart version`, in its audit. Some `WARNING` lines are expected, for example when a namespace already exists, and so are `[DEPRECATION]` notes of the chart about component names. The script never deletes anything, so re-running it is safe.
 
 **`gitops`** — don't run the script: the next sync could revert or conflict with it. Read `## Install without the \`install\` script` of `INSTALL.md`, write the same installation into the repository that owns the cluster components, with the API key referenced from a Secret that the repository's secret mechanism creates, and deliver it through that repository's review and sync. When another team owns that repository, report the installation as `blocked` for that owner, with the changes needed.
 
