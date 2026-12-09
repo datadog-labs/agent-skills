@@ -11,98 +11,51 @@ metadata:
 
 # Datadog CoreWeave Cloud Integration
 
+**Estimated time:** < 10 minutes
+
 Use `scripts/setup.py` relative to this file. It owns browser handoff, hidden
 credential entry, Pup OAuth validation, duplicate prevention, one-shot
 registration, the registration check (that the new account is listed), and
 secret redaction. Do not reproduce its API
 reads or writes.
 
+`scripts/setup.py` imports `_shared/scripts/_pup.py`,
+`_shared/scripts/_accounts.py` and `_shared/scripts/_credentials.py`. Those
+three are shared with the other integration skills and the installer puts them
+next to `setup.py`, so they import by bare name. All four must be present
+before you run it. If any is missing, fetch it into the same directory as
+`setup.py`:
+
+```bash
+curl -fsSL -O --output-dir "<SKILL_DIR>/scripts" \
+  https://raw.githubusercontent.com/datadog-labs/agent-skills/main/_shared/scripts/_pup.py \
+  https://raw.githubusercontent.com/datadog-labs/agent-skills/main/_shared/scripts/_accounts.py \
+  https://raw.githubusercontent.com/datadog-labs/agent-skills/main/_shared/scripts/_credentials.py
+```
+
 ## Phase 0: Preflight
 
-**Datadog for Government is not supported.** If `pup auth status` reports a
-`ddog-gov.com` site, stop and tell the user to set up the integration from the
-Datadog app instead. The script refuses Government sites too.
+Read `_shared/references/pup-preflight.md` in full and carry out every check
+in it before going further. It covers the Government-site stop, pup
+installation and authentication, the pup version floor, the `python3` check,
+and the confirmation of the logged-in Datadog org. It is shared with the other pup skills, and the installer places it
+with this file.
 
-**Pup.** Installed and authenticated. The setup script performs every Datadog
-request through `pup api`, which owns authentication selection, OAuth
-refresh, site, and organization selection, and it validates Pup itself before
-touching anything:
-
-```bash
-pup auth status
-```
-
-- `authenticated: true` → the organization in the response is where the
-  account will be registered. If it may not be the intended one, run
-  `pup auth login` and have the user select the organization in the browser
-  flow; do not ask them to type an organization name or an org UUID.
-- `pup` is missing → ask before installing it:
-  `brew tap datadog-labs/pack && brew install datadog-labs/pack/pup` (macOS or
-  Linux with Homebrew),
-  `curl -fsSL https://raw.githubusercontent.com/DataDog/pup/main/install.sh | sh`,
-  or `npm install -g @datadog/pup` (Windows or anywhere with npm); see
-  https://github.com/DataDog/pup. Then run `pup auth login`.
-- `authenticated: false` → ask before running `pup auth login`, and do not ask
-  the user to create or export Datadog API or application keys.
-
-**Pup version.** The setup script uses Pup v2 CLI flags (such as
-`--no-envelope`); Pup 1.x fails with an opaque `pup_request_failed`. Check:
+If it was not installed, fetch it instead and follow it:
 
 ```bash
-pup --version
+curl -fsSL https://raw.githubusercontent.com/datadog-labs/agent-skills/main/_shared/references/pup-preflight.md
 ```
 
-A major version of 2 or later is required. If it is older, ask before
-upgrading. When the environment allows it, upgrade with the official
-installer or npm as above. Some workspaces block piping a remote script to a
-shell (`curl | sh`), and `/usr/local/bin` may not be user-writable; there,
-install from the release archive in a fresh empty directory instead (replace
-`2.4.3` and the platform suffix with the latest release):
+Do not continue from memory if both the file and the fetch are unavailable:
+stop and tell the user the skill is incompletely installed.
 
-```bash
-VERSION=2.4.3
-curl -fsSLO "https://github.com/DataDog/pup/releases/download/v${VERSION}/pup_${VERSION}_Linux_x86_64.tar.gz" &&
-curl -fsSLO "https://github.com/DataDog/pup/releases/download/v${VERSION}/pup_${VERSION}_checksums.txt" &&
-grep "pup_${VERSION}_Linux_x86_64.tar.gz$" "pup_${VERSION}_checksums.txt" | sha256sum -c - &&
-tar -xzf "pup_${VERSION}_Linux_x86_64.tar.gz" &&
-sudo install -m 0755 ./pup /usr/local/bin/pup &&
-pup auth login
-```
-
-**Python.** The flow runs `scripts/setup.py`, so confirm Python 3 is on `PATH`
-before starting:
-
-```bash
-command -v python3 || echo "MISSING python3"
-```
-
-On Windows, in PowerShell (no output means Python is missing):
-
-```powershell
-Get-Command python -ErrorAction SilentlyContinue
-```
-
-If Python 3 is not found, ask the user to install it and stop.
+The org confirmation in the preflight is not optional.
 
 **CoreWeave access token.** The token owner needs the **Observability
 Viewer** role; billing metrics additionally require **Billing Viewer**.
 Datadog recommends one access token per CoreWeave namespace, and the token
 secret is displayed only once by CoreWeave.
-
-### Confirm the logged-in Datadog org
-
-Before gathering anything else, ask whether to set up the integration for the
-Datadog org the user is currently logged in to. Read the org's name from the
-same pup session and site this run uses with `pup api /api/v2/current_user`
-(the `name` of the `orgs` entry under `included`; the site is the one `pup auth
-status` reported). Then ask once with the host's native selector:
-
-> Do you want to set up this integration for the Datadog org **<org name>** on
-> **<site>**?
-
-- **Yes** → continue.
-- **No** → stop. Have the user sign pup into the right org (see the pup step
-  above), then ask again. Never continue on an org the user did not confirm.
 
 ## Workflow
 
@@ -203,8 +156,8 @@ credentials.
 | `datadog_account_not_visible` | Datadog accepted the account, but the registration check could not see it. Inspect the Datadog CoreWeave account list (read-only) before rerunning, or a rerun can create a duplicate. |
 | `ambiguous_datadog_post` | The write may still land, so do not rerun. Inspect the Datadog CoreWeave account list (read-only): if the name is listed, the account was created. If not, the write may still become visible later; send the user to the CoreWeave integration tile to check the account. |
 | `duplicate_datadog_accounts` | Several accounts share this display name, so it no longer identifies one. Ask the user to pick a unique name. |
-| `pup_not_authenticated`, `pup_authentication_failed`, `pup_scopes_missing` | Run `pup auth refresh`; if that fails, ask before running `pup auth login` with the reported missing scopes. |
-| `pup_cli_outdated` | The installed Pup is older than v2 and cannot run this setup; ask before upgrading it (see the Pup version preflight above), then rerun once the upgrade is done. |
+| `pup_not_authenticated`, `pup_authentication_failed`, `pup_scopes_missing` | Run `pup auth refresh`; if that fails, ask the user to run `DD_SITE=<site> pup auth login` themselves with the reported missing scopes. Do not run the login on their behalf. |
+| `pup_cli_outdated` | The installed Pup is older than v2 and cannot run this setup; ask before upgrading it (see "Pup is version 2 or newer" in `_shared/references/pup-preflight.md`), then rerun once the upgrade is done. |
 | Any other status | Relay the script's message and reason code, and rerun once the cause is fixed. |
 
 This skill does not change an existing account. If the user wants to update
@@ -268,8 +221,9 @@ necessarily a problem because collection can take longer to start. Suggest
 checking `coreweave.*` metrics or `source:coreweave` logs in Datadog later
 before treating it as broken.
 
-**`error`:** report the reason. For `datadog_read_not_permitted`, ask before
-running the reported `pup auth login --extra-scopes ...` command.
+**`error`:** report the reason. For `datadog_read_not_permitted`, ask the user to
+run the reported `DD_SITE=<site> pup auth login --extra-scopes ...` command
+themselves; do not run the login on their behalf.
 
 If no subagent tool is available, run the same command yourself and report the
 result the same way.

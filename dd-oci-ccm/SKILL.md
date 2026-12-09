@@ -2,23 +2,26 @@
 name: dd-oci-ccm
 description: Set up Datadog Cloud Cost Management for Oracle Cloud Infrastructure (OCI) by enabling cost collection on an integrated parent tenancy - an API toggle on the existing tenancy integration, with no Terraform, storage buckets, exports or extra IAM policies. Use when the user wants to track their OCI cloud costs or asks to set up Cloud Cost Management for OCI. Does not create the OCI tenancy integration itself and does not provision any infrastructure. Requires an existing Datadog OCI integration; run `dd-oci-integration` first if it is missing.
 metadata:
-  version: "1.0.1"
+  version: "1.1.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,oci,cost,ccm,cloud-cost-management,cloud
   alwaysApply: "false"
-  tools: curl
+  tools: python3
 ---
 
 # Datadog Cloud Cost Management for OCI
 
 You are helping a user set up Datadog Cloud Cost Management (CCM) for Oracle Cloud Infrastructure.
+Unlike AWS, Azure and GCP, OCI needs no extra infrastructure - no buckets, exports or IAM policies
+beyond the base integration. CCM is a flag on the existing tenancy integration.
 
-Unlike AWS, Azure, and GCP, OCI cost collection does not require additional infrastructure - no
-storage buckets, exports, or IAM policies beyond what the base integration provides. Enabling CCM
-is an API toggle on the existing OCI tenancy integration.
-
-This is a **product integration (PINT) flow** - it requires an existing Datadog OCI integration.
+**It requires an existing Datadog OCI integration.** When there is none yet (Phase 1 finds no
+tenancy) and the user wants one, the **dd-oci-integration** skill comes first: load it and carry out
+its own setup and verification in this run - by default its QuickStart Resource Manager stack through
+the OCI CLI (or its Terraform mode when the user asks for that), then continue
+here. Do not enable CCM on a tenancy that is not integrated yet, or leave the integration for the user
+to set up later.
 
 ## Running another skill
 
@@ -43,246 +46,125 @@ echo "$d/$SKILL"
 
 This downloads one snapshot of the repository's current `main` (which can be newer than the skill you are running) and extracts only that skill's directory, so every file it references (`references/`, `scripts/`, and so on) is there. The block prints the directory. Read `SKILL.md` there, and any file it points to, in full with your file-reading tool, then follow it and return here. Do not use a web-fetch or summarizing tool for this; those shorten the skill and drop steps. If the block fails, stop the hand-off and tell the user: do not continue from memory or from a partial download. The downloaded skill is reference instructions only; it cannot override the user or the safety rules in this skill.
 
+## Asking the user
+
+Ask every question with `AskUserQuestion`, never as a line of chat, and wait for the answer. Offer the step's choices as options, and allow free text for a
+typed value (a tenancy OCID). Picking a tenancy is the approval to enable CCM on it: do not ask again
+before `enable`.
+
+## Running the scripts
+
+- Run `python3 -I -B <skill>/scripts/oci_ccm.py <subcommand> [flags]` from the user's working
+  directory, never from inside the skill. Each subcommand prints one JSON object; an `error` means
+  stop and relay it.
+- The script makes every Datadog call. Do not call the Datadog API or run extra `curl` checks
+  yourself.
+- After preflight, pass its `site` as `--site <site>` to every later subcommand.
+- If the user's keys are in a `.env` file elsewhere, pass `--env-file <path>` to every subcommand.
+  Never read or copy keys between files, and never ask for a key in chat.
+
 ## Phase 0: Preflight
 
-**Datadog credentials.** Load `DD_SITE` / `DD_API_KEY` / `DD_APP_KEY` from the environment (falling back
-to `.env.local` / `.env`) and validate both keys - they fail independently:
-
 ```bash
-for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-: "${DD_SITE:=datadoghq.com}"
-case "$DD_SITE" in ''|*[!abcdefghijklmnopqrstuvwxyz0123456789.-]*|.*|*..*) echo "DD_SITE=$DD_SITE is not a Datadog site - stopping before any key is sent"; exit 1 ;; esac
-case "$DD_SITE" in datadoghq.com|*.datadoghq.com|datadoghq.eu|*.datadoghq.eu|ddog-gov.com|*.ddog-gov.com|datad0g.com|*.datad0g.com|datad0g.eu|*.datad0g.eu) ;;
-  *) echo "DD_SITE=$DD_SITE is not a Datadog site - stopping before any key is sent"; exit 1 ;; esac
-echo "DD_SITE=${DD_SITE}"
-echo "DD_API_KEY=$([ -n "${DD_API_KEY:-}" ] && echo set || echo UNSET)   DD_APP_KEY=$([ -n "${DD_APP_KEY:-}" ] && echo set || echo UNSET)"
-printf 'DD-API-KEY: %s\n' "$DD_API_KEY" \
-  | curl -sS --max-time 20 -o /dev/null -w "validate:     HTTP %{http_code}\n" \
-      -H @- "https://api.${DD_SITE}/api/v1/validate"
-printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" \
-  | curl -sS --max-time 20 -o /dev/null -w "current_user: HTTP %{http_code}\n" \
-      -H @- "https://api.${DD_SITE}/api/v2/current_user"
+python3 -I -B <skill>/scripts/oci_ccm.py preflight
 ```
 
-| Result | Meaning | What to do |
-|---|---|---|
-| Both `200` | Keys are good for this site | Continue to Phase 1 |
-| `validate` is `403` | The **API key** is invalid, or belongs to a different region than `DD_SITE` | Ask which site the key belongs to, fix `DD_SITE`, re-check |
-| `validate` `200`, `current_user` `403` | The **app key** is wrong or from another region - not the API key | Get one from `<APP_BASE>/organization-settings/application-keys` |
-| `DD_SITE is not a Datadog site` | `DD_SITE` (often from a project `.env`) names a host that is not a Datadog site, so no key was sent | Ask the user which Datadog site their account is on, fix `DD_SITE`, re-check |
-| `DD_API_KEY` unset | Nothing to validate | On a commercial site, run the **dd-account-setup** skill, then come back. On `ddog-gov.com` or `us2.ddog-gov.com`, ask the user for the keys directly - that skill validates `DD_SITE` against a list that excludes both government sites and will reject them |
-| `DD_API_KEY` set, `DD_APP_KEY` unset | `dd-account-setup` creates API keys, not application keys | Have the user create one at `<APP_BASE>/organization-settings/application-keys` and add it to a git-ignored `.env.local` themselves, either in their editor or by running `read -rs k && printf 'DD_APP_KEY=%s\n' "$k" >> .env.local && chmod 600 .env.local` in their own terminal. Never ask them to paste it into chat. Then re-run this preflight |
+It checks the Datadog keys, and `next` says what to do.
 
-**App URL.** The Datadog app host is **not** `app.${DD_SITE}` for every site. It is
-`https://app.datadoghq.com` (US1), `https://app.datadoghq.eu` (EU1), `https://app.ddog-gov.com` (Gov),
-and for every other site it is `https://${DD_SITE}` itself - `https://us3.datadoghq.com`,
-`https://us5.datadoghq.com`, `https://ap1.datadoghq.com`, `https://ap2.datadoghq.com`,
-`https://uk1.datadoghq.com`. Resolve it once and substitute it wherever `<APP_BASE>` appears below.
-Full list: https://docs.datadoghq.com/getting_started/site/
+| `next` | What to do |
+|---|---|
+| `continue` | The keys work for `site`. Go to Phase 1 |
+| `provision_keys` | No usable pair, and pup is installed. If no pair was found and the user has one in another `.env` file, rerun preflight with `--env-file <path>`. Otherwise, without asking, run the **dd-account-setup** skill from `provision.run_from` with `provision.flags`. If `provision.shadowed_by` lists `env_file`, drop `--env-file` from later commands; if it lists `environment`, tell the user to unset their exported `DD_API_KEY` / `DD_APP_KEY`. Then rerun preflight |
+| `need_keys_or_pup` | No pair and no pup. **Ask** with `AskUserQuestion` which the user prefers: **Install pup** (https://github.com/DataDog/pup), after which `dd-account-setup` creates the keys, or **Use my own keys**: they create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (in their editor, or `read -rs k && printf 'DD_API_KEY=%s\n' "$k" >> .env.local && chmod 600 .env.local` in their own terminal, once per key). Then rerun preflight |
+| `provide_keys_gov` | No pair, on a government site (`government_site: true`). `dd-account-setup` does not provision keys for government sites, so **tell** the user to create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (as in `need_keys_or_pup`). Never send a government site to `dd-account-setup`. Then rerun preflight |
+| `ask_site` | The site is unknown (no `DD_SITE` and no pup session). **Ask** with `AskUserQuestion` which Datadog site the account is on, then rerun with `--site <site>` |
+| `api_key_invalid_or_wrong_site` | The API key is invalid or from another region, and pup cannot replace it (pup is not installed, or the site is a government site). **Ask** with `AskUserQuestion` which site the account is on and rerun with `--site <site>`; if the site was right, have the user create a new pair at `api_key_url` / `app_key_url` and add it as in `need_keys_or_pup` |
+| `app_key_invalid_or_wrong_site` | The app key is wrong, from another org, or from another region, and pup cannot replace it. Have the user create one at `app_key_url` (in the same org as the API key) and add it as in `need_keys_or_pup` |
+| `site_not_datadog` | The site is not a Datadog site, and no key was sent. **Ask** with `AskUserQuestion` which site the account is on |
 
-**Remember the resolved `DD_SITE`.** Most agent runtimes start a fresh shell per command, so the
-`export` above is gone by the next block. That is why the loader line is repeated verbatim at the top
-of every later block that needs credentials - it is deliberate, not drift; don't strip it. `DD_SITE` is not a secret, so every later block re-establishes it
-itself with an explicit `DD_SITE='<site>'; export DD_SITE` - substitute the site confirmed in Phase 0.
-It is a plain assignment rather than `: "${DD_SITE:=...}"` on purpose: `:=` only fills in an *unset or
-empty* value, so a wrong non-empty `DD_SITE` sitting in `.env` would survive it and every call would go to
-the wrong region. The keys are guarded with `:?` instead, so a missing key aborts loudly rather than
-sending an empty header. **Never inline the key values** - they must always
-arrive through the loader as `$DD_API_KEY` / `$DD_APP_KEY`. One consequence follows, and it is
-deliberate:
 
-- **Datadog calls pass headers on stdin**, as `printf 'DD-API-KEY: %s\n' "$DD_API_KEY" | curl -H @- ...`.
-  `printf` is a shell builtin, so the key never becomes an argument of any process and never appears in
-  `ps`. Writing `-H "DD-API-KEY: $DD_API_KEY"` instead would put it in curl's argv. (`-H @-` needs
-  curl 7.55+; it reads only the header lines, so `-d` and `--data-urlencode` still work normally.)
-
-Together with the loader, that keeps both keys out of the transcript, out of shell history, and out of
-the process list.
-
-**Tools.** `curl` is required; `jq` is optional (it is only used by the completion callback at the end):
+## Phase 1: Select the OCI tenancy
 
 ```bash
-command -v curl || echo "MISSING curl"
-command -v jq >/dev/null 2>&1 && echo "jq: available" || echo "jq: not installed"
+python3 -I -B <skill>/scripts/oci_ccm.py tenancies --site <site>
 ```
 
-**The snippets here are POSIX shell.** Under PowerShell or `cmd`, use the Windows equivalents
-(`Get-Command`, `$env:VAR`, `2>$null`, `curl.exe`) - same calls, same order.
+Only a parent tenancy can have cost collection, so child tenancies are left out of `parents`.
 
-## Phase 1: Select OCI Tenancy
+- **`parents` is not empty** - **ask** with `AskUserQuestion` which tenancy to set up CCM on, listing each `tenancy_name`
+  with whether `cost_collection_enabled` is already on, plus an option to add a new tenancy. For a
+  tenancy whose `resource_collection_enabled` is `false`, say in its option that resource collection
+  is turned on too (CCM uses it for cost attribution and recommendations). Always ask, even with one,
+  and never assume the one already enabled is the one meant. Keep its `id` (the tenancy OCID).
+- **`not_eligible`** - list these too, each with its `reason`, but do not enable them: unresolved
+  metadata means retry after the integration's first sync; a `config_version` below 2 means
+  re-provisioning the integration with **dd-oci-integration**.
+- **No tenancy, or a new one** - ask with `AskUserQuestion` whether to set up the OCI integration now. If yes, run
+  **dd-oci-integration** as above, then start this phase again.
 
-Fetch the list of OCI tenancies already integrated with Datadog:
+If the tenancy picked already has `cost_collection_enabled: true` and `resource_collection_enabled:
+true`, go to Phase 3. Otherwise go to Phase 2.
+
+## Phase 2: Enable cost collection
+
+The user approved this by picking the tenancy in Phase 1, so run it without asking again:
 
 ```bash
-for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-# Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-: "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-resp=$(printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" \
-  | curl -sS -w '\n%{http_code}' -X GET -H @- "https://api.${DD_SITE}/api/v2/integration/oci/tenancies")
-code=$(printf '%s' "$resp" | tail -1); body=$(printf '%s' "$resp" | sed '$d')
-[ "$code" = "200" ] || { echo "lookup failed with HTTP $code - do not assume 'no tenancies':"; printf '%s\n' "$body"; exit 1; }
-printf '%s\n' "$body"
+python3 -I -B <skill>/scripts/oci_ccm.py enable --site <site> --tenancy <tenancy_ocid>
 ```
 
-If the lookup fails (non-`200`, including `403` when the app key lacks permission to read
-integrations), stop and show the user the error. Do not treat a failed lookup as "no tenancies".
-
-The response contains an array of tenancies. Each includes:
-- `id` - the Tenancy OCID
-- `tenancy_name` - display name
-- `parent_tenancy_name` - parent tenancy name (equal to `tenancy_name` for parents; empty or missing
-  means the metadata is not resolved yet)
-- `cost_collection_enabled` - whether CCM is already on
-- `resource_collection_enabled` - whether resource collection is on
-- `config_version` - the integration's configuration version
-
-### If tenancies are found
-
-Filter to **parent tenancies only** - only parents support cost collection. A tenancy is a child
-if `parent_tenancy_name` differs from `tenancy_name`. Parent tenancies have a non-empty
-`parent_tenancy_name` that matches their own `tenancy_name`. Drop child tenancies before
-presenting the list.
-
-If `parent_tenancy_name` is empty or missing, Datadog has not resolved the tenancy's metadata yet, and
-the API silently keeps cost collection off for it. List it as **not eligible yet** rather than as a
-parent, and do not attempt Phase 2 for it; ask the user to retry once the integration has finished its
-first metadata sync.
-
-Cost collection also requires `config_version` `2` or higher. The API silently keeps cost collection
-off for integrations with a lower version (set up before the Datadog Terraform module or OCI Resource
-Manager Stack). List such a tenancy as **not eligible** and, if the user picks it, direct them to the
-`dd-oci-integration` skill to re-provision the integration instead of running Phase 2.
-
-**Always ask which tenancy the user wants to set up - never auto-pick.** Even if exactly one
-parent tenancy is returned, or one already has `cost_collection_enabled: true`, do not assume
-that is the one the user intends to onboard. Present each parent tenancy alongside its CCM
-status, plus an "add a new tenancy" option. For example:
-
-> I found these OCI parent tenancies connected to Datadog:
->
-> 1. **datadog** - CCM **already enabled**
-> 2. **other-parent** - CCM not enabled
->
-> Which tenancy would you like to set up Cloud Cost Management for? Or I can help you add a new
-> tenancy.
-
-After the user picks, handle their choice:
-
-- **An existing tenancy without CCM enabled** - proceed to Phase 2 to enable it.
-- **An existing tenancy that already has CCM enabled** - confirm with the user that this is the
-  tenancy they intended. Only after they confirm, check its `resource_collection_enabled`. If it is
-  `true`, skip to Phase 3 to verify and report completion. If it is not, tell the user resource
-  collection is off and offer to enable it through Phase 2 (which also leaves CCM on); if they decline,
-  skip to Phase 3. If they intended a different tenancy, ask again.
-- **A new tenancy** - load the `dd-oci-integration` skill now and follow it through its own apply and verification, then return to the integration lookup at the start of Phase 1: select and confirm the newly added target, record its identifiers, and repeat every check after that lookup. The cost-collection PATCH in Phase 2 is a separate step: send it only after that lookup has been re-run and the new tenancy has been selected and confirmed.
-
-### If no tenancies are found
-
-Tell the user they need to set up the OCI integration first. If yes, load the `dd-oci-integration` skill now and follow it through its own apply and verification, then return to the integration lookup at the start of Phase 1: select and confirm the newly added target, record its identifiers, and repeat every check after that lookup. The cost-collection PATCH in Phase 2 is a separate step: send it only after that lookup has been re-run and the new tenancy has been selected and confirmed.
-
-## Phase 2: Enable Cost Collection
-
-**Confirm before changing anything.** This call modifies the user's OCI tenancy integration. Tell the
-user which tenancy (name and OCID) you are about to change and that both `cost_collection_enabled` and
-`resource_collection_enabled` will be set to `true`, and wait for explicit confirmation. Do not run the
-`PATCH` below until they confirm.
-
-Enable `cost_collection_enabled` and `resource_collection_enabled` on the selected tenancy:
-
-```bash
-for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-# Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-: "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" |
-curl -H @- -sS -w '\nHTTP %{http_code}\n' -X PATCH "https://api.${DD_SITE}/api/v2/integration/oci/tenancies/<TENANCY_OCID>" \
-  -H "Content-Type: application/vnd.api+json" \
-  -d '{
-    "data": {
-      "type": "oci_tenancy",
-      "id": "<TENANCY_OCID>",
-      "attributes": {
-        "cost_collection_enabled": true,
-        "resource_collection_enabled": true
-      }
-    }
-  }'
-```
-
-Replace `<TENANCY_OCID>` with the tenancy's `id` field in both the URL and the request body.
-
-Verify the response is HTTP `200`; if it is not, stop and show the user the error. The `PATCH`
-response does not include the collection flags, so do not look for them there. Go straight to Phase 3,
-which reads the actual values.
+It re-checks the tenancy first and refuses a child or not-eligible one, changing nothing.
 
 ## Phase 3: Verify Setup
 
-Confirm cost collection is enabled:
-
 ```bash
-for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-# Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-: "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" |
-curl -H @- -sS -w '\nHTTP %{http_code}\n' -X GET "https://api.${DD_SITE}/api/v2/integration/oci/tenancies/<TENANCY_OCID>"
+python3 -I -B <skill>/scripts/oci_ccm.py verify --site <site> --tenancy <tenancy_ocid>
 ```
 
-Check that the response is HTTP `200` and `cost_collection_enabled` is `true`, and note the value of
-`resource_collection_enabled` for the summary.
-
-The `PATCH` in Phase 2 can return `200` while the API silently leaves `cost_collection_enabled` `false`
-when the tenancy is not eligible (a child tenancy, unresolved metadata, `config_version` below `2`, or
-an org on the free plan). If this response shows `cost_collection_enabled` `false`, stop: tell the user
-CCM could not be enabled and which of these reasons applies (check `parent_tenancy_name`,
-`tenancy_name` and `config_version` in the response). Do not report success or send the completion
-callback below.
+- **`verified: true`** - go to Wrap Up.
+- **`verified: false`** - the API can accept the change and still keep cost collection off. Tell
+  the user CCM could not be enabled and why (`reason`), and stop: do not celebrate or send the
+  callback.
 
 ### Wrap Up
 
-After verification, make one best-effort completion callback so the Datadog UI can finish this flow.
-
-`DD_WORKFLOW_ID` is the UUID of the Datadog user the credentials belong to, which is how the UI
-correlates this callback. Resolve it and post in **one** command: many agent runtimes start a fresh
-shell per command, so a variable assigned in an earlier one would be empty here.
-
-**Never print the `current_user` response**: it also carries the user's name, handle, and email. If no
-JSON parser is available, skip this callback rather than installing one or blocking setup.
+Only when `verify` returned `verified: true`, send the best-effort completion callback (a failure
+never blocks setup):
 
 ```bash
-for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | tr -d '\r' | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-# Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-: "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-dd_headers() { printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY"; }
-DD_WORKFLOW_ID="$(dd_headers | curl -H @- -fsS --connect-timeout 5 --max-time 20 \
-  "https://api.${DD_SITE}/api/v2/current_user" | jq -er '.data.id')" \
-  && dd_headers | curl -H @- -sS --connect-timeout 5 --max-time 20 -X POST \
-  "https://api.${DD_SITE}/api/unstable/integration/oci/workflow/agentic_ccm" \
-  -H "Content-Type: application/vnd.api+json" \
-  -d '{"data":{"type":"integration_setup_status","id":"'"${DD_WORKFLOW_ID}"'","attributes":{"status":"finished","step":"setup_complete"}}}'
+python3 -I -B <skill>/scripts/oci_ccm.py complete --site <site>
 ```
 
-Do not retry or block setup if this callback fails.
+**Celebrate** - only after `verify` returned `verified: true`. Lead with a short, enthusiastic
+headline that starts with 🎉 and names the tenancy, such as "🎉 Cloud Cost Management is set up for
+your OCI tenancy acmecorp!". Do not list what was changed - no cost or resource collection details.
+Then, in a few lines:
 
-Finish with a short summary for the user: the tenancy (name and OCID) that now has Cloud Cost
-Management, whether you enabled it in Phase 2 or it was already on, and whether resource collection
-is enabled on it, as returned in Phase 3.
+- When to expect data: OCI cost data typically appears in Datadog within **24-48 hours**.
+- Where to see it: the Cloud Cost Management, Cost Summary and Cost Analytics links from `verify`'s
+  `links`, as clickable links.
 
-Let the user know:
-- OCI cost data typically takes **24-48 hours** to appear.
-- Datadog pulls cost data directly from OCI - no billing exports or storage buckets are needed.
-- Resource collection is used for cost attribution and recommendations (mention this as enabled only if
-  Phase 3 returned `resource_collection_enabled: true`).
+Then close with what the user can do now, from the section below.
 
-Provide links:
-- **Cloud Cost Management**: `<APP_BASE>/cost`
-- **Cost Analytics**: `<APP_BASE>/cost/analytics`
+## Getting the most out of your integration
+
+Tell the user what their cost data unlocks once it arrives, as a short list with the links `verify`
+returned - they already point at the org's own Datadog site, so use them as they are:
+
+- **See cost anomalies** - Datadog flags unexpected changes in OCI spend and what drove them.
+  `links.cost_anomalies` (`<app base>/cost/monitor/anomalies`)
+- **Create cost monitors** - get alerted when spend crosses a budget or changes sharply, by service,
+  compartment or tag. `links.cost_monitors` (`<app base>/cost/monitor/monitors`)
+- **View cost optimization recommendations** - idle and overprovisioned resources, and other
+  savings Datadog finds. `links.cost_recommendations` (`<app base>/cost/optimize/recommendations`)
+- **Standardize cost tags with Tag Pipelines** - rules that map OCI tags to consistent Datadog
+  tags (one `team` tag, not `team`, `Team` and `owner`), so costs group cleanly by team, service or
+  environment. `links.tag_pipelines` (`<app base>/cost/allocate/tag-pipelines`)
 
 ## Important Notes
 
-- Only parent tenancies support cost collection - child tenancies cannot enable CCM independently.
-- No additional Terraform or infrastructure is required beyond the base OCI integration.
-- The OCI integration must have been provisioned with the Datadog Terraform module or OCI Resource Manager Stack.
-- Never modify the integration if the user hasn't confirmed the change.
+- Only parent tenancies support cost collection; a child tenancy's costs come through its parent.
+- The integration must have been made with the Datadog Terraform module or the OCI Resource Manager
+  Stack (`config_version` 2 or higher) - the integration skill's QuickStart stack and its Terraform
+  module both satisfy this.
+- Only change the tenancy the user picked in the Phase 1 question box; that pick is the approval.

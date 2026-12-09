@@ -1,7 +1,8 @@
 # CCM for AWS Terraform sections
 
-The HCL sections that Phase 3 of `SKILL.md` assembles. Pick which ones to emit with the Scenario Matrix
-in `SKILL.md`, and substitute the placeholders collected in Phases 1 and 2:
+The HCL sections that `scripts/aws_ccm.py render` assembles in Phase 3 of `SKILL.md`. Every run
+creates a new bucket and a new report, so render emits Sections 1a, 1b, 3 and 4, then 2a and 5a
+for Legacy CUR or 2b and 5b for CUR 2.0, and substitutes the placeholders collected in Phases 1 and 2:
 
 | Placeholder | Source |
 |---|---|
@@ -10,7 +11,7 @@ in `SKILL.md`, and substitute the placeholders collected in Phases 1 and 2:
 | `<DATADOG_INTEGRATION_ROLE_NAME>` | Phase 1 (`auth_config.role_name`) |
 | `<EXPORT_NAME>`, `<BUCKET_NAME>`, `<EXPORT_PATH_PREFIX>`, `<BUCKET_REGION>` | Phase 2 |
 
-## Section 1a: S3 Bucket (only if creating a new bucket)
+## Section 1a: S3 Bucket
 
 ```hcl
 # S3 bucket for CURs
@@ -20,7 +21,7 @@ resource "aws_s3_bucket" "cur_bucket" {
 }
 ```
 
-## Section 1b: Bucket Policy (new bucket, or existing bucket without the delivery statement)
+## Section 1b: Bucket Policy
 
 Both report services check this policy when the report is created and on every delivery. The first
 statement lets them confirm the bucket is still owned by the account (Legacy CUR needs
@@ -29,9 +30,7 @@ owned by `<AWS_ACCOUNT_ID>`.
 
 When `<BUCKET_REGION>` is not `us-east-1`, add `provider = aws.bucket_region` to the policy resource
 emitted from this section (and to Section 1a), using the bucket-region provider from Phase 3 of
-`SKILL.md`. This holds for a new bucket and an existing one.
-
-If creating a new bucket:
+`SKILL.md`.
 
 ```hcl
 # Bucket policy to allow CUR and BCM Data Exports services to write reports
@@ -73,76 +72,7 @@ resource "aws_s3_bucket_policy" "cur_bucket" {
 }
 ```
 
-If using an existing bucket, first check whether Terraform already manages its policy. The AWS
-provider allows only one policy owner per bucket: with two, each apply overwrites the other's policy, so
-a second `aws_s3_bucket_policy` would add the delivery statement once and then lose it. Phase 3 of
-`SKILL.md` runs this check. If an `aws_s3_bucket_policy` for `<BUCKET_NAME>` already exists in the
-project (or an `aws_s3_bucket` for it still sets the inline `policy` argument), do not emit the
-resource below. Append the delivery statement from the block below to that resource's policy instead
-(as a `statement` block if it is built from an `aws_iam_policy_document`), keeping its existing
-statements, and point the report's `depends_on` (Sections 2a and 2b) at that resource rather than at
-`aws_s3_bucket_policy.cur_bucket`.
-
-Only when nothing in the project manages the policy, use the resource below. It must keep every
-statement the bucket already has: an `aws_s3_bucket_policy` replaces the whole policy. Save the
-policy recorded in Phase 2 as `existing-bucket-policy.json` next to the generated `.tf` file, byte for
-byte. If the bucket had no
-policy, write `{"Statement": []}` to that file. Terraform reads it with `file()` rather than having it
-pasted into the HCL, because a pasted policy is parsed as a template and breaks on IAM policy
-variables such as `${aws:username}`. AWS also allows `Statement` to be a single object instead of an
-array, so the `try(...)` below wraps a lone statement in a list. Show the user the resulting policy
-change in the plan and get their approval, as for any other change.
-
-```hcl
-locals {
-  existing_bucket_policy     = jsondecode(file("${path.module}/existing-bucket-policy.json"))
-  existing_bucket_statements = try([merge(local.existing_bucket_policy.Statement)], local.existing_bucket_policy.Statement)
-}
-
-resource "aws_s3_bucket_policy" "cur_bucket" {
-  bucket = "<BUCKET_NAME>"
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = concat(
-      local.existing_bucket_statements,
-      [
-        {
-          Effect = "Allow"
-          Principal = {
-            Service = [
-              "billingreports.amazonaws.com",
-              "bcm-data-exports.amazonaws.com"
-            ]
-          }
-          Action = [
-            "s3:PutObject",
-            "s3:GetBucketPolicy",
-            "s3:GetBucketAcl"
-          ]
-          Resource = [
-            "arn:aws:s3:::<BUCKET_NAME>",
-            "arn:aws:s3:::<BUCKET_NAME>/*"
-          ]
-          Condition = {
-            StringLike = {
-              "aws:SourceArn" = [
-                "arn:*:cur:*:<AWS_ACCOUNT_ID>:definition/*",
-                "arn:*:bcm-data-exports:*:<AWS_ACCOUNT_ID>:export/*"
-              ]
-              "aws:SourceAccount" = "<AWS_ACCOUNT_ID>"
-            }
-          }
-        }
-      ]
-    )
-  })
-}
-```
-
-## Section 2a: Legacy CUR Definition (only if `<REPORT_TYPE>` is `legacy` and creating a new report)
-
-If creating a new bucket:
+## Section 2a: Legacy CUR Definition (only if `<REPORT_TYPE>` is `legacy`)
 
 ```hcl
 # CUR definition
@@ -164,29 +94,7 @@ resource "aws_cur_report_definition" "datadog_cur" {
 }
 ```
 
-If using an existing bucket (add `depends_on = [aws_s3_bucket_policy.cur_bucket]` when Section 1b is
-emitted for it, or a `depends_on` on the existing policy resource when the statement was added there):
-
-```hcl
-# CUR definition
-
-resource "aws_cur_report_definition" "datadog_cur" {
-  additional_artifacts       = []
-  additional_schema_elements = ["RESOURCES", "SPLIT_COST_ALLOCATION_DATA"]
-  compression                = "Parquet"
-  format                     = "Parquet"
-  refresh_closed_reports     = true
-  report_name                = "<EXPORT_NAME>"
-  report_versioning          = "CREATE_NEW_REPORT"
-  s3_bucket                  = "<BUCKET_NAME>"
-  s3_prefix                  = "<EXPORT_PATH_PREFIX>"
-  s3_region                  = "<BUCKET_REGION>"
-  time_unit                  = "HOURLY"
-  tags                       = {}
-}
-```
-
-## Section 2b: CUR 2.0 Export (only if `<REPORT_TYPE>` is `cur2` and creating a new report)
+## Section 2b: CUR 2.0 Export (only if `<REPORT_TYPE>` is `cur2`)
 
 A CUR 2.0 export is defined like a SQL query: a `SELECT` of columns from the single fixed table
 `COST_AND_USAGE_REPORT`, plus table configurations that toggle groups of columns on or off.
@@ -218,9 +126,7 @@ Set it to the account's primary billing view, as shown below. Never set it to an
 that makes AWS reject `bcm-data-exports:CreateExport` with `AccessDeniedException` even for an
 administrator. `<AWS_ACCOUNT_ID>` in the ARN is the 12-digit AWS account number.
 
-Keep the `depends_on` line whenever Section 1b is emitted. If the delivery statement was added to a
-policy resource the project already had, point `depends_on` at that resource instead. Drop it only when
-using an existing bucket whose policy already allows delivery:
+Keep the `depends_on` line: AWS checks the bucket policy when the export is created.
 
 ```hcl
 # CUR 2.0 export via BCM Data Exports
@@ -274,10 +180,7 @@ verbatim - do not reformat it, wrap it across lines, reorder it, abbreviate it, 
 column (`tags`), separated by a single space. Some column names look like typos but are correct:
 `product_instancesku`, `reservation_reservation_a_r_n`, `savings_plan_savings_plan_a_r_n`.
 
-If you cannot reproduce the list exactly, do not hand-write a shortened version. Instead tell the
-user to create the export in the AWS console under **Data Exports** with the *Standard data export*
-default column selection plus **Include resource IDs**, which produces this same set, and then rerun
-this skill choosing "use an existing report".
+`render` copies it from this file, so never hand-write a shortened version.
 
 **Optional additions from Phase 2, question 1.** Each one flips a table configuration *and* adds its
 columns to the `SELECT` - a table configuration alone exports nothing new, so both edits are needed:
@@ -398,22 +301,6 @@ resource "datadog_aws_cur_config" "aws_cur" {
   report_prefix = "<EXPORT_PATH_PREFIX>"
 
   depends_on = [aws_cur_report_definition.datadog_cur, aws_iam_role_policy_attachment.datadog_cur_access]
-}
-```
-
-If using an existing report:
-
-```hcl
-# Register the CUR config with Datadog
-
-resource "datadog_aws_cur_config" "aws_cur" {
-  account_id    = "<AWS_ACCOUNT_ID>"
-  bucket_name   = "<BUCKET_NAME>"
-  bucket_region = "<BUCKET_REGION>"
-  report_name   = "<EXPORT_NAME>"
-  report_prefix = "<EXPORT_PATH_PREFIX>"
-
-  depends_on = [aws_iam_role_policy_attachment.datadog_cur_access]
 }
 ```
 
