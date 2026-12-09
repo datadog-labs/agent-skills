@@ -1,16 +1,24 @@
 # AWS integration Terraform template
 
-The standalone configuration to emit when the user has no existing Terraform project. When they do,
-take only the resources below the `provider` blocks and add them to what they already have. If the
-project already declares `data "aws_caller_identity" "current"`, keep that one and skip the copy below:
-a second block with the same address is a Terraform error.
+## Contents
+
+- [Placeholders](#placeholders) - the values to substitute before writing the file
+- [Template](#template) - the full standalone HCL configuration
+- [Variants](#variants) - name collisions, specific regions, GovCloud / China, log forwarding
+
+For a **standalone** project, do not emit this by hand: run `scripts/aws.py setup` - it writes the
+same template with every placeholder substituted and refuses to leave one behind. This file is for
+the **existing-project** case: when the user already has Terraform, take only the resources below
+the `provider` blocks and add them to what they already have. If the project already declares
+`data "aws_caller_identity" "current"`, keep that one and skip the copy below: a second block with
+the same address is a Terraform error.
 
 Placeholders to replace before writing the file:
 
 | Placeholder | Source |
 |---|---|
-| `<DD_SITE>` | Phase 0 (`DD_SITE`) |
-| `<DATADOG_TRUSTED_ACCOUNT_ID>` | The trusted-account table in Phase 1, keyed by `DD_SITE` |
+| `<DD_SITE>` | The preflight step (`DD_SITE` from `scripts/aws.py`) |
+| `<DATADOG_TRUSTED_ACCOUNT_ID>` | The trusted-account step: `scripts/aws.py` resolves it from the site and the credentials' ARN partition |
 | `<AWS_ACCOUNT_ID>` | Phase 1 (the user's 12-digit account ID) |
 
 ```hcl
@@ -175,8 +183,8 @@ resource "datadog_integration_aws_account" "datadog_integration" {
 ## Variants
 
 - **Distinct IAM names when the defaults collide.** Policy names derive from the role name:
-  `datadog-aws-integration-role-1119` → `datadog-aws-integration-role-1119-policy-N`. `tf.py gen`
-  applies this automatically via `--role-name`, and `tf.py precheck` resolves default-name collisions
+  `datadog-aws-integration-role-1119` → `datadog-aws-integration-role-1119-policy-N`. `aws.py setup`
+  applies this automatically via `--role-name`, and its precheck step resolves default-name collisions
   by suggesting a verified-free `datadog-aws-integration-role-MMDD` name — don't invent a suffix by
   hand. When embedding these resources in an existing project, keep the same derivation.
 - **Specific regions instead of all.** Replace the `aws_regions` block's `include_all = true` with
@@ -188,8 +196,38 @@ resource "datadog_integration_aws_account" "datadog_integration" {
   whether the monitored AWS account is itself in the GovCloud partition - this file deliberately carries no
   literal for it. Read the value from
   [Datadog's AWS manual setup guide](https://docs.datadoghq.com/integrations/guide/aws-manual-setup/) with
-  the **DATADOG SITE** selector set to the user's site, exactly as the skill's Phase 1 says, and never
-  reuse the commercial id.
-- **Log forwarding.** `logs_config.lambda_forwarder` is intentionally empty. It is filled in by the
-  separate forwarder setup (https://docs.datadoghq.com/logs/guide/forwarder/), which adds the
-  forwarder Lambda's ARN to `lambdas` and the log sources to `sources`.
+  the **DATADOG SITE** selector set to the user's site, exactly as the `trusted-account` subcommand's
+  refusal says, and never reuse the commercial id.
+- **Log forwarding (optional, same onboarding).** With `--enable-log-forwarding`, `generate`
+  writes a second file, `datadog-aws-log-forwarding.tf`, next to `main.tf`, and `main.tf`'s
+  `logs_config` stops being empty:
+
+  ```hcl
+  logs_config {
+    lambda_forwarder {
+      lambdas = [
+        module.datadog_log_forwarder.datadog_forwarder_arn,
+      ]
+      sources = ["cloudtrail", "lambda"]
+    }
+  }
+  ```
+
+  The second file adds, per forwarder region: a region-pinned `provider "aws"` **alias** (copy
+  the default provider's `profile` / auth arguments into it - an alias inherits nothing) with a
+  `data "aws_caller_identity"` precondition against the account literal, the empty
+  `aws_secretsmanager_secret` container `datadog-forwarder-api-key`, and the
+  `DataDog/log-lambda-forwarder-datadog/aws` module wired to it with
+  `create_dd_api_key_secret = false`. The first region keeps the plain names shown here; every
+  further region is suffixed (`datadog_log_forwarder_eu_west_1`) and its ARN joins the `lambdas`
+  list. The Datadog API key value is deliberately absent from the file: after apply,
+  `scripts/aws.py seed-forwarder-key` writes it into the secret out-of-band (a 0600 temp file
+  through `file://`), so neither state nor a saved plan ever holds it.
+
+  **Merging into an existing `logs_config`** (the existing-project case, or an earlier forwarder
+  registration): read the block first - if it already lists `lambdas` or `sources`, merge, never
+  replace; keep every existing ARN and source, add the new forwarder's ARN and the confirmed
+  sources that are missing, and show the user the before and after. Replacing the block would
+  silently unregister a working forwarder. When `check-forwarder` finds a `DatadogForwarder` that
+  already serves the account, the right move is registering its existing ARN here - not generating
+  a module that would collide with it.

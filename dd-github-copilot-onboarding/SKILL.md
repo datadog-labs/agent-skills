@@ -20,6 +20,8 @@ metadata:
 
 # Datadog GitHub Copilot integration
 
+**Estimated time:** < 10 minutes
+
 Connect GitHub Copilot to Datadog in two user-driven moves: the **consent** (the
 OAuth grant) on GitHub's Authorize screen for the Datadog Copilot app, then Datadog writing
 the account when GitHub redirects back. Once connected, Copilot usage and

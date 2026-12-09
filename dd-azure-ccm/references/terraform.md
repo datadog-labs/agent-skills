@@ -1,36 +1,47 @@
-# Azure Cloud Cost Management Terraform template
+# Azure Cloud Cost Management Terraform sections
 
-The HCL for Phase 3 of `SKILL.md`. Emit only the sections that apply to the user's path (the table
-under "Generate Terraform HCL" in `SKILL.md` says which), and split them across two files as described
-in "Apply Terraform in Two Phases": Sections 1-4 in `azure-ccm.tf`, Section 5 in
-`datadog-ccm-config.tf`. When the user already has a Terraform project, add these resources to it and
-reuse the providers already there.
+The HCL that `scripts/azure_ccm.py render` assembles in Phase 3 of `SKILL.md`. Every run creates a new
+resource group, storage account, container and both cost exports. The Datadog registration (Section 5)
+goes in its own file and is applied second, after `configure-exports` has set the exports up the way
+Datadog requires:
 
-Placeholders to replace before writing the files:
+- `render --phase infra` writes Sections 0, 1, 3 and 4 to `datadog-azure-ccm.tf`, plus whichever
+  provider sections the Terraform directory does not already define.
+- `render --phase config` adds Section 5 in `datadog-azure-ccm-config.tf`.
+
+Placeholders render substitutes:
 
 | Placeholder | Source |
 |---|---|
-| `<STORAGE_ACCOUNT_NAME>`, `<CONTAINER_NAME>`, `<STORAGE_RESOURCE_GROUP>`, `<LOCATION>` | Phase 2 - Storage Configuration |
-| `<STORAGE_SUBSCRIPTION_ID>` | Phase 2 - Storage Configuration, used in the `azurerm` provider block in `SKILL.md` |
-| `<COST_RESOURCE_GROUP>` | Phase 2 - Scope Details, the Resource Group scope (not the storage resource group) |
-| `<SCOPE>` | Phase 2 - `billing_account`, `subscription` or `resource_group` |
-| `<SCOPE_ID_FIELD>`, `<SCOPE_ID_VALUE>`, `<SCOPE_VALUE>` | Phase 2 - scope details, formatted as shown in Sections 3 and 5 |
-| `<BILLING_ACCOUNT_ID>`, `<SUBSCRIPTION_ID>` | Phase 2 - scope details |
-| `<ACTUAL_EXPORT_NAME>`, `<ACTUAL_EXPORT_PATH>`, `<AMORTIZED_EXPORT_NAME>`, `<AMORTIZED_EXPORT_PATH>` | Phase 2 - Export Configuration. Each path is independent of its export's name: when the user accepts the default paths, use `dd-actual-exports` and `dd-amortized-exports` even if the exports are renamed |
-| `<CURRENT_DATE_MIDNIGHT_UTC>` | Today's date in `YYYY-MM-DDT00:00:00Z` format |
-| `<CONTAINER_ID_REF>` | `local.ccm_storage_container_id` if creating new storage (defined in Section 1), `local.storage_container_id` if using existing |
-| `<TENANT_ID>` | Phase 1 - the selected integration's `tenant_name` |
-| `<CLIENT_ID>`, `<EXISTING_CLIENT_ID>` | Phase 1 - the selected integration's `client_id` |
+| `<TENANT_ID>`, `<CLIENT_ID>` | The selected integration's `tenant_name` and `client_id` |
+| `<STORAGE_SUBSCRIPTION_ID>` | The subscription that holds the new resource group and storage account |
+| `<RESOURCE_GROUP>`, `<STORAGE_ACCOUNT_NAME>`, `<CONTAINER_NAME>`, `<LOCATION>` | From `names` |
+| `<SCOPE>` | `billing_account`, `subscription` or `resource_group` |
+| `<SCOPE_ID_FIELD>`, `<SCOPE_ID_VALUE>`, `<SCOPE_VALUE>` | The cost scope, formatted per scope type |
+| `<COST_READER_SCOPE>` | `/subscriptions/<subscription>` for Subscription and Resource Group scopes |
+| `<ACTUAL_EXPORT_NAME>`, `<ACTUAL_EXPORT_PATH>`, `<AMORTIZED_EXPORT_NAME>`, `<AMORTIZED_EXPORT_PATH>` | From `names` |
+| `<START_DATE>` | Today, `YYYY-MM-DDT00:00:00Z` |
+| `<DD_SITE>` | The Datadog site preflight confirmed |
 
-Build the configuration from the following sections.
+`render` rejects any value that could end a quoted HCL string or start a template, and checks each
+against its Azure format first.
 
-**Section 1: Storage Account and Container** (only if creating new)
+## Section 0: Resource Group
+
+```hcl
+resource "azurerm_resource_group" "ccm" {
+  name     = "<RESOURCE_GROUP>"
+  location = "<LOCATION>"
+}
+```
+
+## Section 1: Storage Account and Container
 
 ```hcl
 resource "azurerm_storage_account" "ccm_storage_account" {
   name                            = "<STORAGE_ACCOUNT_NAME>"
-  resource_group_name             = "<STORAGE_RESOURCE_GROUP>"
-  location                        = "<LOCATION>"
+  resource_group_name             = azurerm_resource_group.ccm.name
+  location                        = azurerm_resource_group.ccm.location
   account_tier                    = "Standard"
   account_replication_type        = "LRS"
   allow_nested_items_to_be_public = false
@@ -48,48 +59,27 @@ locals {
 ```
 
 The container uses `storage_account_id` (AzureRM 4.9.0+; `storage_account_name` was removed in 5.x).
-The container's Resource Manager ID is built explicitly in `local.ccm_storage_container_id` so it does
-not depend on the `resource_manager_id` attribute (removed in 5.x) or on the format of `id`, which
-differs between 4.x and 5.x.
+Its Resource Manager ID is built in `local.ccm_storage_container_id` so it does not depend on
+`resource_manager_id` (removed in 5.x) or on the format of `id`, which differs between 4.x and 5.x.
 
-**Section 2: Existing Storage Reference** (only if using existing)
+## Section 3: Cost Exports
 
-```hcl
-data "azurerm_storage_account" "existing" {
-  name                = "<STORAGE_ACCOUNT_NAME>"
-  resource_group_name = "<STORAGE_RESOURCE_GROUP>"
-}
-
-locals {
-  storage_container_id = "${data.azurerm_storage_account.existing.id}/blobServices/default/containers/<CONTAINER_NAME>"
-}
-```
-
-**Section 3: Cost Exports** (only if creating new exports)
-
-The resource type depends on the scope:
-- Billing Account: `azurerm_billing_account_cost_management_export`
-- Subscription: `azurerm_subscription_cost_management_export`
-- Resource Group: `azurerm_resource_group_cost_management_export`
-
-The scope ID field also depends on the scope:
-- Billing Account: `billing_account_id = "/providers/Microsoft.Billing/billingAccounts/<BILLING_ACCOUNT_ID>"`
-- Subscription: `subscription_id = "/subscriptions/<SUBSCRIPTION_ID>"`
-- Resource Group: `resource_group_id = "/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<COST_RESOURCE_GROUP>"`
-
-Generate two exports - one for actual cost, one for amortized. `root_folder_path` comes from `<ACTUAL_EXPORT_PATH>` / `<AMORTIZED_EXPORT_PATH>`, never from the export name (defaults `dd-actual-exports` and `dd-amortized-exports`):
+One for actual cost, one for amortized. `render` sets the resource type and scope field for the scope:
+`azurerm_billing_account_cost_management_export` / `billing_account_id`,
+`azurerm_subscription_cost_management_export` / `subscription_id`, or
+`azurerm_resource_group_cost_management_export` / `resource_group_id`.
 
 ```hcl
 resource "azurerm_<SCOPE>_cost_management_export" "actual_cost" {
   name                         = "<ACTUAL_EXPORT_NAME>"
   <SCOPE_ID_FIELD>             = "<SCOPE_ID_VALUE>"
   recurrence_type              = "Daily"
-  recurrence_period_start_date = "<CURRENT_DATE_MIDNIGHT_UTC>"
+  recurrence_period_start_date = "<START_DATE>"
   recurrence_period_end_date   = "2124-01-01T00:00:00Z"
 
   export_data_storage_location {
-    container_id     = <CONTAINER_ID_REF>
-    root_folder_path = "/<ACTUAL_EXPORT_PATH>"
+    container_id     = local.ccm_storage_container_id
+    root_folder_path = "<ACTUAL_EXPORT_PATH>"
   }
 
   export_data_options {
@@ -106,12 +96,12 @@ resource "azurerm_<SCOPE>_cost_management_export" "amortized_cost" {
   name                         = "<AMORTIZED_EXPORT_NAME>"
   <SCOPE_ID_FIELD>             = "<SCOPE_ID_VALUE>"
   recurrence_type              = "Daily"
-  recurrence_period_start_date = "<CURRENT_DATE_MIDNIGHT_UTC>"
+  recurrence_period_start_date = "<START_DATE>"
   recurrence_period_end_date   = "2124-01-01T00:00:00Z"
 
   export_data_storage_location {
-    container_id     = <CONTAINER_ID_REF>
-    root_folder_path = "/<AMORTIZED_EXPORT_PATH>"
+    container_id     = local.ccm_storage_container_id
+    root_folder_path = "<AMORTIZED_EXPORT_PATH>"
   }
 
   export_data_options {
@@ -125,13 +115,11 @@ resource "azurerm_<SCOPE>_cost_management_export" "amortized_cost" {
 }
 ```
 
-Replace `<CONTAINER_ID_REF>` with:
-- `local.ccm_storage_container_id` if creating new
-- `local.storage_container_id` if using existing
+`ignore_changes = all` keeps Terraform from undoing what `configure-exports` sets afterwards through
+the Exports REST API - file partitioning, `CreateNewReport`, CSV and data version `2021-10-01`, which
+Datadog requires and the `azurerm` export resources cannot set.
 
-Replace `<CURRENT_DATE_MIDNIGHT_UTC>` with today's date in `YYYY-MM-DDT00:00:00Z` format.
-
-**Section 4: Role Assignments** (always included)
+## Section 4: Role Assignments
 
 ```hcl
 data "azuread_service_principal" "datadog" {
@@ -139,135 +127,110 @@ data "azuread_service_principal" "datadog" {
 }
 
 resource "azurerm_role_assignment" "datadog_storage_reader" {
-  scope                = <CONTAINER_ID_REF>
+  scope                = local.ccm_storage_container_id
   role_definition_name = "Storage Blob Data Reader"
   principal_id         = data.azuread_service_principal.datadog.object_id
 }
 ```
 
-For **Subscription** and **Resource Group** scopes, also add:
+For Subscription and Resource Group scopes, `render` also adds:
 
 ```hcl
 resource "azurerm_role_assignment" "datadog_cost_reader" {
-  scope                = "/subscriptions/<SUBSCRIPTION_ID>"
+  scope                = "<COST_READER_SCOPE>"
   role_definition_name = "Cost Management Reader"
   principal_id         = data.azuread_service_principal.datadog.object_id
 }
 ```
 
-This is **not needed** for Billing Account scope.
+It is not needed for Billing Account scope.
 
-**Section 5: Datadog Azure UC Config** (always included)
+## Section 5: Datadog Azure UC Config
 
-The `scope` value depends on the scope type:
-- Billing Account: `"/providers/Microsoft.Billing/billingAccounts/<BILLING_ACCOUNT_ID>"`
-- Subscription: `"/subscriptions/<SUBSCRIPTION_ID>"`
-- Resource Group: `"/subscriptions/<SUBSCRIPTION_ID>/resourceGroups/<COST_RESOURCE_GROUP>"`
-
-Declare `depends_on` referencing the role assignments and exports so Terraform has an explicit
-ordering. On the second apply those resources already exist in state, so this just makes the
-dependency graph explicit and keeps the config honest if someone ever collapses the flow into a
-single apply.
-
-| Scope | depends_on contents |
-|---|---|
-| Billing Account | `datadog_storage_reader`, actual + amortized exports (omit `datadog_cost_reader` - not used) |
-| Subscription | `datadog_storage_reader`, `datadog_cost_reader`, actual + amortized exports |
-| Resource Group | `datadog_storage_reader`, `datadog_cost_reader`, actual + amortized exports |
-
-For the existing-exports case, drop the export references and keep just the role assignments.
-
-Each bill config's `export_path` must match the `root_folder_path` of the export it names, not the export name. Pick the variant that matches the path the user is on. The `client_id`, `storage_account`, and `storage_container` fields are written DIFFERENTLY for the resource-reference case (unquoted) vs the literal case (quoted) - do not mix the two.
-
-**Variant A - New storage (Section 1), and `azuread_application.datadog_app` is declared in this root module:** all three are HCL resource references, written unquoted. If that resource is not in the current module, use Variant B.
+`client_id` is the selected integration's literal client ID, so the registration names the same app
+registration whose service principal the role assignments grant.
 
 ```hcl
 resource "datadog_azure_uc_config" "azure_uc_config" {
   account_id = "<TENANT_ID>"
-  client_id  = azuread_application.datadog_app.client_id
+  client_id  = "<CLIENT_ID>"
   scope      = "<SCOPE_VALUE>"
 
   actual_bill_config {
     export_name       = "<ACTUAL_EXPORT_NAME>"
-    export_path       = "/<ACTUAL_EXPORT_PATH>"
+    export_path       = "<ACTUAL_EXPORT_PATH>"
     storage_account   = azurerm_storage_account.ccm_storage_account.name
     storage_container = azurerm_storage_container.ccm_storage_container.name
   }
 
   amortized_bill_config {
     export_name       = "<AMORTIZED_EXPORT_NAME>"
-    export_path       = "/<AMORTIZED_EXPORT_PATH>"
+    export_path       = "<AMORTIZED_EXPORT_PATH>"
     storage_account   = azurerm_storage_account.ccm_storage_account.name
     storage_container = azurerm_storage_container.ccm_storage_container.name
   }
 
   depends_on = [
     azurerm_role_assignment.datadog_storage_reader,
-    # azurerm_role_assignment.datadog_cost_reader,  # omit for Billing Account scope
     azurerm_<SCOPE>_cost_management_export.actual_cost,
     azurerm_<SCOPE>_cost_management_export.amortized_cost,
   ]
 }
 ```
 
-**Variant B - Existing integration + new storage (Section 1):** storage fields are still HCL references (storage was created in this apply), but `client_id` is the literal client_id of the user's existing Datadog Azure app registration. Fetch it via `GET /api/v1/integration/azure` and inline as a quoted string.
+For Subscription and Resource Group scopes, `render` adds `azurerm_role_assignment.datadog_cost_reader`
+to `depends_on`.
+
+## Section providers: Required providers
+
+Emitted only when the directory has no `required_providers` block.
 
 ```hcl
-resource "datadog_azure_uc_config" "azure_uc_config" {
-  account_id = "<TENANT_ID>"
-  client_id  = "<EXISTING_CLIENT_ID>"
-  scope      = "<SCOPE_VALUE>"
-
-  actual_bill_config {
-    export_name       = "<ACTUAL_EXPORT_NAME>"
-    export_path       = "/<ACTUAL_EXPORT_PATH>"
-    storage_account   = azurerm_storage_account.ccm_storage_account.name
-    storage_container = azurerm_storage_container.ccm_storage_container.name
+terraform {
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = ">= 4.9.0, < 6.0.0"
+    }
+    azuread = {
+      source = "hashicorp/azuread"
+    }
+    datadog = {
+      source = "DataDog/datadog"
+    }
   }
-
-  amortized_bill_config {
-    export_name       = "<AMORTIZED_EXPORT_NAME>"
-    export_path       = "/<AMORTIZED_EXPORT_PATH>"
-    storage_account   = azurerm_storage_account.ccm_storage_account.name
-    storage_container = azurerm_storage_container.ccm_storage_container.name
-  }
-
-  depends_on = [
-    azurerm_role_assignment.datadog_storage_reader,
-    # azurerm_role_assignment.datadog_cost_reader,  # omit for Billing Account scope
-    azurerm_<SCOPE>_cost_management_export.actual_cost,
-    azurerm_<SCOPE>_cost_management_export.amortized_cost,
-  ]
 }
 ```
 
-**Variant C - Existing integration + existing storage (Section 2):** `client_id` is the literal existing value as in Variant B; `storage_account` is the data-source `.name` (HCL reference, unquoted); `storage_container` is the literal container name string the user provided.
+## Section azurerm: AzureRM provider
+
+Bound to the selected tenant and the storage subscription, so Terraform never acts on whatever the
+active `az` session points at. It authenticates with the Azure CLI session `scripts/azure-setup.sh`
+checks.
 
 ```hcl
-resource "datadog_azure_uc_config" "azure_uc_config" {
-  account_id = "<TENANT_ID>"
-  client_id  = "<EXISTING_CLIENT_ID>"
-  scope      = "<SCOPE_VALUE>"
+provider "azurerm" {
+  features {}
+  subscription_id = "<STORAGE_SUBSCRIPTION_ID>"
+  tenant_id       = "<TENANT_ID>"
+}
+```
 
-  actual_bill_config {
-    export_name       = "<ACTUAL_EXPORT_NAME>"
-    export_path       = "/<ACTUAL_EXPORT_PATH>"
-    storage_account   = data.azurerm_storage_account.existing.name
-    storage_container = "<CONTAINER_NAME>"
-  }
+## Section azuread: AzureAD provider
 
-  amortized_bill_config {
-    export_name       = "<AMORTIZED_EXPORT_NAME>"
-    export_path       = "/<AMORTIZED_EXPORT_PATH>"
-    storage_account   = data.azurerm_storage_account.existing.name
-    storage_container = "<CONTAINER_NAME>"
-  }
+```hcl
+provider "azuread" {
+  tenant_id = "<TENANT_ID>"
+}
+```
 
-  depends_on = [
-    azurerm_role_assignment.datadog_storage_reader,
-    # azurerm_role_assignment.datadog_cost_reader,  # omit for Billing Account scope
-    azurerm_<SCOPE>_cost_management_export.actual_cost,
-    azurerm_<SCOPE>_cost_management_export.amortized_cost,
-  ]
+## Section datadog: Datadog provider
+
+The provider does not read `DD_SITE`; without `api_url` it defaults to US1. The keys stay out of the
+block: the provider reads `DD_API_KEY` / `DD_APP_KEY` from the environment.
+
+```hcl
+provider "datadog" {
+  api_url = "https://api.<DD_SITE>/"
 }
 ```

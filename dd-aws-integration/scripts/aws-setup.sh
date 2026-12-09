@@ -142,6 +142,89 @@ if ! aws_login_supported; then
 fi
 command -v python3 >/dev/null 2>&1 || { fail "python3 is required to bound browser sign-in to $LOGIN_TIMEOUT seconds"; exit 5; }
 
+# A profile already holding a login_session makes `aws login` ask y/n before overwriting it,
+# and a non-interactive shell answers that prompt with EOF — the sign-in dies with nothing
+# written. This far in, that profile's credentials have already failed verification, so the
+# session the key names is stale by definition: drop the key (the CLI has no
+# `configure unset`) and let the fresh sign-in write the session the browser actually holds.
+# The dropped lines are saved and put back if the sign-in does not succeed — otherwise the
+# retry advertised below would hit the "no working credentials" check and exit 2 instead of
+# starting another browser attempt.
+CONFIG_FILE="${AWS_CONFIG_FILE:-$HOME/.aws/config}"
+SESSION_LINES="$(python3 - <<'PY_BACKUP'
+import os
+import tempfile
+fd, path = tempfile.mkstemp(prefix="aws-setup-login-session.")
+os.close(fd)
+print(path)
+PY_BACKUP
+)"
+trap 'python3 -c "import os,sys; os.path.exists(sys.argv[1]) and os.unlink(sys.argv[1])" "$SESSION_LINES"' EXIT
+restore_login_session() { # put the dropped key back so the advertised retry can run
+  python3 - "$PROFILE" "$CONFIG_FILE" "$SESSION_LINES" <<'PY' || true
+import re
+import sys
+from pathlib import Path
+
+profile, path, saved = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
+if not saved.is_file() or not path.is_file():
+    sys.exit(0)
+lines = [line for line in saved.read_text().splitlines() if line.strip()]
+if not lines:
+    sys.exit(0)
+header = "[default]" if profile == "default" else "[profile %s]" % profile
+existing = []
+inside = False
+for line in path.read_text().splitlines():
+    stripped = line.strip()
+    if stripped.startswith("["):
+        inside = stripped == header
+    elif inside and re.match(r"login_session\s*=", stripped):
+        existing.append(line)
+if existing:
+    sys.exit(0)  # a fresher session key was written; keep it, do not duplicate
+out, done = [], False
+for line in path.read_text().splitlines():
+    stripped = line.strip()
+    out.append(line)
+    if stripped == header and not done:
+        out.extend(lines)  # the drop removed the key; put it back at the top of its section
+        done = True
+if done:
+    path.write_text("\n".join(out) + "\n")
+PY
+}
+if ! python3 - "$PROFILE" "$CONFIG_FILE" "$SESSION_LINES" <<'PY'
+import os
+import re
+import sys
+from pathlib import Path
+
+profile, path, saved = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
+if not path.is_file():
+    sys.exit(0)
+header = "[default]" if profile == "default" else "[profile %s]" % profile
+lines = path.read_text().splitlines()
+kept, removed, inside = [], [], False
+for line in lines:
+    stripped = line.strip()
+    if stripped.startswith("["):
+        inside = stripped == header
+        kept.append(line)
+    elif inside and re.match(r"login_session\s*=", stripped):
+        removed.append(line)
+    else:
+        kept.append(line)
+path.write_text("\n".join(kept) + "\n")
+if removed:
+    fd = os.open(saved, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        handle.write("\n".join(removed) + "\n")
+PY
+then
+  log "could not drop the stale login_session from $CONFIG_FILE — the sign-in may ask to overwrite the profile"
+fi
+
 # 60-second timeout (room for a password plus MFA; AWS_LOGIN_TIMEOUT overrides it): the OAuth
 # callback can silently never arrive — e.g. when the browser
 # runs on another device (SSH/remote-desktop setups), or when the sign-in detours through
@@ -170,8 +253,10 @@ if [ "$rc" -eq 124 ]; then
   if [ -n "$ACCOUNT" ]; then printf ' --account %q' "$ACCOUNT"; fi
   printf '\n'
   printf 'The browser session cookie makes the retry OAuth callback land without another prompt.\n'
+  restore_login_session
   exit 6
 fi
 
+restore_login_session
 fail "'aws login' failed (exit $rc) — no credentials were written"
 exit 2

@@ -21,13 +21,20 @@ The main skills are listed here. The [Install](#install) section lists every ski
 | **dd-apps** | Build Datadog Apps — scaffold, run locally, upload, publish, CI/CD, DDSQL data access |
 | **dd-product-recommender** | Recommend the right Datadog products for a codebase and/or goal (recommendation only) |
 | **dd-profiler-setup** | Set up Datadog Continuous Profiler for a service — Java, Python, Go, Ruby, Node.js, .NET, PHP |
+| **dd-instrument-aap** | Turn on Datadog App and API Protection (AppSec) in a service's tracer (Python, Node.js, Java, Go, Ruby, .NET, PHP) or at an Envoy, HAProxy or NGINX proxy — Remote Configuration when no code change is needed |
 | **dd-instrument-error-tracking** | Turn on Datadog Error Tracking for browser apps running the RUM Browser SDK — event processing switch, framework error hooks (React, Next.js, Vue, Angular, SvelteKit) |
 | **dd-instrument-llmo** | Instrument Python & Node.js/Next.js AI backends with Datadog LLM Observability — SDK init, agent/workflow spans, RUM↔LLMO session linking |
 | **dd-instrument-product-analytics** | Turn on Datadog Product Analytics for browser apps running the RUM Browser SDK — application switch, `setUser` identity, click collection |
-| **dd-instrument-rum** | Instrument browser apps with Datadog Browser RUM — React, Next.js, Angular, Vue, Nuxt, Svelte, vanilla |
+| **dd-instrument-rum** | Instrument web and React Native apps with Datadog RUM — React, Next.js, Angular, Vue, Nuxt, Svelte, vanilla, React Native, Expo; creates the RUM application or turns RUM on |
+| **dd-instrument-lambda** | Instrument AWS Lambda functions with Datadog Serverless Monitoring — Serverless Framework, AWS SAM, AWS CDK, Terraform, SST, or datadog-ci |
+| **dd-instrument-cloud-run** | Instrument Google Cloud Run services, functions, and jobs with Datadog Serverless Monitoring — Terraform, service YAML, gcloud or source deploys, In-Container, or datadog-ci |
+| **dd-instrument-azure-serverless** | Instrument Azure Functions, App Service, and Container Apps with Datadog Serverless Monitoring — Terraform, Bicep/ARM, datadog-ci, In-Container, or the Functions compatibility layer |
 | **dd-git-tagging** | Tag a service's traces with its Git commit and repository URL, the telemetry half of source code integration — any tracer language, agentless or through an Agent |
 | **dd-instrument-shipdog** | ShipDog backend setup for Python and Node.js — agentless traces and logs, Live Debugger, and a verifying logpoint |
+| **dd-instrument-sourcemaps** | Configure frontend JavaScript/TypeScript source map upload to Datadog using Debug IDs — Vite, webpack, Rspack, Rollup, esbuild plugins, and Next.js/Turbopack via datadog-ci |
+| **dd-agent-install-ecs** | Add the Datadog Agent to an Amazon ECS service on Fargate or EC2 — task-definition edits in Terraform, CDK, CloudFormation or JSON, with metrics, logs and APM; never deploys |
 | **dd-instrument-test-optimization** | Set up Datadog Test Optimization in CI pipelines — auto-instrumentation for GitHub Actions, GitLab, CircleCI; manual tracers; container forwarding; JUnit XML |
+| **dd-instrument-code-coverage** | Upload coverage reports to Datadog Code Coverage — one upload step in GitHub Actions, GitLab CI or Azure Pipelines, or an existing Test Optimization setup |
 | **dd-anthropic-usage-and-costs-onboarding** | Connect Anthropic to Datadog — Claude usage (org-wide on the Platform plan, per-user on Enterprise) and costs in Cloud Cost Management |
 | **dd-github-onboarding** | Connect GitHub via the Datadog GitHub App — source code in stack traces, pull-request comments |
 | **dd-github-copilot-onboarding** | Connect GitHub Copilot to Datadog — usage and license metrics for the orgs you own |
@@ -94,6 +101,11 @@ npx skills add datadog-labs/agent-skills \
   --skill verify-ssi \
   --skill troubleshoot-ssi \
   --skill onboarding-summary \
+  --skill install-otel \
+  --skill adapt-otel \
+  --skill verify-otel \
+  --skill troubleshoot-otel \
+  --skill onboarding-summary-otel \
   --skill upgrade-browser-sdk-v7 \
   --skill setup-browser-sdk-sourcemaps \
   --skill dd-audit-security-investigation \
@@ -114,6 +126,7 @@ npx skills add datadog-labs/agent-skills \
   --skill k9-ownership-byod-setup \
   --skill dd-account-setup \
   --skill dd-agent-install-docker \
+  --skill dd-agent-install-ecs \
   --skill dd-agent-install-kubernetes \
   --skill dd-agent-install-linux \
   --skill dd-agent-install-macos \
@@ -131,6 +144,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-azure-log-forwarding \
   --skill upgrade-browser-sdk-v5 \
   --skill upgrade-browser-sdk-v6 \
+  --skill dd-coding-agent-mcp \
   --skill dd-confluent-cloud-integration \
   --skill dd-coreweave-agent-fleet-installation-on-clusters \
   --skill dd-coreweave-integration \
@@ -138,21 +152,32 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-gcp-ccm \
   --skill dd-gcp-integration \
   --skill dd-gcp-log-forwarding \
+  --skill dd-instrument-azure-serverless \
+  --skill dd-instrument-cloud-run \
+  --skill dd-integration-manage-check \
   --skill dd-instrument-error-tracking \
+  --skill dd-instrument-aap \
+  --skill dd-git-tagging \
   --skill dd-github-copilot-onboarding \
   --skill dd-github-costs-onboarding \
   --skill dd-github-onboarding \
+  --skill dd-instrument-code-coverage \
+  --skill dd-instrument-lambda \
   --skill dd-instrument-llmo \
   --skill dd-instrument-product-analytics \
   --skill dd-instrument-rum \
+  --skill dd-instrument-shipdog \
+  --skill dd-instrument-sourcemaps \
   --skill dd-instrument-test-optimization \
   --skill dd-ios-sdk \
   --skill dd-ios-sdk-v3-upgrade \
   --skill dd-nebius-agent-fleet-installation-on-clusters \
+  --skill dd-nebius-ccm \
   --skill dd-nebius-integration \
   --skill dd-oci-ccm \
   --skill dd-oci-integration \
   --skill dd-openai-onboarding \
+  --skill dd-optimization-recommendations \
   --skill dd-orchestrator \
   --skill dd-pagerduty-onboarding \
   --skill dd-product-recommender \

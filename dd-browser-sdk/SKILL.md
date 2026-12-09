@@ -23,7 +23,8 @@ RUM, Logs, and Session Replay instrumentation for browser applications.
 | Upgrade from v4 to v5 | `dd-browser-sdk/upgrade-v5` |
 | Upgrade from v5 to v6 | `dd-browser-sdk/upgrade-v6` |
 | Upgrade from v6 to v7 | `dd-browser-sdk/upgrade-v7` |
-| Set up sourcemap upload via the build plugin | `dd-browser-sdk/setup-sourcemaps` |
+| Set up sourcemap upload (Debug IDs, default) | `dd-instrument-sourcemaps` |
+| Set up sourcemap upload (legacy `service`/`version`) | `dd-browser-sdk/setup-sourcemaps` |
 
 ## Routing
 
@@ -39,6 +40,6 @@ RUM, Logs, and Session Replay instrumentation for browser applications.
 
 **Immediately read** `.claude/skills/dd-browser-sdk/upgrade-v7/SKILL.md` — do not proceed from memory.
 
-**Setting up sourcemap upload** (minified stack traces in RUM or Error Tracking, requests to "upload sourcemaps" or "unminify errors", or a project with a vite/webpack/rollup/rspack/esbuild config and no `@datadog/*-plugin` configured):
+**Setting up sourcemap upload** (minified stack traces in RUM or Error Tracking, requests to "upload sourcemaps" or "unminify errors", or a project with a vite/webpack/rollup/rspack/esbuild/Next.js config):
 
-**Immediately read** `.claude/skills/dd-browser-sdk/setup-sourcemaps/SKILL.md` — do not proceed from memory.
+**Immediately read** `.claude/skills/dd-instrument-sourcemaps/SKILL.md` for Debug ID mode (default for Browser SDK `>= 7.6.0`). Only use `.claude/skills/dd-browser-sdk/setup-sourcemaps/SKILL.md` when the user explicitly needs legacy `service`/`releaseVersion`/`minifiedPathPrefix` matching (e.g., Browser SDK `< 7.6.0`).

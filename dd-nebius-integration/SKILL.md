@@ -12,6 +12,8 @@ metadata:
 
 # Datadog Nebius Cloud Integration
 
+**Estimated time:** < 10 minutes
+
 Use `scripts/setup.py` relative to this file. It owns discovery, deterministic
 selection, access checks, credential handling, duplicate prevention,
 one-shot registration, verification, and cleanup. Do not reproduce its Nebius

@@ -2,7 +2,7 @@
 name: troubleshoot-ssi
 description: Diagnose and fix Single Step Instrumentation (SSI) issues on Linux hosts — SSI automatically instruments applications for APM without code changes. Only use if the agent and SSI are configured but traces are missing or instrumentation is not working.
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,linux,ssi,troubleshooting,instrumentation,ld-preload
@@ -115,7 +115,7 @@ Read this before investigating. It gives you the mental model to reason about no
 
 **Known silent failures:**
 - **musl libc (Alpine)** — launcher is glibc-compiled; musl is ABI-incompatible. Linker loads it but injection silently aborts
-- **Existing ddtrace/OTel** — launcher detects user-installed tracer and silently disables itself (`already_instrumented` result class)
+- **Existing ddtrace/OTel** — launcher detects user-installed tracer and silently disables itself (`already_instrumented` result class). For an OpenTelemetry SDK, offer to keep it (the "Adapt applications" section of Datadog's guide for coding agents, https://raw.githubusercontent.com/DataDog/opentelemetry-examples/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md) or to remove it to move to SSI, and let the user choose
 - **Unsupported runtime version** — silently skipped
 - **Process started before SSI was enabled** — `/etc/ld.so.preload` only affects new processes
 - **Static binary / Go** — Go programs link statically and ignore `LD_PRELOAD` entirely
@@ -188,7 +188,7 @@ Before investigating, explicitly state your ranked hypotheses based on triage ou
 |---|---|
 | `pup apm troubleshooting list` shows `result: error`, `result_class: incorrect_installation` | Package directory empty or corrupt — verify files exist under `/opt/datadog-packages/datadog-apm-library-<lang>/`, then use remediation flow |
 | `pup apm troubleshooting list` shows `result: error`, import/load error | Tracer library couldn't be loaded — check runtime version, libc compatibility |
-| `pup apm troubleshooting list` shows `result: abort`, reason `already_instrumented` | Manual ddtrace/OTel already in the app — launcher silently disabled itself |
+| `pup apm troubleshooting list` shows `result: abort`, reason `already_instrumented` | Manual ddtrace/OTel already in the app — launcher silently disabled itself. With an OpenTelemetry SDK, let the user choose between keeping OpenTelemetry and moving to SSI |
 | `pup apm troubleshooting list` shows `result: abort`, reason `language not detected` | Expected for non-app processes (e.g., bash, cron). Not a failure. |
 | `pup apm troubleshooting list` empty | Either no injection attempts yet (process not restarted), or injection succeeded silently |
 | `service-library-config get` shows `apm_enabled: false` | Tracer is loaded but explicitly disabled — check `source` field to see who set it |
