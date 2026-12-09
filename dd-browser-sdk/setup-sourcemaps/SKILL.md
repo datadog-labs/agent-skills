@@ -14,7 +14,9 @@ metadata:
   tags: datadog,browser-sdk,rum,error-tracking,sourcemaps,build-plugin,webpack,vite,rollup,esbuild,rspack
 ---
 
-# Set up Datadog sourcemap upload via the build plugin
+# Set up Datadog sourcemap upload via the build plugin (legacy service/version mode)
+
+> **Default recommendation:** For Debug ID–based source map upload (Browser SDK `>= 7.6.0`, no `service`, `releaseVersion`, or `minifiedPathPrefix` required, plus Next.js/Turbopack support), use **`dd-instrument-sourcemaps`** instead. Use this skill only when legacy `service` + `releaseVersion` + `minifiedPathPrefix` matching is required (e.g., Browser SDK `< 7.6.0`).
 
 Adds build-time sourcemap upload to a frontend project using the Datadog build plugin. Sourcemaps
 are uploaded as part of the build, so every deploy ships un-minified stack traces to RUM and Error
@@ -39,8 +41,16 @@ anything — wire the plugin into that config file exactly as normal.
 
 Out of scope: Next.js and Turbopack specifically. Unlike the meta-frameworks above, Next.js does
 not expose a plain webpack/Turbopack config surface the plugin can hook into — it has no Next.js
-or Turbopack integration at all. For those, use the `datadog-ci sourcemaps upload` CLI in a
-`postbuild` script instead — do not attempt to thread the webpack plugin through `next.config.js`.
+or Turbopack integration at all.
+
+If the project has a `next.config.*` file or builds with Turbopack, stop at Step 1 and leave every
+file as it is. Your report to the user says three things:
+
+1. The Datadog build plugin has no Next.js or Turbopack integration.
+2. With RUM Browser SDK `>= 7.6.0`, the `dd-instrument-sourcemaps` skill sets this up with `datadog-ci`.
+3. With an older SDK, `datadog-ci sourcemaps upload` can run after `next build`. That needs
+   `productionBrowserSourceMaps: true`, which also serves the `.map` files publicly unless the
+   deploy deletes them after the upload, so it's the user's call.
 
 If a project uses some other meta-framework not listed here and Step 1 finds no plain bundler
 config file to edit, stop and ask rather than guessing whether it's supported.
@@ -81,8 +91,8 @@ Supported bundler versions:
 | webpack | `>= 5 < 6` |
 
 **Stop and ask the user if:** no bundler config is found, more than one is found (monorepo — ask
-which app to instrument), Next.js or Turbopack is detected (out of scope, see above), or the
-bundler version is outside the supported range.
+which app to instrument), Next.js or Turbopack is detected (stop without editing anything, see
+Scope), or the bundler version is outside the supported range.
 
 ## Step 2: Collect the three required values
 
@@ -119,6 +129,14 @@ with `/`, otherwise the build fails with
 Worked example: if `dist/main.js` is served at `https://example.com/static/main.js`, then
 `minifiedPathPrefix` is `https://example.com/static/` or `/static/`. If JS is served from the
 server root, `/` is valid.
+
+The app's URL isn't always where its JS is served. When you know the page's URL, check the HTML
+that loads the bundle, often an `index.html` in the project root. A page served from
+`https://example.com/` with `<script src="/dist/bundle.js">` loads the build from
+`https://example.com/dist/`, so that's the prefix, not `/`. Only a script that points at the
+build output counts, not a source entry like Vite's `/src/main.js`, which the build rewrites.
+If nobody told you where the page is served, don't take the prefix from that script path: the
+page may only be used in development. Finish the checks below, and ask if they don't answer it.
 
 This is the field most often wrong, and it cannot be derived from the bundler config alone. Before
 asking the user, check the repo for how it actually deploys:
@@ -370,8 +388,10 @@ Error Tracking is un-minified.
 - Leaving `service` or `releaseVersion` different from the values in `datadogRum.init()`. The upload
   succeeds and the sourcemaps are never matched to any error. This is silent.
 - Forgetting the bundler sourcemap setting in step 4. The build passes with only a warning.
-- Guessing `minifiedPathPrefix` from the output directory instead of the served URL. `dist/` is not
-  a URL prefix.
+- Guessing `minifiedPathPrefix` from the output directory instead of the served URL. `dist/` is
+  only part of the prefix when the page loads the bundle from `/dist/`.
+- Using the app's URL as the prefix when the page loads its bundle from a subfolder, like
+  `/dist/bundle.js`.
 - Putting `apiKey` in the committed config file instead of the build environment.
 - Setting `enableGit: true` because a ticket said to "enable git". It is already the default;
   setting it changes nothing.

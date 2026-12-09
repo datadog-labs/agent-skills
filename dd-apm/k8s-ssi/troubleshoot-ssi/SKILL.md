@@ -2,7 +2,7 @@
 name: troubleshoot-ssi
 description: Diagnose and fix Single Step Instrumentation (SSI) issues on Kubernetes — SSI automatically instruments applications for APM without code changes. Only use if the agent and SSI are already configured but traces are missing or instrumentation is not working.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,ssi,troubleshooting,instrumentation
@@ -103,9 +103,9 @@ Read this before investigating. It gives you the mental model to reason about no
 - `kubectl get pod -o jsonpath='{.spec.initContainers[*].name}'` includes `datadog-lib-<language>-init`
 
 **Known silent failures — SSI produces no error when these occur:**
-- **Existing ddtrace or OTel instrumentation** — SSI detects it and silently disables itself
+- **Existing ddtrace or OTel instrumentation** — SSI detects it and silently disables itself. For an OpenTelemetry SDK, don't propose removing it as the only fix: offer the **OpenTelemetry on Kubernetes** path of `dd-apm`, which keeps it, or removal to move to SSI, and let the user choose
 - **Unsupported runtime version** — silently skipped
-- **`admission.datadoghq.com/enabled: "false"` annotation** — webhook skips the pod entirely
+- **`admission.datadoghq.com/enabled: "false"` pod label** (a label, not an annotation) — webhook skips the pod entirely
 - **Pod not restarted after SSI enabled** — injection happens at startup; existing pods keep running uninstrumented
 - **Pod in Agent namespace** — SSI never instruments its own namespace
 

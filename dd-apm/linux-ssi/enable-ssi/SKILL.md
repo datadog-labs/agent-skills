@@ -2,7 +2,7 @@
 name: enable-ssi
 description: Configure Unified Service Tags and verify Single Step Instrumentation (SSI) injection on Linux hosts — SSI automatically instruments applications for APM without code changes. Only use if the Datadog Agent is already installed.
 metadata:
-  version: "1.0.1"
+  version: "1.1.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,linux,ssi,instrumentation,single-step,ld-preload,ust
@@ -65,7 +65,12 @@ grep -r 'import ddtrace\|from ddtrace\|require .dd-trace.\|opentelemetry' <SOURC
 "
 ```
 
-ERROR: Manual instrumentation found — SSI silently disables itself when it detects an existing tracer. Remove the manual import/package before proceeding.
+ERROR: Manual instrumentation found — SSI silently disables itself when it detects an existing tracer.
+
+- **`ddtrace` or `dd-trace`** (a Datadog SDK installed manually): remove the manual import/package before proceeding.
+- **An OpenTelemetry SDK:** do not remove it on your own. Tell the user that SSI can't instrument an application that already has an OpenTelemetry SDK, and ask which path they want, then wait for the answer:
+  - **Keep OpenTelemetry:** stop this skill, and follow the "Adapt applications" section of Datadog's guide for coding agents, which moves the application to the DDOT SDK and keeps its OpenTelemetry instrumentation: https://raw.githubusercontent.com/DataDog/opentelemetry-examples/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md
+  - **Move to Datadog-native APM with SSI:** remove the OpenTelemetry packages and the code that sets up the OpenTelemetry SDK, then proceed.
 
 **Check base libc:**
 
