@@ -1,6 +1,6 @@
 ---
 name: dd-apm
-description: APM - install, onboard, instrument, enable, set up, configure, traces, services, dependencies, performance analysis, Data Streams Monitoring (DSM), queue lag, pipeline latency, OpenTelemetry (OTel, OTLP, DDOT, OpenTelemetry Operator). Use for any request involving Datadog APM setup, instrumentation (SSI, ddtrace, OpenTelemetry, agent install), or analysis.
+description: APM - install, onboard, instrument, enable, set up, configure, traces, services, dependencies, performance analysis, Data Streams Monitoring (DSM), queue lag, pipeline latency, OpenTelemetry instrumentation (OTel, OTLP, DDOT SDKs, OpenTelemetry Operator). Use for any request involving Datadog APM setup, instrumentation (SSI, ddtrace, OpenTelemetry, agent install), or analysis.
 alwaysApply: true
 metadata:
   version: "1.4.0"
@@ -20,7 +20,7 @@ Match the user's request to one of the entries below. Each entry has the same sh
 
 ---
 
-**OpenTelemetry on Kubernetes** — trigger when the user mentions OpenTelemetry, OTel, OTLP, DDOT, the OpenTelemetry Operator, an OpenTelemetry Collector, or the OpenTelemetry Kube Stack Helm chart, or when the repository or the cluster already has OpenTelemetry instrumentation: an OpenTelemetry SDK in a dependency manifest, `OTEL_*` environment variables, an OpenTelemetry Collector configuration, `Instrumentation` or `OpenTelemetryCollector` resources, or `instrumentation.opentelemetry.io/*` pod annotations.
+**OpenTelemetry on Kubernetes** — trigger when the user mentions OpenTelemetry, OTel, OTLP, DDOT, the OpenTelemetry Operator, an OpenTelemetry Collector, or the OpenTelemetry Kube Stack Helm chart, or when the repository or the cluster already has OpenTelemetry instrumentation: an OpenTelemetry SDK in a dependency manifest, `OTEL_*` environment variables, an OpenTelemetry Collector configuration, `Instrumentation` or `OpenTelemetryCollector` resources, or `instrumentation.opentelemetry.io/*` pod annotations. Not for the DDOT Collector bundled in the Datadog Agent: see "Overlap disambiguation".
 
 This path installs DDOT (Datadog OpenTelemetry: DDOT SDKs and the DDOT Collector, with the OpenTelemetry Operator) on a cluster, or adapts an existing setup with no instrumentation, upstream OpenTelemetry SDKs, Datadog SDKs, or a mix, and keeps the OpenTelemetry instrumentation already in place. The sub-skills apply the rules of Datadog's guide for coding agents, at a pinned revision.
 
@@ -79,6 +79,7 @@ When a request could plausibly fit more than one entry above, use these tiebreak
 |---|---|
 | Cluster orchestrator mentioned (EKS/GKE/AKS/kind/K3s/minikube) — even if "just one node" | k8s-ssi, unless OpenTelemetry is mentioned or already in use (next rows) |
 | Kubernetes, and the user mentions OpenTelemetry, OTel, OTLP, DDOT, or the OpenTelemetry Operator | OpenTelemetry on Kubernetes |
+| The user asks to enable DDOT, OTLP intake, or an OpenTelemetry Collector in the Datadog Agent itself (the Datadog Helm chart's `datadog.otelCollector`, the `DatadogAgent`'s `features.otelCollector`), without mentioning DDOT SDKs or the OpenTelemetry Operator | Not this skill: the DDOT Collector section of `dd-agent-install-kubernetes`. Don't load the k8s-otel sub-skills |
 | An OpenTelemetry SDK, an OpenTelemetry Collector, or an `Instrumentation` resource is found, and the user asked for Datadog APM without naming SSI or OpenTelemetry | Ask: keep OpenTelemetry (OpenTelemetry on Kubernetes), or move to Datadog-native APM with SSI (k8s-ssi, which requires removing the OpenTelemetry SDK) |
 | OpenTelemetry on a single host, VM, or EC2 instance, with no orchestrator | The "Adapt applications" section of Datadog's guide for coding agents (https://raw.githubusercontent.com/DataDog/opentelemetry-examples/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md); there's no host sub-skill for OpenTelemetry yet |
 | Mixed cluster: some workloads on OpenTelemetry, others on SSI | k8s-otel for the OpenTelemetry workloads, with the `admission.datadoghq.com/enabled: "false"` pod label; k8s-ssi for the others |
