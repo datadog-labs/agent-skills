@@ -2,7 +2,7 @@
 name: enable-ssi
 description: Enable Single Step Instrumentation (SSI) on Kubernetes — automatically instruments applications for APM without code changes. Only use if the Datadog Agent is already running on the cluster — if not, use agent-install first.
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,ssi,instrumentation,single-step
@@ -204,9 +204,40 @@ features:
 kubectl apply -f datadog-agent.yaml
 ```
 
-If `datadogagent.datadoghq.com/datadog configured` — continue to Step 2.
+If `datadogagent.datadoghq.com/datadog configured` — wait for the Cluster Agent below.
 
 ERROR: Validation error — check YAML. `enabledNamespaces` and `disabledNamespaces` cannot both be set.
+
+Then wait until the Cluster Agent runs with the SSI setting. The Datadog Operator rolls the Cluster Agent to apply it, and a pod restarted before the rollout completes is admitted by the old Cluster Agent: it starts healthy, without the SSI init containers, and nothing reports an error. Run this as its own command with a 10-minute timeout; it takes one to three minutes.
+
+### Claude runs
+
+```bash
+OK=0
+END=$(( $(date +%s) + 480 ))
+while [ "$(date +%s)" -lt "$END" ]; do
+  STATE=$(kubectl get pods -n <AGENT_NAMESPACE> -l agent.datadoghq.com/component=cluster-agent \
+    -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{.metadata.deletionTimestamp}{"|"}{.status.conditions[?(@.type=="Ready")].status}{"|"}{.spec.containers[0].env[?(@.name=="DD_APM_INSTRUMENTATION_ENABLED")].value}{"\n"}{end}')
+  SEL=$(kubectl get mutatingwebhookconfigurations \
+    -o jsonpath='{range .items[*].webhooks[?(@.name=="datadog.webhook.lib.injection")]}{.objectSelector}{end}')
+  TOTAL=$(printf '%s\n' "$STATE" | grep -c .)
+  GOOD=$(printf '%s\n' "$STATE" | grep -c '^[^|]*||True|true$')
+  if [ "$TOTAL" -gt 0 ] && [ "$GOOD" -eq "$TOTAL" ] && printf '%s' "$SEL" | grep -q NotIn; then
+    OK=1; break
+  fi
+  sleep 10
+done
+if [ "$OK" = 1 ]; then
+  sleep 30   # lets the old pod leave the webhook Service and the webhook config propagate
+  echo "Cluster Agent is on the SSI config and the SSI webhook is active"
+else
+  echo "TIMED OUT waiting for the Cluster Agent: do not restart applications"
+fi
+```
+
+The loop passes when every Cluster Agent pod is Ready, none is terminating, each has `DD_APM_INSTRUMENTATION_ENABLED=true`, and the injection webhook has its SSI selector. Only the Cluster Agent holding the leader lock updates the webhook configuration, and leadership can take a minute or more to move after a rollout, so expect up to about two minutes when SSI is first switched on.
+
+If it prints `TIMED OUT`, do not restart applications. Check `kubectl describe pod` and the logs of the newest Cluster Agent pod, then go to `troubleshoot-ssi`. If it passes, continue to Step 2.
 
 ---
 
@@ -236,7 +267,7 @@ Otherwise, read the `## Is DSM a fit?` section of `.claude/skills/dd-apm/enable-
 - Fit found (messaging client, broker, queue-triggered Lambda, or the user describes services handing work to each other asynchronously) → follow `enable-dsm`. It asks the user once, states the plan rule, and makes the config change without restarting.
 - No fit → skip. Do not mention DSM.
 
-If the user agrees, `enable-dsm` applies its `DatadogAgent` change and waits until the Cluster Agent is on the new config, so the restart in Step 3 picks up both SSI and DSM. In Step 3, restart one DSM Deployment first and run the `DD_DATA_STREAMS_ENABLED` check from `enable-dsm` Step 2a on it before restarting the rest. If it came up without init containers, wait 30 seconds and restart it once more.
+If the user agrees, `enable-dsm` applies its `DatadogAgent` change and waits until the Cluster Agent is on the new config (its own wait, on top of the one in Step 1), so the restart in Step 3 picks up both SSI and DSM. In Step 3, restart one DSM Deployment first and run the `DD_DATA_STREAMS_ENABLED` check from `enable-dsm` Step 2a on it before restarting the rest. If it came up without init containers, wait 30 seconds and restart it once more.
 
 ---
 
@@ -255,7 +286,18 @@ kubectl wait --for=condition=Ready pod \
   --timeout=120s
 ```
 
+Restart one Deployment first, and restart the others only once its new pods show the SSI init containers:
+
+```bash
+kubectl get pod -l app=<APP_LABEL> -n <APP_NAMESPACE> --sort-by=.metadata.creationTimestamp \
+  -o jsonpath='{.items[-1:].spec.initContainers[*].name}{"\n"}'
+```
+
 If pods restart cleanly, init containers named `datadog-lib-<language>-init` will be visible in the pod spec.
+
+If the new pods have no `datadog-lib-*-init` init container, don't report success:
+- Most often, the first injection after a Cluster Agent restart timed out on the SDK image digest lookup, which the Cluster Agent then caches for an hour. Wait 30 seconds and restart the Deployment once more.
+- If it is still uninjected, re-run the Cluster Agent wait of Step 1, then restart again. If that doesn't help, go to `troubleshoot-ssi`.
 
 ERROR: Pods crash-looping — check for existing custom instrumentation. See `troubleshoot-ssi`.
 
