@@ -67,7 +67,7 @@ Before investigating, state your ranked hypotheses from `FAILED_CHECK`, then che
 | Two client spans per call | An upstream OpenTelemetry instrumentation library and the DDOT SDK instrument the same library | Group spans by `operation_name` and `@otel.library.name` | `## Adapt applications`, step 1 |
 | Each log line twice | OTLP logs and the Datadog Agent both collect them | `DD_LOGS_OTEL_ENABLED`, `OTEL_LOGS_EXPORTER`, the Datadog Agent's log collection | S-10 |
 | Duplicates or old attributes just after the rollout | The old pods keep sending with their previous SDK while they terminate | The `k8s.pod.name` of the data: compare with the pods created after `ROLLOUT_TIME` | — |
-| Kubernetes metrics twice | The Datadog Agent and the OpenTelemetry Collectors both collect them | The `DatadogAgent` features | A-01 |
+| Kubernetes metrics twice | The Datadog Agent and the OpenTelemetry Collectors both collect them | The `DatadogAgent` features, and the Datadog Agent's `container`, `kubelet`, and `docker` core checks, which A-01 doesn't cover: `kubectl exec <Datadog Agent pod> -n datadog -c agent -- agent status` | A-01 |
 | Live Debugger, Dynamic Instrumentation, or the Continuous Profiler don't work | No Datadog Agent for the add-ons, or the SDK can't reach it | `DD_AGENT_HOST`, TCP 8126 from the pod | S-02, A-03 |
 
 ### Claude runs

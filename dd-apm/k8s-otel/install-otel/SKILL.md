@@ -16,7 +16,7 @@ metadata:
 
 > **Silent failure risk:** the installer stops when it finds an OpenTelemetry Operator or a Datadog Operator that it didn't install. Don't work around it by deleting the existing operator: that cluster has an existing setup, so use `adapt-otel` instead.
 
-This path installs Datadog's recommended OpenTelemetry setup. DDOT SDKs are in Preview, the DDOT Collector deployed by the OpenTelemetry Operator is in Public Preview, and the optional DDOT Full Host Profiler is in Limited Availability (LA). Tell the user these statuses in the confirmation of Step 2.
+This path installs Datadog's recommended OpenTelemetry setup. DDOT SDKs are in Preview, the DDOT Collector deployed by the OpenTelemetry Operator is in Public Preview, and the optional DDOT Full Host Profiler is in Limited Availability (LA). Tell the user these statuses in the confirmation of Step 1.
 
 ## Triggers
 
@@ -66,7 +66,7 @@ Do not ask the user for information you can find yourself.
 | `K8S_CLUSTER_NAME` | Auto-detected on EKS, GKE, and AKS: leave unset. Otherwise ask, or derive it from the context name, following the Kubernetes cluster name constraints (lowercase letters, digits, `-`, `.`) |
 | `DD_SITE` | Ask the user, or read it from an existing Datadog configuration in the repository. Default `datadoghq.com` |
 | `DEPLOYMENT_ENVIRONMENT_NAME` | The environment of the workloads (`deployment.environment.name`), for example from the namespaces or the repository's deployment config. Default `production` |
-| `APPLY_MODE` | `gitops` when Argo CD or Flux manages the cluster (`kubectl get applications.argoproj.io,kustomizations.kustomize.toolkit.fluxcd.io --all-namespaces`), or the repository holds the Helm values and manifests of cluster components; otherwise `script` |
+| `APPLY_MODE` | `gitops` when Argo CD or Flux manages the cluster (`kubectl get applications.argoproj.io,kustomizations.kustomize.toolkit.fluxcd.io --all-namespaces`), or the repository holds the Helm values and manifests of the cluster components of this target cluster, not of another one, such as the Terraform of a cloud cluster; otherwise `script` |
 | `HOST_PROFILER` | `false` by default: the DDOT SDKs have the Continuous Profiler. `true` only when the user asks for the DDOT Full Host Profiler, for whole-host profiling (Linux nodes with kernel 5.10 or later, Kubernetes 1.30 or later) |
 | `DD_AGENT_ENABLED` | `true` by default: the Datadog Agent for the DDOT SDK add-ons. `false` only when the user doesn't want the add-ons |
 
@@ -204,7 +204,7 @@ pup fleet agents list --filter "cluster_name:<K8S_CLUSTER_NAME>" \
 pup metrics query --query "avg:k8s.node.cpu.usage{kube_cluster_name:<K8S_CLUSTER_NAME>}" --from 5m | jq -r '.data.series[]? | .pointlist[-1][0]/1000 | todate'
 ```
 
-Fleet Automation lists one entry per node, the Datadog Agent, with the OpenTelemetry Collectors of the node as attributes: `Datadog OpenTelemetry Collector` in `otel_collector_distributions`, and their deployment types, such as `daemonset`. The new entries take a few minutes to appear. An entry restarted before `INSTALL_TIME` comes from an earlier installation on a node with the same hostname, not from this one.
+Fleet Automation lists one entry per node, the Datadog Agent, with the OpenTelemetry Collectors of the node as attributes: `Datadog OpenTelemetry Collector` in `otel_collector_distributions`, and their deployment types, such as `daemonset`. The new entries take a few minutes to appear. An entry restarted before `INSTALL_TIME` comes from an earlier installation on a node with the same hostname, not from this one. Fleet Automation and the host tags key on the hostname: after a reinstall on the same host, such as a reset local cluster, an entry can keep the `cluster_name` and tags of the earlier installation, so the `cluster_name` filter can return an entry that shows another name. Check the Datadog Agent itself: `kubectl exec <Datadog Agent pod> -n datadog -c agent -- agent status | grep -iE 'cluster name|hostname'`.
 
 ERROR: no `k8s.node.cpu.usage` point after `INSTALL_TIME` — the OpenTelemetry Collectors don't export: read their logs for `403` or export errors, then go to `troubleshoot-otel`.
 ERROR: pods in `CrashLoopBackOff` or `Pending` — `kubectl describe pod` and `kubectl logs` the failing pod, then go to `troubleshoot-otel`.
