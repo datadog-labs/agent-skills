@@ -101,6 +101,11 @@ npx skills add datadog-labs/agent-skills \
   --skill verify-ssi \
   --skill troubleshoot-ssi \
   --skill onboarding-summary \
+  --skill install-otel \
+  --skill adapt-otel \
+  --skill verify-otel \
+  --skill troubleshoot-otel \
+  --skill onboarding-summary-otel \
   --skill upgrade-browser-sdk-v7 \
   --skill setup-browser-sdk-sourcemaps \
   --skill dd-audit-security-investigation \
@@ -139,6 +144,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-azure-log-forwarding \
   --skill upgrade-browser-sdk-v5 \
   --skill upgrade-browser-sdk-v6 \
+  --skill dd-coding-agent-mcp \
   --skill dd-confluent-cloud-integration \
   --skill dd-coreweave-agent-fleet-installation-on-clusters \
   --skill dd-coreweave-integration \
@@ -151,6 +157,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-integration-manage-check \
   --skill dd-instrument-error-tracking \
   --skill dd-instrument-aap \
+  --skill dd-git-tagging \
   --skill dd-github-copilot-onboarding \
   --skill dd-github-costs-onboarding \
   --skill dd-github-onboarding \
@@ -159,6 +166,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-instrument-llmo \
   --skill dd-instrument-product-analytics \
   --skill dd-instrument-rum \
+  --skill dd-instrument-shipdog \
   --skill dd-instrument-sourcemaps \
   --skill dd-instrument-test-optimization \
   --skill dd-ios-sdk \
