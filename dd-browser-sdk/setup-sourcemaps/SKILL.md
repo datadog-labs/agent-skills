@@ -41,8 +41,16 @@ anything — wire the plugin into that config file exactly as normal.
 
 Out of scope: Next.js and Turbopack specifically. Unlike the meta-frameworks above, Next.js does
 not expose a plain webpack/Turbopack config surface the plugin can hook into — it has no Next.js
-or Turbopack integration at all. For those, use the `datadog-ci sourcemaps upload` CLI in a
-`postbuild` script instead — do not attempt to thread the webpack plugin through `next.config.js`.
+or Turbopack integration at all.
+
+If the project has a `next.config.*` file or builds with Turbopack, stop at Step 1 and leave every
+file as it is. Your report to the user says three things:
+
+1. The Datadog build plugin has no Next.js or Turbopack integration.
+2. With RUM Browser SDK `>= 7.6.0`, the `dd-instrument-sourcemaps` skill sets this up with `datadog-ci`.
+3. With an older SDK, `datadog-ci sourcemaps upload` can run after `next build`. That needs
+   `productionBrowserSourceMaps: true`, which also serves the `.map` files publicly unless the
+   deploy deletes them after the upload, so it's the user's call.
 
 If a project uses some other meta-framework not listed here and Step 1 finds no plain bundler
 config file to edit, stop and ask rather than guessing whether it's supported.
@@ -83,8 +91,8 @@ Supported bundler versions:
 | webpack | `>= 5 < 6` |
 
 **Stop and ask the user if:** no bundler config is found, more than one is found (monorepo — ask
-which app to instrument), Next.js or Turbopack is detected (out of scope, see above), or the
-bundler version is outside the supported range.
+which app to instrument), Next.js or Turbopack is detected (stop without editing anything, see
+Scope), or the bundler version is outside the supported range.
 
 ## Step 2: Collect the three required values
 
