@@ -189,7 +189,7 @@ fn every_shared_file_a_skill_names_exists() {
 
 #[test]
 fn kubernetes_opentelemetry_skills_pin_one_guide_revision() {
-    const GUIDE_REV: &str = "GUIDE_REV=056893859ed52c1455fc89f94692f54f452f1843";
+    const GUIDE_REV: &str = "GUIDE_REV=03c7e2f39086ff43924a8d2658383416cfbfaedf";
     let leaves = [
         "install-otel",
         "adapt-otel",

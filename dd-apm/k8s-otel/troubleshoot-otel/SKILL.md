@@ -39,7 +39,7 @@ Load `## Known gaps` of the guide at the pinned revision; a failure that matches
 ### Claude runs
 
 ```bash
-GUIDE_REV=056893859ed52c1455fc89f94692f54f452f1843
+GUIDE_REV=03c7e2f39086ff43924a8d2658383416cfbfaedf
 G=$(mktemp -d)/guide.md
 curl -fsSL -o "$G" https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md
 awk -v h="## Known gaps" '/^## /{p=($0==h)} p' "$G"

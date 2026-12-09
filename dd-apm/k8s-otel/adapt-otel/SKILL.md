@@ -41,7 +41,7 @@ This skill applies the rules of Datadog's guide for coding agents, at a pinned r
 ### Claude runs
 
 ```bash
-GUIDE_REV=056893859ed52c1455fc89f94692f54f452f1843
+GUIDE_REV=03c7e2f39086ff43924a8d2658383416cfbfaedf
 GUIDE_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot
 GUIDE_DIR=$(mktemp -d)
 for f in ADAPT-EXISTING-CONFIG.md values.yaml datadog-agent.yaml; do curl -fsSL -o "$GUIDE_DIR/$f" "$GUIDE_BASE/$f"; done

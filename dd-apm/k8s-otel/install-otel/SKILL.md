@@ -37,7 +37,7 @@ This skill follows **Install on a Kubernetes cluster without DDOT components** o
 ### Claude runs
 
 ```bash
-GUIDE_REV=056893859ed52c1455fc89f94692f54f452f1843
+GUIDE_REV=03c7e2f39086ff43924a8d2658383416cfbfaedf
 GUIDE_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot
 GUIDE_DIR=$(mktemp -d)
 curl -fsSL -o "$GUIDE_DIR/guide.md" "$GUIDE_BASE/ADAPT-EXISTING-CONFIG.md"
