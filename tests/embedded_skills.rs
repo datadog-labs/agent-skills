@@ -186,3 +186,41 @@ fn every_shared_file_a_skill_names_exists() {
     );
     assert!(checked > 0, "no SKILL.md names a _shared/ file; the scan is broken");
 }
+
+#[test]
+fn kubernetes_opentelemetry_skills_pin_one_guide_revision() {
+    const GUIDE_REV: &str = "GUIDE_REV=03c7e2f39086ff43924a8d2658383416cfbfaedf";
+    let leaves = [
+        "install-otel",
+        "adapt-otel",
+        "verify-otel",
+        "troubleshoot-otel",
+        "onboarding-summary-otel",
+    ];
+
+    for leaf in leaves {
+        let skill = body(DD_APM_SUB_SKILLS, &format!("k8s-otel/{leaf}/SKILL.md"));
+        assert_eq!(frontmatter_name(skill), leaf);
+
+        let description = skill
+            .lines()
+            .find_map(|line| line.strip_prefix("description: "))
+            .expect("missing description");
+        let length = description.encode_utf16().count();
+        assert!(
+            length <= 1024,
+            "k8s-otel/{leaf} description has {length} characters"
+        );
+
+        assert!(
+            !skill.contains("opentelemetry-examples/main/"),
+            "k8s-otel/{leaf} reads the guide from main instead of a pinned revision"
+        );
+        if skill.contains("GUIDE_REV=") {
+            assert!(
+                skill.contains(GUIDE_REV),
+                "k8s-otel/{leaf} pins another guide revision"
+            );
+        }
+    }
+}
