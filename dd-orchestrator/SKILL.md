@@ -159,7 +159,11 @@ developer goal
    Terraform/SDK/provider signals) or an unambiguous platform/cloud stated in the goal. Pass known
    values to `resolve.py` as `--platform` / `--cloud`. Leave unknown values unset; ask when a needed
    value is missing or the repository and goal conflict. Do not replace an explicitly stated
-   platform with `none` just because the repository lacks deployment files.
+   platform with `none` just because the repository lacks deployment files. Also record existing
+   OpenTelemetry instrumentation (an OpenTelemetry SDK in a dependency manifest, `OTEL_*` variables, an
+   OpenTelemetry Collector configuration, `Instrumentation` resources) under "Detected context": the
+   catalog has no OpenTelemetry node yet, so an APM plan enables SSI, and `enable-ssi` asks the user
+   whether to keep OpenTelemetry (the "OpenTelemetry on Kubernetes" path of `dd-apm`) or remove it.
 5. **Compose the plan and seed the trace.** The trace is a run-scoped scratch file the orchestrator owns —
    **not** a bare `output/` in the user's project. Ask the emitter for the path; it scopes the default
    under `TMPDIR` by the host agent's conversation/thread id (or by workspace as a fallback), so
@@ -252,6 +256,7 @@ skipped/not-covered.
 ## Detected context
 - Platform: {{platform}}  ·  Cloud: {{cloud|none}}  ·  Stack: {{stack_summary}}
 - Existing Datadog: {{existing|none}}
+- Existing OpenTelemetry: {{existing_otel|none}}
 
 ## Recommended products
 {{i}}. {{product}} · {{priority}} · {{one-line why, names a file/lib}}

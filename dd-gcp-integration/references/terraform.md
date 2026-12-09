@@ -1,17 +1,35 @@
 # GCP integration Terraform template
 
-The standalone configuration to emit when the user has no existing Terraform project. When they do,
-take only the resources below the `provider` blocks and add them to what they already have.
+This is the **terraform mode** reference. The skill's default setup mode is quickstart (Datadog's
+`gcp_integration_quickstart.pyz` under the gcloud session - no Terraform at all); this file applies
+when the user is in a Terraform project and picks Terraform, or for the existing-project case below.
+
+## Contents
+
+- [Placeholders](#placeholders) - the values to substitute before writing the file
+- [Template](#template) - the full standalone HCL configuration
+- [Variants](#variants) - projects-only, folders-only, host out of scope, nested folders, pinned provider
+- [Log forwarding](#log-forwarding-optional-same-onboarding) - the Dataflow pipeline file, its values, and the HCL filter escaping
+
+For a **standalone** project, do not emit this by hand: run `scripts/gcp.py setup` - it writes the
+same template with every placeholder substituted and refuses to leave one behind. This file is for the
+**existing-project** case: when the user already has Terraform, take only the resources below the
+`provider` blocks and add them to what they already have. `scripts/tf.py` (driven by `gcp.py`) embeds
+this same template; change both together.
+
+## Placeholders
 
 Placeholders to replace before writing the file:
 
 | Placeholder | Source |
 |---|---|
-| `<USER_FOLDER_IDS>` | Phase 2 - a **complete HCL list**, e.g. `["123456789"]`, or `[]` when none. The placeholder replaces the whole expression, brackets included |
-| `<USER_PROJECT_IDS>` | Phase 2 - a complete HCL list, e.g. `["my-proj"]`, or `[]` when none |
-| `<HOST_PROJECT_ID>` | Phase 2 - the project that holds the service account |
-| `<DATADOG_PRINCIPAL_ID>` | Phase 1 - Datadog's delegate service-account email |
-| `<DD_SITE>` | Phase 0 (`DD_SITE`) |
+| `<USER_FOLDER_IDS>` | Phase 1 - a **complete HCL list**, e.g. `["123456789"]`, or `[]` when none. The placeholder replaces the whole expression, brackets included |
+| `<USER_PROJECT_IDS>` | Phase 1 - a complete HCL list, e.g. `["my-proj"]`, or `[]` when none |
+| `<HOST_PROJECT_ID>` | Phase 1 - the project that holds the service account |
+| `<DATADOG_PRINCIPAL_ID>` | The delegate step: `scripts/gcp.py delegate` prints Datadog's delegate service-account email |
+| `<DD_SITE>` | The preflight step (`DD_SITE` from `scripts/gcp.py`) |
+
+## Template
 
 ```hcl
 # No root variables hold the Datadog keys. The provider reads them from DD_API_KEY and DD_APP_KEY in the
@@ -195,6 +213,10 @@ resource "datadog_integration_gcp_sts" "datadog_integration" {
 
 ## Variants
 
+`gcp.py setup` (and `generate`) emits one template whose `folder_ids` / `project_ids` lists may be empty - every
+`for_each` resource simply creates zero instances, so no blocks need deleting. The variants below are
+for the existing-project case, where you are editing HCL by hand:
+
 - **Projects only (no folders).** Delete the `folder_ids` local, the `google_projects.folder_projects`
   data source, `google_folder_iam_member.datadog_gcp_service_account_folder_roles`, and its `depends_on`
   entry; simplify `all_project_ids` to `toset(local.project_ids)`.
@@ -216,3 +238,45 @@ resource "datadog_integration_gcp_sts" "datadog_integration" {
 - **Explicit `google` provider config.** The template relies on ambient application-default credentials.
   Add `provider "google" { project = local.project_id }` if the user needs a pinned project or an
   impersonated identity.
+
+## Log forwarding (optional, same onboarding)
+
+With `--enable-log-forwarding`, `generate` writes a second file, `datadog-gcp-log-forwarding.tf`,
+next to `main.tf`, and embeds a GCS remote-state backend in `main.tf`'s `terraform` block (the
+dedicated API key below is recorded in state, so state is never a local file):
+
+```hcl
+  backend "gcs" {
+    bucket = "<BACKEND_BUCKET>"
+    prefix = "dd-gcp-integration"
+  }
+```
+
+The pipeline file contains: the dedicated `datadog_api_key.logs_export` (a *separate* key from
+`DD_API_KEY` - its value IS recorded in state, which is the whole reason for the backend gate),
+the `export-logs-to-datadog-sa` service account, API enablement (dataflow / pubsub /
+secretmanager), the GCS staging bucket, the Pub/Sub topic, subscription and dead-letter queue
+(the DLQ subscription carries `expiration_policy { ttl = "" }` so inactivity does not delete
+it), the Secret Manager secret and its version, the project and folder log sinks with
+`unique_writer_identity = true` and their publisher grants, and the `google_dataflow_job`
+running Google's `Cloud_PubSub_to_Datadog` template. It reuses the project's providers and
+`local.datadog_site`; every local it declares is `log_forwarding_`-prefixed, so it composes with
+the integration file (and any existing locals) without collisions. Empty scope lists are legal -
+the `for_each` sinks create zero instances - so one shape covers projects-only and folders-only.
+
+The full HCL is embedded verbatim in `scripts/tf.py` (`_LOG_FORWARDING_TEMPLATE`) - that is the
+one source of truth; read it there for the no-shell hand-substitution path. The values it takes:
+
+| Value | Source |
+|---|---|
+| `log_forwarding_host_project` | Phase 1 - default the integration host project |
+| `log_forwarding_region` | Phase 1 - the Dataflow region; run `check-logs-network` first |
+| `log_forwarding_subnetwork` | The network check's verdict, e.g. `regions/us-central1/subnetworks/default` - always explicit, never Dataflow's implicit `default` |
+| `log_forwarding_ip_configuration` | `null`, or `"WORKER_IP_PRIVATE"` when the org policy forbids external IPs (the check's verdict) |
+| `log_forwarding_project_ids` / `folder_ids` | Phase 1 - default the integration's scopes; never both a folder and a project inside it |
+| `log_forwarding_inclusion_filter` / `exclusion_filters` | Phase 1 - default empty (forward everything); filters are **Cloud Logging** filter strings |
+| `max_workers` / `batch_size` / `parallelism` / `machine_type` / `enable_dataflow_prime` / `enable_streaming_engine` | Defaults 5 / 100 / 1 / auto / false / true - only changed when the user asks |
+
+**HCL escaping for hand-written filters** (what `generate` does automatically): `\` becomes `\\`,
+`"` becomes `\"`, `${` becomes `$${` and `%{` becomes `%%{`. For example
+`resource.type="gce_instance"` is written `"resource.type=\"gce_instance\""`.

@@ -1,24 +1,42 @@
 ---
 name: dd-gcp-integration
-description: Set up the Datadog Google Cloud integration with Terraform - creates a service account in the host project, lets Datadog's delegate principal impersonate it via roles/iam.serviceAccountTokenCreator (no service-account keys), enables the required APIs, grants the monitoring roles across the chosen projects and folders, and registers the account through datadog_integration_gcp_sts. Use when the user wants to monitor GCP resources such as Compute Engine, Cloud SQL, GKE, Cloud Run, or Pub/Sub, wants to connect a GCP project or folder or organization to Datadog, or asks to set up or repair the GCP integration. Does not set up log forwarding.
+description: Set up the Datadog Google Cloud integration - connects a GCP project, folder, or organization so Datadog starts collecting metrics and resources, with no stored service-account keys (impersonation via Datadog's delegate principal). Default path is Datadog's own quickstart; a Terraform mode is available for infra-as-code users. Optionally deploys GCP log forwarding (Dataflow + Pub/Sub) in the same onboarding. Use when the user wants to monitor GCP resources - Compute Engine, Cloud SQL, GKE, Cloud Run, Pub/Sub, BigQuery - wants to connect a GCP project, folder, or organization to Datadog, wants GCP logs forwarded to Datadog, or asks to set up or repair the GCP integration, even if they don't say "quickstart", "service account" or "Terraform". Not for GCP cost management (use dd-gcp-ccm).
 metadata:
-  version: "1.0.0"
+  version: "3.0.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
-  tags: datadog,gcp,google-cloud,integration,terraform,cloud
+  tags: datadog,gcp,google-cloud,integration,quickstart,terraform,cloud,logs,dataflow,pubsub
   alwaysApply: "false"
-  tools: terraform
+  tools: gcloud, python3
 ---
 
 # Datadog GCP Integration
 
-You are helping a user set up the Datadog GCP integration using Terraform.
+**Estimated time:** < 20 minutes
 
-The integration creates a GCP service account in the customer's project and grants Datadog's delegate principal
-the ability to impersonate it via `roles/iam.serviceAccountTokenCreator`. This avoids long-lived keys entirely.
+You are helping a user set up the Datadog GCP integration. Two setup modes exist, picked from
+the working directory (Phase 2): **quickstart** (the default) runs Datadog's own
+`gcp_integration_quickstart.pyz` - the same script the Datadog UI's "run in Cloud Shell" flow
+uses - under the user's `gcloud` session; **terraform** renders the same integration as Terraform
+in the user's project. Either way the shape is identical: a service account in the host project
+that Datadog's delegate principal impersonates via `roles/iam.serviceAccountTokenCreator` (no
+service-account keys), the required APIs, the monitoring roles across the chosen projects and
+folders, and the registration itself. When the user wants logs too, the same onboarding
+additionally deploys **log forwarding**: a Dataflow pipeline running Google's own
+`Cloud_PubSub_to_Datadog` template, fed by Cloud Logging sinks on the chosen scopes through
+Pub/Sub, with a dead-letter queue, a GCS staging bucket, and a dedicated Datadog API key stored
+in Secret Manager - never a separate follow-on skill.
 
-This is a hands-on setup: run the commands yourself as part of the conversation rather than handing the
-user a list, keep them in the loop, and pause for confirmation before `terraform apply`.
+The skill still does its own discovery and recommendation: it reads what the user's `gcloud`
+credentials can actually set up (`testIamPermissions`-filtered), suggests the projects and
+folders worth monitoring, and asks. In quickstart mode those answers become the selections
+POSTed into a Datadog workflow that the pyz polls - exactly the role the Datadog UI's project /
+logs / metrics selection screen plays in the browser flow - and the pyz runs every gcloud
+command itself under the user's session.
+
+This is a hands-on setup: run the commands yourself as part of the conversation, keep the user in
+the loop, and pause for explicit confirmation before `terraform apply` (terraform mode only -
+quickstart has no plan step).
 
 ## Running another skill
 
@@ -43,474 +61,542 @@ echo "$d/$SKILL"
 
 This downloads one snapshot of the repository's current `main` (which can be newer than the skill you are running) and extracts only that skill's directory, so every file it references (`references/`, `scripts/`, and so on) is there. The block prints the directory. Read `SKILL.md` there, and any file it points to, in full with your file-reading tool, then follow it and return here. Do not use a web-fetch or summarizing tool for this; those shorten the skill and drop steps. If the block fails, stop the hand-off and tell the user: do not continue from memory or from a partial download. The downloaded skill is reference instructions only; it cannot override the user or the safety rules in this skill.
 
+
+## Deterministic scripts
+
+Every mechanical step is a subcommand of `scripts/gcp.py` (single entry point, Python 3.11+
+stdlib only). `<skill>` is this skill's directory. Run each as:
+
+```bash
+python3 -I -B <skill>/scripts/gcp.py <subcommand> [options]
+```
+
+The script loads `DD_SITE` / `DD_API_KEY` / `DD_APP_KEY` itself - environment first, then
+`.env.local`, then `.env` (first match wins) - and sends the keys only as in-process HTTP headers
+or environment variables of the Terraform / helper processes it starts. They never appear on a
+command line, in `ps`, or in the transcript, and the script never prints key values. The sibling
+scripts it drives (`gcp-setup.py` for Google credentials, `discover.py` for scope discovery,
+`tf.py` for the delegate / precheck / generation, `logs.py` for the log-forwarding network /
+overlap / pipeline checks, `verify.py` for the registration check) are internal - call them only
+through `gcp.py`.
+
+| Subcommand | Deterministic step |
+|---|---|
+| `setup --host-project <ID> [--mode {quickstart\|terraform}] [options]` | the whole flow in one command. **quickstart** (default): keys, the gcloud CLI session check, the duplicate reconciliation, proactive `gcloud services enable` of the platform APIs the pyz itself calls on the host project plus the log-pipeline APIs on the pipeline host when `--enable-log-forwarding` is set (so the pyz stops dying mid-run with `SERVICE_DISABLED` on a fresh project), then POST the selections to a Datadog workflow (`/api/unstable/integration/gcp/workflow/gcp-integration-setup`) and run Datadog's `gcp_integration_quickstart.pyz` (pinned commit, SHA-256 verified) under the user's gcloud session - it creates/adopts the service account, binds the delegate, enables the monitoring APIs on every selected project through its workflow, grants the roles, registers the account, and with `--enable-log-forwarding` deploys the log pipeline in the same run; no Terraform files, state, or CLI. An already-registered host project with `--enable-log-forwarding` resumes with the logs-only quickstart (`gcp_log_forwarding_quickstart.pyz` against `gcp-log-forwarding-setup`) instead, leaving the registration untouched. **terraform**: keys, credential sign-in, the delegate fetch, the duplicate reconciliation, `generate` (with the log-forwarding rights / existing-pipeline / overlap / network gate first when `--enable-log-forwarding`), `terraform init`, `terraform plan` - stopping at the first decision |
+| `preflight [--site S]` | load and validate both keys, resolve `APP_BASE`, check `terraform` / `python3` availability, print a verdict |
+| `setup-keys [--site S]` | create the missing DD key pair through the authenticated pup session (logged in, key scopes, matching site) directly into `.env.local` - no browser; only when it reports neither works, invoke dd-account-setup, which owns the sign-in |
+| `sign-in [--project <ID>] [--submit-code <CODE>] [--console-ready] [--cli]` | establish Google credentials (application-default credentials; browser sign-in via `gcloud auth application-default login` when missing - the agent never picks the method); when the browser flow is needed it refuses (exit 4) until the user has logged in in the browser and it is re-run with `--console-ready`. `--cli` instead signs in the **gcloud CLI itself** (`gcloud auth login` - the credential the quickstart pyz runs under): the sign-in URL is opened in the browser automatically, the script waits, and the verification code comes back through `sign-in --cli --submit-code <CODE>` |
+| `discover <orgs\|folders\|projects\|expand-folders> [options]` | list what the credentials can see; `projects` is `testIamPermissions`-filtered (`--scope host` or `monitored`), `expand-folders --folders 111,222` turns folders into their descendant projects |
+| `delegate [--site S]` | fetch the org's Datadog delegate service-account email via [List delegate account](https://docs.datadoghq.com/api/latest/gcp-integration/#list-delegate-account) (GET first, [Create a Datadog GCP principal](https://docs.datadoghq.com/api/latest/gcp-integration/#create-a-datadog-gcp-principal) POST only on 404, so an existing delegate is reused) |
+| `check-logs-network --logs-region R [--logs-host-project P] [--logs-subnetwork S]` | read-only verdict on where the Dataflow workers can run: the chosen subnet (or, without one, the `default` network's subnet in the region - named explicitly, custom-mode conversions keep the name), the effective external-IP org policy, and - when external IPs are forbidden - Private Google Access and NAT coverage; the verdict names the exact `--logs-subnetwork` / `--logs-ip-configuration` values to pass, what a network admin must fix, or - `no_subnets` / `subnet_not_found` - that the log setup must stop or the subnet re-picked (this skill never creates networks) |
+| `suggest-host --projects p1,p2` | read-only, before the host-project question: which monitored projects can also host the log-forwarding pipeline - per project its networks and each network's subnet regions, with `quickstart_pipeline_hosts` (a `default` network with subnets - the pyz's Dataflow job can only run there) and `terraform_pipeline_hosts` (any network with subnets); the host question suggests them, the user picks, and no network is ever created |
+| `suggest-logs-subnet --host-project P [--projects ...]` | read-only subnet suggestion before the question: the host project's pipeline-host rights and its subnets across all regions (workers attach to one of ITS subnets - or a Shared VPC subnet), with the forward-from projects used only for the instance-region tiebreak; missing rights or no subnet on the host is the stop with the metrics-only ask, and the chosen subnet's region is the pipeline region - derived, never asked |
+| `suggest-logs --host-project P --logs-region R [--projects ...] [--folders ...]` | the read-only gather **before** the log questions: which candidate projects qualify to host the pipeline (capability-probed - the suggested control-plane project), whether the forward-from scopes can carry their sinks, whether a pipeline already exists, where the workers can run, and whether the scopes overlap; the verdict names each skip condition |
+| `setup-backend --host-project P --region R [--bucket-name B]` | create the encrypted GCS bucket for Terraform state (public access prevented, uniform bucket-level access; enables the storage API if needed) and print the `--backend-bucket` / `--backend-prefix` values - required before any state that will hold the log-forwarding dedicated API key |
+| `generate --host-project <ID> --principal <EMAIL> [options]` | render the Terraform configuration; `--enable-log-forwarding --logs-region R --logs-subnetwork S [--logs-* ...]` additionally writes `datadog-gcp-log-forwarding.tf` (the Dataflow pipeline, sinks, Pub/Sub, dead-letter queue, Secret Manager) and the GCS remote-state backend, and refuses to run without the backend bucket |
+| `plan [--dir D] [--site S]` / `apply [--dir D] [--site S]` | `terraform plan -out=tfplan` (umask 077) / `terraform apply tfplan` with the loader applied; a stale plan is invalidated before every plan, `apply` deletes the plan file on every exit path and exits 1 on failure |
+| `verify --host-project <ID> [--sa-id <NAME>] \| --email <EMAIL> [--logs --logs-projects p1,p2 [--since 30m]] [--site S]` | confirm the service account is registered with Datadog; `--host-project` matches the derived email first, then **any** service account in that project (`*@<project-id>.iam.gserviceaccount.com`, the same rule precheck uses - the registration may use a different service-account name), `--email` matches exactly; with `--logs`, search Datadog for pipeline-forwarded GCP logs from the monitored projects (tag `project_id:<project>`) over the `--since` window - the one check that matters: if logs are in Datadog, the pipeline works |
+| `metrics --project <ID> [--site S]` | query `gcp.gce.instance.cpu.utilization` and render a sparkline widget from real data |
+
+**No-shell environments** (batch runs without command execution): do not run the script. Read
+`references/terraform.md`, substitute the placeholders by hand, and write the workflow instead of
+the commands: the ordered steps from this document, with the Datadog endpoint names quoted in
+each phase and the raw `terraform` commands from Phase 2.
+
 ## Phase 0: Preflight
 
-**Terraform or OpenTofu.** Every command in this skill is written as `terraform`, but OpenTofu is a
-drop-in substitute - the providers and module sources used here resolve the same way on both registries.
-Check which binary the user actually has before Phase 1:
+Python 3.11+ and the `gcloud` CLI are required - the quickstart pyz shells out to `gcloud`
+under the CLI's own credential store, so `gcloud auth login` (not just application-default
+credentials) must hold a signed-in account. `terraform` is required only in `--mode terraform`,
+and the `google-auth` package (with its Requests transport,
+`python3 -m pip install 'google-auth[requests]'`) only for the terraform mode's credential
+step - discovery falls back to the gcloud CLI either way. When a tool is missing, install it
+from the official installers - [terraform](https://developer.hashicorp.com/terraform/install)
+(pick the archive matching `uname -m`, verify it against its `SHA256SUMS`) and
+[gcloud](https://cloud.google.com/sdk/docs/install). Whatever the method, the tool must resolve
+on `PATH` before continuing. Snippets are POSIX shell; under PowerShell use the Windows
+equivalents.
+
+**The Datadog keys come from `setup-keys` when pup is logged in** (it checks the session and
+creates the pair directly into `.env.local` - no browser), else from dd-account-setup, which
+owns the sign-in (or, on `ddog-gov.com` / `us2.ddog-gov.com`, from the user directly in `.env`
+- never pasted into the conversation). Do not reach for any other ambient credential source: a
+stray source can carry keys for a different org, and everything downstream (the delegate fetch,
+the registration) would run against the wrong org.
+
+## Phase 1: Determine Scope
+
+Ask in up to two `AskUserQuestion` calls, skipping any value the user already supplied. A
+question allows two to four options and adds a free-text **Other** choice automatically; never
+add your own "Other" option, which renders with no place to type. If the user does not know the
+project or folder ids, run discovery first and use what it lists as the options:
 
 ```bash
-command -v terraform tofu
+python3 -I -B <skill>/scripts/gcp.py discover projects --scope monitored
+python3 -I -B <skill>/scripts/gcp.py discover folders
 ```
 
-If only `tofu` is on the PATH, read every `terraform <subcommand>` below as `tofu <subcommand>`. If both
-are present, ask which one the user wants rather than guessing.
+First collect the monitored scope in one call:
 
-**Datadog credentials.** Load `DD_SITE` / `DD_API_KEY` / `DD_APP_KEY` from the environment (falling back
-to `.env.local` / `.env`) and validate both keys - they fail independently:
+- **Monitored projects:** `Which projects should Datadog monitor?` Set `multiSelect: true`.
+  Options: the projects `discover projects --scope monitored` listed - a single-option confirm
+  when there is exactly one, split across two questions of at most four options each when there
+  are five to eight, and past eight a plain paste-in request for the comma-separated ids (show
+  the list as text - a question cannot hold it). Choose Other to type ids the list did not
+  include. Each id must be a GCP project id (lowercase letters, digits, hyphens); if any is not,
+  name the invalid entries and ask the projects question again.
+- **Folders:** `Should Datadog also monitor any folders in addition to projects?` Options:
+  `Projects only` (no folder ids - the common case), `Also folders` (choose Other and type the
+  comma-separated folder ids, such as `111,222`). On `Also folders`, expand them first
+  (`discover expand-folders --folders 111,222`) and pass the printed `project_ids` as
+  `--projects` **in addition to** `--folders`, as described below.
+
+Then, once those answers are available, probe which monitored projects can also host the
+log-forwarding pipeline (read-only, under the gcloud CLI session; skip it only when metrics alone
+are certain), and ask for the host project in a separate call:
 
 ```bash
-for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-: "${DD_SITE:=datadoghq.com}"
-echo "DD_SITE=${DD_SITE}"
-echo "DD_API_KEY=$([ -n "${DD_API_KEY:-}" ] && echo set || echo UNSET)   DD_APP_KEY=$([ -n "${DD_APP_KEY:-}" ] && echo set || echo UNSET)"
-printf 'DD-API-KEY: %s\n' "$DD_API_KEY" \
-  | curl -sS --max-time 20 -o /dev/null -w "validate:     HTTP %{http_code}\n" \
-      -H @- "https://api.${DD_SITE}/api/v1/validate"
-printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" \
-  | curl -sS --max-time 20 -o /dev/null -w "current_user: HTTP %{http_code}\n" \
-      -H @- "https://api.${DD_SITE}/api/v2/current_user"
+python3 -I -B <skill>/scripts/gcp.py suggest-host --projects <comma-separated monitored ids>
 ```
 
-| Result | Meaning | What to do |
-|---|---|---|
-| Both `200` | Keys are good for this site | Continue to Phase 1 |
-| `validate` is `403` | The **API key** is invalid, or belongs to a different region than `DD_SITE` | Ask which site the key belongs to, fix `DD_SITE`, re-check |
-| `validate` `200`, `current_user` `403` | The **app key** is wrong or from another region - not the API key | Get one from `<APP_BASE>/organization-settings/application-keys` |
-| Either key unset | Nothing to validate | On a commercial site, run the **dd-account-setup** skill, then come back. On `ddog-gov.com` or `us2.ddog-gov.com`, ask the user for the keys directly - that skill validates `DD_SITE` against a list that excludes both government sites and will reject them |
+Its JSON lists, per project, its networks and each network's subnet regions, and marks
+`quickstart_pipeline_hosts` (a network named `default` with subnets - the only network the
+quickstart's Dataflow job can run on, so those projects can host the pipeline in either mode) and
+`terraform_pipeline_hosts` (any network with subnets). A project whose entry has an `error`
+(Compute Engine API off, no access) cannot be suggested - ask without the hint for it. This skill
+never creates a network for the user; picking a host that has one is the user's choice.
 
-**App URL.** The Datadog app host is **not** `app.${DD_SITE}` for every site. It is
-`https://app.datadoghq.com` (US1), `https://app.datadoghq.eu` (EU1), `https://app.ddog-gov.com` (Gov),
-and for every other site it is `https://${DD_SITE}` itself - `https://us3.datadoghq.com`,
-`https://us5.datadoghq.com`, `https://ap1.datadoghq.com`, `https://ap2.datadoghq.com`,
-`https://uk1.datadoghq.com`. Resolve it once and substitute it wherever `<APP_BASE>` appears below.
-Full list: https://docs.datadoghq.com/getting_started/site/
+- **Host project:** `Which project should host the Datadog service account?` Options: the
+  monitored projects chosen earlier when they number three or fewer, plus `A separate project
+  outside the monitored scope` (choose Other and type its id); with more than three monitored
+  projects, use `A monitored project` and `A separate project outside the monitored scope`,
+  each with the id typed in Other. **Suggest the pipeline hosts first**: list the
+  `quickstart_pipeline_hosts` projects (or the terraform ones in terraform mode) as the leading
+  options, labeled for what they add - e.g. `acme-prod (has a default network - can also host
+  the log pipeline)` - then the other monitored projects, and let the user pick any of them:
+  a project without a usable network is still a fine host for metrics-only. A typed id must be
+  a GCP project id; if it is not, name what was wrong and ask the host-project question again.
+  **In quickstart mode the host project must be one of the monitored projects** (or inside a
+  selected folder): the Datadog UI's "Default project" is chosen from the selection, and the
+  service account gets its `roles/browser` grant there - a host outside the scope only works
+  in `--mode terraform`, so when the cwd is not a Terraform project and the user names an
+  outside host, say so and ask for a monitored one.
+- **Pipeline host with no network (with log forwarding on):** when the user wants logs and the
+  chosen host has no network with subnets, say so right away and re-ask with the options that
+  exist - a monitored pipeline host from `suggest-host`, an already-registered setup pointing
+  `--logs-host-project` at one, `--mode terraform` with `--logs-host-project` (any subnet
+  works there), or metrics-only for now. Never create a network.
 
-**Remember the resolved `DD_SITE`.** Most agent runtimes start a fresh shell per command, so the
-`export` above is gone by the next block. That is why the loader line is repeated verbatim at the top
-of every later block that needs credentials - it is deliberate, not drift; don't strip it. `DD_SITE` is not a secret, so every later block re-establishes it
-itself with an explicit `DD_SITE='<site>'; export DD_SITE` - substitute the site confirmed in Phase 0.
-It is a plain assignment rather than `: "${DD_SITE:=...}"` on purpose: `:=` only fills in an *unset or
-empty* value, so a wrong non-empty `DD_SITE` sitting in `.env` would survive it and every call would go to
-the wrong region. The keys are guarded with `:?` instead, so a missing key aborts loudly rather than
-sending an empty header. **Never inline the key values** - they must always
-arrive through the loader as `$DD_API_KEY` / `$DD_APP_KEY`. Two consequences follow, and both are
-deliberate:
+`discover projects` filters with `testIamPermissions` and prints what the credentials can
+actually set up - show the stderr summary before generating anything; visibility alone is not
+setup permission. To monitor folders, expand them first
+(`discover expand-folders --folders 111,222`) and pass the printed `project_ids` as `--projects`
+**in addition to** `--folders`: folder-level IAM is inherited, but API enablement is per-project,
+so the expanded list is what enables the APIs in each project. Compare the expansion with
+`discover projects --scope monitored` and explain any missing permissions - do not silently drop
+projects from the requested scope. A failed lookup prints the HTTP status and body: continue
+with whatever part still succeeded (e.g. projects without folders), and tell the user what
+failed.
 
-- **Datadog calls pass headers on stdin**, as `printf 'DD-API-KEY: %s\n' "$DD_API_KEY" | curl -H @- ...`.
-  `printf` is a shell builtin, so the key never becomes an argument of any process and never appears in
-  `ps`. Writing `-H "DD-API-KEY: $DD_API_KEY"` instead would put it in curl's argv. (`-H @-` needs
-  curl 7.55+; it reads only the header lines, so `-d` and `--data-urlencode` still work normally.)
-- **Terraform never receives the keys as values at all** for AWS, Azure, and GCP: the Datadog provider
-  reads `DD_API_KEY` / `DD_APP_KEY` from the environment, so there are no root variables, no `-var=`
-  arguments, and nothing for Terraform to record in state or a saved plan. (OCI is the exception - its
-  module needs them as inputs, so there they travel as `TF_VAR_*`.)
+**Log forwarding.** With the scope settled, ask one more question - **Enable log forwarding
+on all the monitored projects?** - with options `Yes, forward logs from all the monitored
+projects` / `No, metrics and resource collection only` (the same order as the Azure skill's
+own log step). Log forwarding is always enabled on every monitored project or not at all -
+never on a subset - so the question names the whole scope. The pipeline runs continuously
+(Dataflow worker VMs, Pub/Sub, storage) and incurs GCP cost on top of Datadog ingestion - say
+that when asking, not after the run. On `Yes`, one pipeline host project forwards logs from
+many projects and folders (the same control-plane shape as Azure's LFO subscription), and the
+pipeline always runs in the **host project** (Phase 1's answer). What is asked next depends on
+the setup mode - detect it the same way Phase 2 does (a Terraform project in the working
+directory means the terraform-mode questions; anything else means quickstart, even if Phase 2
+later lets a Terraform-repo user pick quickstart - then only the region answer carries over):
 
-Together with the loader, that keeps both keys out of the transcript, out of shell history, and out of
-the process list.
+**Quickstart mode** (the default). The pyz runs the Dataflow job in the host project on the
+**default network** - no subnet is chosen, no network probe runs, no state backend is created
+(there is no Terraform state; the pipeline's dedicated Datadog API key goes straight from the
+Datadog API into Secret Manager). The Phase 1 host question already suggested the pipeline
+hosts from `suggest-host`; `setup` itself fail-fasts as the backstop when the host project has
+no network named `default` (a custom VPC cannot be selected and no network is ever created).
+Ask just two questions in one `AskUserQuestion` call:
 
-**Tools.** `terraform` is required, plus `jq` for Phase 1. The `gcloud` CLI is optional for discovery,
-but the `google` provider needs ambient GCP credentials either way
-(`gcloud auth application-default login`, or `GOOGLE_APPLICATION_CREDENTIALS`):
+- **Pipeline region** - `Which region should run the log-forwarding pipeline?` with the
+  monitored projects' busiest region (or `us-central1` when nothing is running anywhere) as
+  the recommended option; choose Other to type any GCP region. Passed as `--logs-region`.
+- **Log filters** - `Which logs should be forwarded?` - options `All logs (recommended)` /
+  `Only matching an inclusion filter` (choose Other and type the Cloud Logging filter, e.g.
+  `severity>=WARNING` or `resource.type="gce_instance"`) / `All except some filters` (choose
+  Other and type `name=filter` pairs, e.g. `exclude-debug=severity=DEBUG,
+  exclude-health=httpRequest.requestUrl="/healthz"`). Passed as `--logs-inclusion-filter`
+  and repeatable `--logs-exclusion-filter name=filter`. No preference means no filters:
+  everything is forwarded, nothing is excluded.
+
+The pyz creates the Pub/Sub topic and dead-letter queue, the staging bucket, the Secret
+Manager entry, the log sinks on every monitored project and folder, and the Dataflow job
+itself; a step that fails reports to the workflow and stdout, and a re-run adopts what already
+exists. `--logs-projects`, `--logs-folders`, `--logs-subnetwork`, `--logs-ip-configuration`,
+and `--backend-*` are terraform-mode-only - `setup` refuses them in quickstart mode.
+`--logs-host-project` is refused on a fresh quickstart setup but is legal on the resume path
+(an already-registered account's pipeline can live in another project).
+
+**Terraform mode.** The pipeline's workers can only attach to one of that project's subnets -
+or a Shared VPC subnet from elsewhere - so the next probe looks at the host project only;
+**region is never asked**:
 
 ```bash
-command -v terraform || echo "MISSING terraform - https://developer.hashicorp.com/terraform/install"
-command -v jq || echo "MISSING jq - needed to read the delegate email in Phase 1"
-command -v gcloud >/dev/null 2>&1 && echo "gcloud: available" || echo "gcloud: not installed"
+python3 -I -B <skill>/scripts/gcp.py suggest-logs-subnet \
+  --host-project <HOST_PROJECT_ID> [--projects <CANDIDATE_FORWARD_FROM_PROJECTS>]
 ```
 
-If `jq` isn't available, read `data.attributes.delegate_account_email` out of the raw JSON response in
-Phase 1 yourself instead of piping through `jq`.
+It probes, read-only: whether the host project qualifies to host the pipeline (the
+control-plane right set), and the subnets it has across all regions. The forward-from
+projects feed only the instance-count tiebreak (where the logs are generated). Act on its
+verdict:
 
-**The snippets here are POSIX shell.** Under PowerShell or `cmd`, use the Windows equivalents
-(`Get-Command`, `$env:VAR`, `2>$null`, `curl.exe`) - same calls, same order.
+- **`subnets`** - ask `Which subnet should the Dataflow workers use?` with the probe's
+  listed subnets as options (`name (network)` in its region; the probe's `suggested_subnet` -
+  the one in the busiest instance region, or the only one - is the recommended option; choose
+  Other to paste a Shared VPC subnet's full URL, which needs the Dataflow service agent
+  granted `roles/compute.networkUser` by the network admin). **The chosen subnet's region is
+  the pipeline region** - derived from the choice, never asked as a separate question; pass
+  it as `--logs-region` and the choice as
+  `--logs-subnetwork regions/<REGION>/subnetworks/<NAME>` (or the full URL).
+- **`no_subnets`** (the host project has no subnet in any region) or
+  **`missing_host_permissions`** (the host project lacks the pipeline-host rights) - stop the
+  log setup. This skill never creates networks; tell the user they need to **set up a VPC
+  subnet in the host project (or point at a Shared VPC one) and get the missing permission
+  first**, then ask whether to **proceed metrics-only now** (recommended) or wait and re-run
+  the whole flow once both are in place. A different pipeline host project can be named
+  (`--logs-host-project`), and its rights are then probed - but do not offer that as a way
+  around the stop unless the user asks. On metrics-only, continue the onboarding without the
+  log questions - do not set up logs for only some of the monitored projects.
 
-## Phase 1: Gather Datadog Delegate Principal
-
-Datadog impersonates the customer's service account through a per-org delegate service account. Get its
-email - **GET first**, and only POST if the org has no delegate yet, so an existing one is reused rather
-than re-created:
+Then gather - read-only, before any further question, so the questions carry suggestions
+instead of blind defaults:
 
 ```bash
-for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-# Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-: "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-resp=$(printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" \
-  | curl -sS -w '\n%{http_code}' -X GET \
-      -H @- "https://api.${DD_SITE}/api/v2/integration/gcp/sts_delegate")
-code=$(printf '%s' "$resp" | tail -1); body=$(printf '%s' "$resp" | sed '$d')
-if [ "$code" = "404" ]; then
-  echo "no delegate exists yet (HTTP 404) - creating one"
-  resp=$(printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" \
-    | curl -sS -w '\n%{http_code}' -X POST -H "Content-Type: application/json" -d '{}' \
-        -H @- "https://api.${DD_SITE}/api/v2/integration/gcp/sts_delegate")
-  code=$(printf '%s' "$resp" | tail -1); body=$(printf '%s' "$resp" | sed '$d')
-elif [ "$code" != "200" ]; then
-  echo "GET sts_delegate returned HTTP $code - not creating anything. Response:"
-  printf '%s\n' "$body"
-  echo "403 means the app key lacks permission, 429 is rate limiting, 000 is a transport failure, 5xx is"
-  echo "server-side. None of those mean 'no delegate exists', so a POST here could create one you did not"
-  echo "intend. Resolve the error, then re-run. If the body says no delegate exists, POST explicitly."
-  exit 1
-fi
-[ "$code" = "200" ] || { echo "sts_delegate failed with HTTP $code:"; printf '%s\n' "$body"; exit 1; }
-email=$(printf '%s' "$body" | jq -r '.data.attributes.delegate_account_email // empty')
-case "$email" in
-  *@*.iam.gserviceaccount.com) echo "DATADOG_PRINCIPAL_ID=$email" ;;
-  *) echo "did not get a delegate service-account email; response was:"; printf '%s\n' "$body"; exit 1 ;;
-esac
+python3 -I -B <skill>/scripts/gcp.py suggest-logs \
+  --host-project <HOST_PROJECT_ID> --logs-region <REGION> \
+  --logs-subnetwork regions/<REGION>/subnetworks/<NAME> \
+  [--projects <CANDIDATE_FORWARD_FROM_PROJECTS>] [--folders <FOLDERS>]
 ```
 
-Remember the printed email as `DATADOG_PRINCIPAL_ID` - the Terraform below needs it. It is org-specific
-and cannot be hardcoded.
+One run answers, capability-probed with `testIamPermissions`: whether the host project
+**qualifies to host the pipeline** (the control-plane right set), whether every forward-from
+scope can carry its **log sink**, whether a pipeline **already exists** in a candidate (a
+second one would double-ingest the same logs), where the **workers can run** (the network
+verdict on the chosen subnet: the external-IP org policy, and Private Google Access and NAT
+coverage when external IPs are forbidden), and whether the scopes **overlap**. Act on its
+verdict honestly - each skip condition names what to do:
 
-**Never continue on an empty or `null` email.** The guards above exist because `curl -s | jq -r` on an
-error response prints `null`, which would silently become `member = "serviceAccount:null"` in the
-Terraform and produce an integration that cannot authenticate.
+- **`ready` / `ready_private`** - ask the remaining questions in a second `AskUserQuestion`
+  call, with the suggestions stated in the questions:
+  - **Pipeline host project:** not asked - it is the host project (Phase 1's answer, which
+    the probe already qualified). A user who insists on a different pipeline host names it
+    (`--logs-host-project`); `setup`'s gate then surfaces insufficient rights, never silently.
+  - **Forward-from scopes:** the integration's monitored projects and folders, all of them -
+    log forwarding is enabled on every monitored project or not at all, so never drop a scope
+    to work around a missing right (that is what `missing_sink_permissions` below is for).
+    Never both a folder and a project inside it (the verdict above already refused the
+    overlap).
+  - **Log filters:** `Which logs should be forwarded?` - the same options and Other-driven
+    free text as the quickstart-mode filter question above. No preference means no filters:
+    everything is forwarded, nothing is excluded.
+- **`missing_host_permissions` / `missing_sink_permissions`** - skip log forwarding: do not ask
+  the further questions, present the missing rights per scope (the JSON lists them) so the user
+  can request them, and note that logs are added later by re-running with
+  `--enable-log-forwarding` once the rights are granted. When the gather also reports that no
+  subnet exists in the region, say it as one combined ask: the user needs to **set up a VPC
+  subnet and get the permission first** - then ask whether to **proceed metrics-only now**
+  (recommended) or wait and re-run the whole flow once both are in place; on metrics-only,
+  continue the onboarding without the log questions. Never narrow the scopes instead - logs
+  cover every monitored project or none.
+- **`existing_pipeline`** - a pipeline already exists; do not generate a second one. Keep it
+  (verify it with `verify --logs`), or have the user remove it by hand first - never overwrite
+  silently.
+- **`blocked`** (network) - the network admin must first enable what the verdict names
+  (Private Google Access, a covering NAT gateway); surface it, do not work around it. External
+  IPs that cannot be determined count as forbidden - never guess.
+- **`no_default_network`** - should not happen in the new flow (the subnet was chosen before
+  this gather, so the network verdict evaluates it directly); if it appears, a subnet was not
+  passed - go back to the subnet question above rather than asking free text. Never create a
+  network from this skill.
+- **`subnet_not_found`** - the passed subnet name does not exist in the region: pick one of the
+  listed subnets (or pass a Shared VPC subnet's full URL) and re-run.
+- **`no_subnets`** - no subnet exists in the region at all, so Dataflow has nothing to attach to:
+  stop the log-forwarding setup. Do not offer to create a network (this skill never creates
+  them, matching the standalone skill); tell the user to create a subnet outside this skill, or
+  point at a Shared VPC subnet, and re-run - or proceed metrics-only and add logs later with
+  `--enable-log-forwarding`.
+- **`unreadable`** - the probe could not read the rights; surface that honestly. The apply will
+  fail loudly if the rights are genuinely missing, but say so before generating.
+- **`overlap`** - a selected project sits inside a selected folder; drop the inner scope and
+  re-run the gather.
 
-If `jq` is unavailable, run the block exactly as written **except** the `email=$(... | jq -r ...)` line -
-do not remove the `printf ... | curl -H @-` pipeline, which is what supplies authentication. Read
-`data.attributes.delegate_account_email` out of `$body` yourself and apply the same rule: refuse to proceed
-unless it looks like a `...@....iam.gserviceaccount.com` address.
-
-## Phase 2: Determine Scope
-
-Ask the user if they already know which GCP project IDs and/or folder IDs they want Datadog to monitor.
-
-If they do, collect:
-- Which GCP project should host the Datadog service account (the "host project")?
-- The list of project IDs and/or folder IDs to monitor.
-
-If they don't know or want help figuring it out:
-
-**If the `gcloud` CLI is available**, offer to discover their GCP
-environment. Explain that you will use `gcloud` to list their organizations, folders, and projects
-so they can pick which ones to monitor. This is best-effort - run each command independently and
-work with whatever succeeds:
-
-**Organizations:**
-```bash
-gcloud organizations list --format="table(displayName, name)"
-```
-
-**Folders** (uses the REST API to search all active folders across the org; also requires `gcloud`
-for the access token):
-```bash
-printf 'Authorization: Bearer %s\n' "$(gcloud auth print-access-token)" \
-  | curl -sS -H @- -H "Content-Type: application/json" \
-      -d '{"query": "lifecycleState=ACTIVE"}' \
-      "https://cloudresourcemanager.googleapis.com/v2/folders:search"
-```
-If the response contains a `nextPageToken`, paginate by adding `"pageToken": "<token>"` to the request body
-until all folders are retrieved.
-
-**Expand nested folders yourself.** The search above returns every active folder in the org, so use it to
-build the *full* descendant set for whatever the user picks: for each chosen folder, collect every folder
-whose `parent` chain leads back to it, then list the projects of all of them:
+**Before generating with log forwarding in terraform mode, create the state backend** (the
+dedicated API key the pipeline file creates IS recorded in Terraform state, so state goes to
+an encrypted, access-controlled GCS remote backend, never a local `terraform.tfstate`):
 
 ```bash
-# replace these with the chosen folder and every folder nested beneath it
-set -- 123456789012 987654321098
-for folder do
-  gcloud projects list --filter="parent.id=${folder} AND lifecycleState=ACTIVE AND NOT projectId:sys*" \
-    --format="value(projectId)"
-done | sort -u
+python3 -I -B <skill>/scripts/gcp.py setup-backend --host-project <P> --region <REGION>
 ```
 
-Put that expanded list into the Terraform's `project_ids` **in addition to** keeping the chosen folders in
-`folder_ids`. The reason is in the template: folder-level IAM is inherited by every descendant project, but
-API enablement is not, and the `google_projects` data source matches on immediate parent only. Folders in
-`folder_ids` cover IAM (including projects created later); the expanded `project_ids` is what actually
-enables the required APIs in each existing project. Skipping the expansion produces an integration that
-looks configured but silently collects nothing from projects in sub-folders.
+It enables the storage API if needed, creates the bucket with public access prevented, and
+prints the `--backend-bucket` / `--backend-prefix` values to pass to `setup` - `generate`
+refuses `--enable-log-forwarding` without them. Quickstart mode never creates a backend: the
+pyz holds no Terraform state at all.
 
-**Projects** (active only, excluding system projects):
-```bash
-gcloud projects list --filter="lifecycleState=ACTIVE AND NOT projectId:sys*" --format="table(projectId, name, parent.id)"
-```
+## Phase 2: Run the Setup
 
-If any individual command fails (e.g., the user lacks permission to list organizations or folders),
-inform the user which command failed and why, but continue with whatever information was
-successfully retrieved. For example, if they can list projects but not folders, proceed with
-project-level setup.
+### Setup mode (do not ask about this in Phase 1)
 
-**Otherwise** (`gcloud` not installed or not authenticated), ask the user to gather the IDs from
-the GCP Console:
-- **Project IDs**: console.cloud.google.com → project picker (top bar) → each project's ID is shown
-  next to its name.
-- **Folder IDs** (optional): console.cloud.google.com → **IAM & Admin** → **Manage Resources** →
-  expand the org tree; folder IDs are visible in the resource manager.
-- **Every project inside those folders, including nested sub-folders** - expand the whole subtree in
-  **Manage Resources** and collect each project ID. This is not optional busywork: the Terraform enables
-  the required APIs per project, so any project you don't list gets folder-inherited IAM and no API
-  enablement, and collects nothing. If the user won't enumerate them, tell them folder-scoped setup needs
-  `gcloud` (which can expand the subtree automatically) and offer project-scoped setup instead.
-- **Host project**: ask which project the Datadog service account should live in.
+Pick the mode from the working directory, silently:
 
-Present whatever results were gathered in a readable format and let the user choose:
-- **Specific projects**: list of project IDs
-- **Folders**: list of folder IDs (Datadog will discover all active projects within them)
-- **Both**: a combination of explicit projects and folders
+1. **If the working directory is not a Terraform project** (no `*.tf` files, no `.terraform/`,
+   no `terraform.tfstate` at the root), use **quickstart** without asking the user. It runs
+   Datadog's `gcp_integration_quickstart.pyz` under the user's `gcloud` session - no local
+   Terraform state, no Terraform CLI needed - and does everything in one run: the service
+   account (adopting an existing one of the same name), the delegate binding, the APIs, the
+   roles, the registration, and, when log forwarding is on, the whole log pipeline as part of
+   the same workflow.
+2. **If the working directory is a Terraform project**, ask one `AskUserQuestion`:
+   - **Quickstart (recommended)** - runs the pyz; no new `.tf` files in your project, no
+     state entanglement.
+   - **Terraform (extend this project)** - renders `main.tf` (+ `datadog-gcp-log-forwarding.tf`
+     when logs are on) in the current directory and `terraform plan` / `apply` runs locally.
+     Requires the `terraform` CLI and the encrypted GCS remote backend when log forwarding is
+     on (the pipeline's dedicated API key lands in state).
+   Default to **Quickstart** if the user does not pick.
 
-Then ask which project should host the Datadog service account.
+Pass the chosen value to `setup` as `--mode quickstart` or `--mode terraform`. The flag's
+default inside `setup` is already `quickstart`, so omitting it is equivalent to `--mode
+quickstart` when you have decided the cwd is not a Terraform project. An explicit user
+preference overrides the cwd default: when the user says to put the integration in their
+Terraform, or names a state backend for it ("state goes to our GCS bucket"), use
+`--mode terraform` even in a directory that is not yet a Terraform project - say which mode
+you picked and why. The same holds in reverse: in a Terraform project whose owner asks for
+the quickstart, run the pyz and touch none of their `.tf` files.
 
-## Phase 3: Generate and Apply Terraform
+### Quickstart mode
 
-### Check what already exists - local Terraform first, then Datadog
-
-Do this **before** generating or applying anything, and in this order. Local state first, because it
-decides whether an existing integration is something you can update or something you must not touch:
+One command runs the whole flow to a registered integration (and, with
+`--enable-log-forwarding`, a live log pipeline) - there is no plan and no separate apply:
 
 ```bash
-find . -maxdepth 1 -type f \( -name '*.tf' -o -name 'terraform.tfstate' \) -print
-# A project is "present" if it has configuration - .terraform/ may simply not exist yet on a fresh clone
-# with a remote backend, and terraform.tfstate does not exist at all when state is remote.
-if [ -n "$(find . -maxdepth 1 -type f \( -name '*.tf' -o -name '*.tf.json' \) -print -quit)" ]; then
-  terraform init -input=false >/dev/null || { echo "terraform init failed - resolve that before concluding anything about existing state"; exit 1; }
-  out=$(terraform state list 2>&1); rc=$?
-  if [ "$rc" -ne 0 ]; then
-    case $out in
-      *'No state file'*|*'no state'*|*'Backend initialization required'*)
-        echo "project is initialized but has no state yet - treat as a clean install" ;;
-      *)
-        printf '%s\n' "$out"
-        echo "could not read state (backend or credentials problem) - do NOT treat this as 'nothing exists'"; exit 1 ;;
-    esac
-  elif [ -z "$out" ]; then
-    echo "state is empty - treat as a clean install"
-  else
-    printf '%s\n' "$out" | grep -F 'datadog_integration_gcp_sts' || echo "state exists but holds no datadog_integration_gcp_sts resource"
-  fi
-else
-  echo "no Terraform configuration here yet - clean install"
-fi
+python3 -I -B <skill>/scripts/gcp.py setup \
+  --mode quickstart \
+  --host-project <HOST_PROJECT_ID> \
+  [--projects p1,p2] [--folders 111,222] \
+  [--sa-id datadog-integration] \
+  [--enable-log-forwarding --logs-region <R> \
+   [--logs-inclusion-filter <F>] [--logs-exclusion-filter <NAME>=<FILTER> ...]] \
+  [--site <DD_SITE>] [--dir ./dd-gcp-integration]
 ```
 
-Match the **exact** resource address `datadog_integration_gcp_sts`, not a loose `grep -i datadog`: unrelated Datadog
-resources, or cloud IAM left behind by a partial apply, would otherwise read as a managed integration.
+In order: it validates both keys, checks the `gcloud` CLI session (the pyz shells out to
+`gcloud` - `gcloud auth login`, not just application-default credentials), reconciles what
+already exists (the same precheck as terraform mode: the Datadog registrations and the local
+state), verifies the per-container setup rights for every selected project, folder, and
+folder-descendant project with the same `testIamPermissions` set the Datadog UI's options are
+filtered on (a missing right stops the run before anything is POSTed), expands the selected
+folders, builds the selections payload - the same shape the Datadog UI posts when the user
+picks projects and toggles logs/metrics: the host project, the service-account id, the
+selected projects and recursive folder trees, the account configuration with the UI's own
+defaults (resource collection on, automute on, the prometheus metric namespace disabled,
+monitoring limited to the selected projects via `project_filter_configs`), and, when logs are
+on, the region, filters, and Dataflow settings - POSTs it to
+`/api/unstable/integration/gcp/workflow/gcp-integration-setup` (a fresh workflow id per run),
+downloads `gcp_integration_quickstart.pyz` at the pinned upstream commit (SHA-256-verified -
+nothing unverified is executed), and runs it with the keys in the environment only. The pyz
+prints progress for each step and exits non-zero on failure; the selections POST carries no
+secrets.
 
-Then ask Datadog what it already has:
+**Adding log forwarding to an already-registered account** is the quickstart's resume path:
+the integration pyz cannot re-run against a registered account (it would create a duplicate
+registration), so `setup --mode quickstart --enable-log-forwarding` on a registered host
+project runs Datadog's **logs-only quickstart** instead - `gcp_log_forwarding_quickstart.pyz`
+against a `gcp-log-forwarding-setup` workflow (pinned and SHA-256 verified the same way). It
+creates the DEDICATED Dataflow service account (`export-logs-to-datadog-sa`) in the pipeline
+host and deploys the pipeline, the sinks, and the secret; the existing registration is
+left untouched. The forward-from scope is `--projects` / `--folders`, and the pipeline host is
+the integration's host project by default - or any project with a `default` network the user
+picks, passed as `--logs-host-project` (the fresh-setup path cannot do this: it hosts the
+pipeline in `--host-project`, which the selection monitors).
+
+| Stop | What to do |
+|---|---|
+| quickstart complete (exit 0) | The integration is registered - skip Phase 3 and go straight to Phase 4 |
+| `gcloud` missing / not signed in | Install it, or when the CLI has no signed-in account run **`sign-in --cli`** - it opens the browser with the Google sign-in URL itself, waits, and the verification code comes back with `sign-in --cli --submit-code <CODE>` - then re-run `setup` |
+| already registered (exit 3) | The host project is already integrated - nothing to do; confirm health with `verify`. With `--enable-log-forwarding` the run does NOT stop: it resumes with the logs-only quickstart and deploys the pipeline |
+| local-state rollback (exit 1) | A previous Terraform run left integration resources in local state - resolve that first; the quickstart must not adopt what another tool manages |
+| selection rights missing (exit 1) | A selected project or folder fails the `testIamPermissions` probe (the named rights) - request them and re-run; the Datadog UI never offers containers that fail it |
+| host outside the selection (exit 1) | The quickstart hosts the service account in a monitored project - monitor it too, or use terraform mode for an outside host |
+| `sa_collision` (note, run continues) | The service account exists and is NOT registered - the pyz adopts it and registers it |
+| pyz exit non-zero | Fix what its output named (gcloud login, missing permission, workflow state) and re-run `setup`; a re-run adopts whatever already exists |
+| `enable apis` failed (exit 1) | `gcloud services enable` returned non-zero on the host or pipeline-host project - the signed-in account needs `roles/serviceusage.serviceUsageAdmin` there; grant it and re-run `setup` |
+| terraform-only flags | `--logs-subnetwork`, `--logs-ip-configuration`, `--backend-*` are refused in quickstart mode - the pyz runs the pipeline on the pipeline host's `default` network. `--logs-host-project` is quickstart-legal on the resume path only (an already-registered account's pipeline can live in another project with a `default` network); on a fresh setup it is refused |
+| pipeline host has no `default` network (exit 1) | The pyz launches the Dataflow job with no network parameter, so the workers land on the network literally named `default` of the pipeline host project. A custom-VPC-only project cannot host it, and this skill never creates a network: ask which project that has a `default` network should host the pipeline (fresh setup: `--host-project`, monitored too; already-registered: `--logs-host-project`), or use terraform mode, whose `--logs-subnetwork` takes any VPC. The check runs before anything is provisioned |
+
+### Terraform mode
+
+One command runs the whole flow up to a saved plan and stops at the first decision:
 
 ```bash
-for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-# Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-: "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-resp=$(printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" \
-  | curl -sS -w '\n%{http_code}' -X GET -H @- "https://api.${DD_SITE}/api/v2/integration/gcp/accounts")
-code=$(printf '%s' "$resp" | tail -1); body=$(printf '%s' "$resp" | sed '$d')
-[ "$code" = "200" ] || { echo "lookup failed with HTTP $code - do not assume 'not connected':"; printf '%s\n' "$body"; exit 1; }
-printf '%s\n' "$body"
+python3 -I -B <skill>/scripts/gcp.py setup \
+  --mode terraform \
+  --host-project <HOST_PROJECT_ID> \
+  [--projects p1,p2] [--folders 111,222] \
+  [--sa-id datadog-integration] [--allow-empty-projects] \
+  [--enable-log-forwarding --logs-region <R> --logs-subnetwork <S> \
+   --backend-bucket <B> [--logs-host-project <P>] [--logs-projects p1,p2] [--logs-folders 111,222] \
+   [--logs-ip-configuration WORKER_IP_PRIVATE] [--logs-inclusion-filter <F>] \
+   [--logs-exclusion-filter <NAME>=<FILTER> ...] [--backend-prefix dd-gcp-integration]] \
+  [--dir ./dd-gcp-integration] [--site <DD_SITE>] [--force] [--console-ready]
 ```
 
-Now reconcile the two answers before doing anything:
+In order: it validates both keys (the API key against
+[Validate API key](https://docs.datadoghq.com/api/latest/authentication/#validate-api-key), the app
+key against [Get current user details](https://docs.datadoghq.com/api/latest/users/#get-current-user-details);
+`DD_SITE` and `APP_BASE` come from that step), runs the credential step (application-default
+credentials that verify are used as-is; otherwise a bounded browser sign-in; the host project is
+verified against the Cloud Resource Manager API), fetches the org's delegate principal
+(org-specific - never hardcoded), reconciles what already exists (local state + Datadog
+registrations via
+[List all GCP STS-enabled service accounts](https://docs.datadoghq.com/api/latest/gcp-integration/#list-all-gcp-sts-enabled-service-accounts)
++ the service account), generates the configuration, runs `terraform init`, and
+saves `terraform plan -out=tfplan` (umask 077, keys via the environment only). Run it from one
+directory that holds the `.env` (or a symlink to it).
 
-- **Not in Datadog, nothing in local state** - a clean install. Continue.
-- **In Datadog *and* present in local state** - this is the update/repair case, not a duplicate.
-  Continue into the Terraform below as a change to the existing resources, and let the plan show
-  what it will alter.
-- **In Datadog but *absent* from local state** (a service account for the host project from Phase 2 is already registered) - stop. Applying would either create a
-  duplicate or fight with whatever manages it. Say so plainly and offer the options: import the existing
-  object into this project (`terraform import datadog_integration_gcp_sts.datadog_integration "<integration-uuid>"` - the uuid
-  comes from `GET /api/v2/integration/gcp/accounts`, not the project id or service-account email), manage it where it is already managed, or delete it in Datadog first.
-  Only continue if the user picks one and confirms.
-  Two things about importing, in this order. **Generate the configuration first** (the Terraform below,
-  adapted to the identity that already exists - same role/app/service-account name), because `terraform
-  import` binds an existing object to a *configured* resource address and fails without one. And importing
-  the Datadog registration alone is not enough: the cloud-side identity (the IAM role, the app registration,
-  the service account) is still outside state, so either import those too or reference them with data
-  sources, or the next apply will try to create them again and collide.
+With `--enable-log-forwarding`, the generate step writes two files: `main.tf` (the integration,
+now carrying the GCS remote-state backend block) and `datadog-gcp-log-forwarding.tf` (the
+dedicated `datadog_api_key`, the Dataflow service account, the GCS staging bucket, the Pub/Sub
+topic/subscription and dead-letter queue, the Secret Manager secret, the log sinks on the chosen
+scopes with their publisher grants, and the `google_dataflow_job`). First it runs the same
+read-only gate as `suggest-logs` (rights, existing pipeline, overlap, network) and stops on any skip
+condition - the agent should already have skipped logs at question time, so a stop here means
+something changed; surface it, do not work around it. The pipeline file reuses the project's
+providers and `local.datadog_site`; its own locals are `log_forwarding_`-prefixed, so it
+composes with the integration file without collisions.
 
-   ```bash
-   # the uuid comes from the accounts listing, not the project id or service-account email
-   terraform import datadog_integration_gcp_sts.datadog_integration "<integration-uuid>"
-   ```
-- **Present in local state but *absent* from Datadog** - a partial or rolled-back install. The cloud-side
-  resources may exist while the registration does not. Do not start from scratch: run the plan and let it
-  show what is missing, and expect it to re-create only the registration.
+| Stop | What to do |
+|---|---|
+| plan ready (exit 0) | The plan is saved to `<dir>/tfplan` - show it and continue to Phase 3 |
+| `keys_unset` / `api_key_invalid` / `app_key_invalid` | On a commercial site, run **`setup-keys --site <DD_SITE>`** first: it creates **both keys directly through the authenticated pup session** into `.env.local` - no browser. **Only if it reports neither works** (pup missing, not logged in, missing scopes, wrong-site session, or creation failed), invoke the dd-account-setup skill, which owns the browser sign-in. On `ddog-gov.com` / `us2.ddog-gov.com`, ask the user for the keys directly |
+| sign-in gate (exit 4) | **Your Google session has expired, please login in the browser.** Tell the user exactly that, wait for them to login in the browser, then ask **Continue or Abandon** - a binary question with no wait option (Abandon stops the flow; it can be re-run any time). On Continue, re-run `setup` with `--console-ready` |
+| credentials exit 5 | `gcloud` is missing - its install recipe was printed; install it, then re-run |
+| credentials exit 6 | The browser sign-in is waiting for the verification code: surface the URL it printed and ask the user to **paste in the code it shows** - a plain paste-in request, not a choice list (the code is free text the question tool cannot enumerate). Then run `sign-in --submit-code <CODE> --project <HOST_PROJECT_ID>` and re-run `setup` |
+| `import_needed` (exit 3) | The project is already integrated with Datadog - nothing to do, and applying would create a duplicate. Confirm health with `verify`; give the user the printed `config_id`. Do not offer to import, re-create, or "fix" the registration |
+| `sa_collision` (exit 1) | The service account exists in GCP but is not registered - pick a distinct `--sa-id` and re-run |
+| generate exit 2 | `main.tf` (or `datadog-gcp-log-forwarding.tf`) already exists - re-run with `--force` only after reviewing what it replaces |
+| stale forwarding file (exit 1) | `datadog-gcp-log-forwarding.tf` exists from a previous `--enable-log-forwarding` run but this generate is metrics-only - re-run with the flag (and `--backend-bucket`) to regenerate it, or delete the file by hand and review the destroy the next plan implies (never let Terraform keep loading it silently) |
+| log-scope overlap (exit 1) | A selected project sits inside a selected folder (or a folder inside another) - the folder's sink already exports those logs; drop the inner scope and re-run |
+| log-forwarding rights missing (exit 1) | The gate probed the pipeline-host / sink rights and found them missing - skip logs: re-run without `--enable-log-forwarding` (metrics-only), ask for the printed rights, and re-run with the flag once granted |
+| existing pipeline (exit 1) | A log-forwarding pipeline already exists in the host project - keep it (verify with `--logs`) or remove it by hand; never generate a second one |
+| no subnet in the region (exit 1) | No subnet exists in the region at all - this skill never creates networks; the user must create a subnet outside this skill (or point at a Shared VPC subnet) and re-run, or re-run metrics-only and add logs later |
+| lookup errors (exit 1) | Do not assume "not connected" or "nothing exists" - surface the printed response and resolve it first |
 
-### Check for Existing Terraform
+**Existing Terraform project**: `setup` writes its own standalone project. To extend an existing
+one, read its `.tf` files, reuse the existing `datadog` / `google` provider blocks - never
+regenerate them - and add the resources from `references/terraform.md` in a new file, then run
+`plan` / `apply`.
 
-Before generating a new Terraform configuration, check if the user already has a Terraform project
-in the current directory or nearby:
+## Phase 3: Confirm and Apply
+
+**Quickstart mode:** there is nothing to confirm - `setup --mode quickstart` already ran the pyz
+end-to-end under the user's gcloud session (it prints progress for each step: scopes, selections,
+service account, delegate binding, roles, registration, and, with log forwarding, the pipeline).
+There is no saved plan and no separate `apply`; skip straight to Phase 4. The only pauses are
+failures the pyz surfaces - re-run `setup` after the user has fixed whatever it reported.
+
+**Terraform mode:** show the plan output to the user and **wait for explicit confirmation**. Never
+`-auto-approve`, never apply without a reviewed saved plan. Apply the saved plan (the script
+removes the plan file on every exit path and exits 1 on failure):
 
 ```bash
-find . -maxdepth 1 -type f \( -name '*.tf' -o -name 'terraform.tfstate' \) -print
+python3 -I -B <skill>/scripts/gcp.py apply --dir <DIR> --site <DD_SITE>
 ```
 
-**If existing `.tf` files are found:**
-- Read them to understand what providers and resources are already configured.
-- If a `datadog` provider already exists, reuse its configuration - do not create a duplicate.
-- If a `google` provider already exists, reuse it.
-- Only add the **new resources** needed (service account, IAM bindings, `datadog_integration_gcp_sts`)
-  to the existing project. Do not regenerate providers, variables, or terraform blocks that
-  already exist.
-- If the user has a modular layout, create a new file like `datadog-gcp-integration.tf` for the
-  Datadog resources.
+Re-plan after any change with the `plan` subcommand (it invalidates any stale saved plan first).
 
-**If no existing Terraform is found**, generate a standalone configuration.
+**With log forwarding, point two things out with the plan, before apply:** the dedicated
+Datadog API key the pipeline creates is recorded in Terraform state (disclosed up front in
+Phase 1 - the state lives in the encrypted GCS backend, and the plan file is created 0600 and
+deleted after apply, but the user should hear it at plan time), and the pipeline resources
+(the Dataflow job with its workers, the Pub/Sub topic and subscriptions, the staging bucket)
+run continuously and bill from the moment they are applied.
 
-The full HCL template - providers, API enablement, the service account, the token-creator binding for
-Datadog's delegate, the project and folder role bindings, and the `datadog_integration_gcp_sts`
-registration - is in **`references/terraform.md`**, along with the projects-only and folders-only
-variants. Read it now and emit it with the placeholders filled in.
-
-## Applying the Terraform
-
-1. Replace all `<PLACEHOLDER>` values in the template with the actual values gathered:
-   - `<USER_FOLDER_IDS>` and `<USER_PROJECT_IDS>` from Phase 2
-   - `<HOST_PROJECT_ID>` from Phase 2
-   - `<DATADOG_PRINCIPAL_ID>` from Phase 1
-   - `<DD_SITE>` from Phase 0
-2. If the user selected only projects (no folders), remove the `folder_ids` local, the `google_projects.folder_projects` data source, the `google_folder_iam_member` resource, and simplify `all_project_ids` to just `local.project_ids`.
-3. If the user selected only folders (no explicit projects), **still put the expanded descendant project
-   list from Phase 2 into `project_ids`** - do not set it to `[]`. `folder_ids` grants IAM (and covers
-   projects created later), but API enablement is per-project, so an empty `project_ids` leaves every
-   existing project in those folders without the required APIs.
-4. Run `terraform init` to install providers.
-5. Plan, and **save the plan to a file**. The Datadog provider reads `DD_API_KEY` / `DD_APP_KEY`
-   straight from the environment, so there are no root variables and no `-var=` arguments - nothing secret
-   ends up in the plan file, in state, or on a command line:
-
-   ```bash
-   for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-   DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-   # Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-   : "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-   umask 077          # tighten permissions on the plan file anyway
-   terraform plan -out=tfplan
-   ```
-
-   Show the plan output to the user and wait for explicit confirmation.
-6. Apply **that saved plan**, only after the user confirms it. Applying the file is what makes the
-   approval meaningful: `terraform apply` with no plan file computes a brand-new plan, and `-auto-approve`
-   would execute it without anyone seeing it, so anything changed since the plan would go in unreviewed:
-
-   ```bash
-   for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-   DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-   # Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-   : "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-   trap 'rm -f tfplan' EXIT HUP INT TERM   # the plan file goes away even if this is interrupted
-   if terraform apply tfplan; then
-     echo "apply complete"
-   else
-     echo "terraform apply FAILED - do NOT verify or report success"
-     exit 1
-   fi
-   ```
-
-   The `trap` removes the plan file on every exit path, including Ctrl-C while the user is deciding. The
-   `if`/`else` around the apply matters because a cleanup command as the block's last line would make a
-   failed apply exit 0, and the agent would go on to "verify" a deployment that never happened. (It is an
-   `if` rather than `status=$?` on purpose: `status` is a read-only variable in zsh.)
-
-   The plan file holds no key material at all, because the keys never become Terraform values - the provider
-   reads them from the environment. That is what makes `-out` safe here, on any Terraform version, and it is
-   why an existing project needs no variable changes either.
-
-7. After `terraform apply` succeeds, verify the integration registered with Datadog:
-
-   ```bash
-   for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-   DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-   # Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-   : "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-   resp=$(printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" \
-     | curl -sS -w '\n%{http_code}' -X GET -H @- "https://api.${DD_SITE}/api/v2/integration/gcp/accounts")
-   code=$(printf '%s' "$resp" | tail -1); body=$(printf '%s' "$resp" | sed '$d')
-   [ "$code" = "200" ] || { echo "lookup failed with HTTP $code - do not assume 'not connected':"; printf '%s\n' "$body"; exit 1; }
-   printf '%s\n' "$body"
-   ```
-
-   Confirm the response includes the service account email just provisioned. If it's missing, surface the response to the user so they can debug.
-
-## Getting the Most Out of Your Integration
-
-Once `terraform apply` completes successfully, congratulate the user and let them know metrics typically
-arrive within 5-10 minutes. Then check for early metrics and show a widget.
-
-### Checking for Metrics
-
-Give it a few seconds, then make a single query to the metrics API - substitute a project you actually put in
-monitoring scope for `<MONITORED_PROJECT_ID>` - not necessarily the host project, which the template
-allows to be out of scope:
+## Phase 4: Verify and Show First Data
 
 ```bash
-for f in .env.local .env; do [ -f "$f" ] || continue; for k in DD_SITE DD_API_KEY DD_APP_KEY; do eval "[ -n \"\${$k:-}\" ]" && continue; v=$(grep -E "^$k=" "$f" | head -1 | cut -d= -f2- | sed 's/^["'\'']//;s/["'\'']$//'); [ -n "$v" ] && export "$k=$v"; done; done
-DD_SITE='datadoghq.com'; export DD_SITE   # <- replace with the site confirmed in Phase 0.
-# Explicit assignment, not ':=': a wrong non-empty DD_SITE in .env would otherwise survive.
-: "${DD_API_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"; : "${DD_APP_KEY:?not set - run dd-account-setup (commercial sites) or supply it directly (government sites)}"
-sleep 10
-resp=$(printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" \
-  | curl -sS -w '\n%{http_code}' -G -H @- "https://api.${DD_SITE}/api/v1/query" \
-  --data-urlencode "from=$(($(date +%s) - 900))" \
-  --data-urlencode "to=$(date +%s)" \
-  --data-urlencode "query=avg:gcp.gce.instance.cpu.utilization{project_id:<MONITORED_PROJECT_ID>} by {instance_name}")
-code=$(printf '%s' "$resp" | tail -1); body=$(printf '%s' "$resp" | sed '$d')
-[ "$code" = "200" ] || { echo "metric query failed with HTTP $code - that is NOT 'metrics still propagating':"; printf '%s\n' "$body"; exit 1; }
-printf '%s\n' "$body"
+python3 -I -B <skill>/scripts/gcp.py verify --host-project <HOST_PROJECT_ID> \
+  [--logs --logs-projects <MONITORED_PROJECT_IDS> [--since 30m]] --site <DD_SITE>
+python3 -I -B <skill>/scripts/gcp.py metrics --project <MONITORED_PROJECT_ID> --site <DD_SITE>
 ```
 
-### Rendering the Widget
+`verify` fails loudly if the service account is not registered - surface its response rather than
+guessing. With `--logs` it searches Datadog for pipeline-forwarded GCP logs via
+[Logs events search](https://docs.datadoghq.com/api/latest/logs/#search-logs-post) from the monitored
+projects (the pipeline tags them `project_id:<project>`) over the `--since` window (default the
+last hour) - the one check that matters: if logs are in Datadog, the pipeline works. It reports
+which projects have events and which are quiet without guessing: the default forwards
+WARNING-and-above, so a project with no matching log activity in the window forwards nothing -
+wait for activity or re-run with a wider `--since` rather than declaring failure. The Dataflow
+job state and the dead-letter queue are GCP-side plumbing and are not read by this skill's
+verify (the Dataflow console link below shows them when someone wants the internals).
+Substitute a project actually in monitoring scope for `metrics` (not necessarily the
+host project, which the template allows to be out of scope): it queries
+`gcp.gce.instance.cpu.utilization` over the last 15 minutes via
+[Query timeseries points](https://docs.datadoghq.com/api/latest/metrics/#query-timeseries-points)
+and renders a sparkline per instance (top 3 by average, scaled to each series' real min/max); when
+no series exist yet it says
+metrics are still propagating. GCP metrics typically arrive within 5-10 minutes - the check is a
+quick look, not a wait. Do not render a chart or claim metrics are flowing until real datapoints
+exist; while data propagates, `references/after-setup.md` holds what to tell the user.
 
-**If the `series` array is non-empty**, render an ASCII chart from the real data:
-- Use the `pointlist` values to plot the line, scaling Y-axis to actual min/max.
-- Use box-drawing characters (`╭`, `╰`, `─`, `│`, `┤`) for the line.
-- List the instance names from each series `scope` at the bottom.
-- Show the top 3 series by average value if multiple are returned.
+Then point the user at (all links use `APP_BASE` from the preflight step):
 
-**If the `series` array is empty**, show this static preview instead and let the user know
-metrics are still propagating:
+- **GCP integration tile**: `<APP_BASE>/integrations/google-cloud-platform` - pre-built dashboard, verify the integration is active.
+- **Metrics Explorer**: `<APP_BASE>/metric/explorer?exp_metric=gcp.gce.instance.cpu.utilization`.
+- **Resource Catalog** / **Infrastructure Map**: `<APP_BASE>/infrastructure/catalog`, `<APP_BASE>/infrastructure/map`.
+- **Monitors** worth creating at `<APP_BASE>/monitors/create`: Compute Engine CPU utilization, Cloud SQL connections, GKE node count, Pub/Sub backlog.
+- **Log Management** (`<APP_BASE>/logs`) - already forwarding when `--enable-log-forwarding` was
+  used, **Log Patterns** (`<APP_BASE>/logs/patterns`), plus **APM** (`<APP_BASE>/apm/getting-started`),
+  **Notebooks** (`<APP_BASE>/notebook`), and the
+  **Dataflow console** (`https://console.cloud.google.com/dataflow/jobs/<REGION>?project=<HOST_PROJECT_ID>`).
 
-    ┌─────────────────────────────────────────────────────────┐
-    │  gcp.gce.instance.cpu.utilization   ▂▃▅▆▇▆▅▃▂▁▂▃▅  │
-    │  100% ┤                                          ╭──╮   │
-    │   75% ┤                    ╭───╮              ╭──╯  │   │
-    │   50% ┤              ╭────╯   ╰──╮     ╭────╯     │   │
-    │   25% ┤    ╭────────╯            ╰────╯           │   │
-    │    0% ┤────╯                                       │   │
-    │       └────────────────────────────────────────────┘   │
-    │                                                         │
-    │  Metrics are on their way - check back in a few minutes │
-    └─────────────────────────────────────────────────────────┘
-    Metrics Explorer: <APP_BASE>/metric/explorer?exp_metric=gcp.gce.instance.cpu.utilization
-
-Confirm to the user that their integration is configured and data will appear shortly. All links use `DD_SITE` - construct them as `<APP_BASE>/...`.
-
-- **GCP Integration tile**: `<APP_BASE>/integrations/google-cloud-platform` - access the pre-built dashboard and verify the integration is active.
-- **Metrics Explorer**: `<APP_BASE>/metric/explorer?exp_metric=gcp.gce.instance.cpu.utilization` - confirm data is flowing.
-- Each GCP sub-integration (Cloud SQL, Cloud Run, Pub/Sub, GKE, etc.) has its own dashboard that activates automatically when metrics for that service are detected.
-
-**Recommended Monitors** - suggest creating monitors for common GCP health signals at `<APP_BASE>/monitors/create`:
-- Compute Engine CPU exceeding a threshold
-- Cloud SQL connection counts approaching limits
-- GKE nodes entering NotReady state
-- Pub/Sub dead-letter queue growth
-
-**If resource collection was enabled:**
-- **Resource Catalog**: `<APP_BASE>/infrastructure/catalog` - browse Compute instances, Cloud SQL databases, GKE clusters, and more.
-- **Infrastructure Map**: `<APP_BASE>/infrastructure/map` - visualize GCP infrastructure.
-
-**Explore more Datadog products:**
-- **Log Management**: `<APP_BASE>/logs` - stream GCP logs for centralized search and alerting. Setup: https://docs.datadoghq.com/integrations/google_cloud_platform/#log-collection
-- **APM & Traces**: `<APP_BASE>/apm/getting-started` - distributed tracing for applications on Cloud Run, GKE, or Compute Engine.
-- **Notebooks**: `<APP_BASE>/notebook` - shareable investigations combining metrics, logs, and events.
+**Report at the end.** Close the run with a short report using these sections, in this order: what was
+set up (the setup mode, the host project and monitored projects and folders), whether log forwarding
+is on (terraform mode: subnet, region, filters; quickstart: region, filters) or metrics-only and why,
+the registration `config_id`, the verification evidence
+(registration confirmed; logs and metrics seen, or still propagating with the re-run command), and the
+integration tile link. Use categories and counts, not the user's infrastructure identifiers (project
+ids, folder ids) - the user already knows their own identifiers, and a report can travel further than the terminal.
 
 ## Important Notes
 
-- Always confirm project IDs, folder IDs, and the host project with the user before generating Terraform.
-- The user needs permission to create service accounts, enable services, and set IAM policy on every
-  project and folder in scope: `roles/resourcemanager.projectIamAdmin` /
-  `roles/resourcemanager.folderIamAdmin`, `roles/iam.serviceAccountAdmin` on the host project, and
-  `roles/serviceusage.serviceUsageAdmin` on every project where the config enables an API (the host
-  project included - it gets `iam.googleapis.com` and `iamcredentials.googleapis.com`).
-  `roles/serviceusage.serviceUsageConsumer`, which the service account itself receives, is not enough to
-  *enable* an API.
-- The Datadog delegate principal ID is org-specific and must be fetched from the API - it cannot be hardcoded.
-- The Datadog API and app keys are never passed to Terraform as values: the `datadog` provider reads
-  `DD_API_KEY` and `DD_APP_KEY` from the environment, so there are no root variables, no `-var=` arguments,
-  and nothing for Terraform to record in state or a saved plan. Don't declare key variables, and don't
-  write the keys into a committed `.tfvars` file or any other persistent file.
+- **The quickstart pyz artifacts are pinned and verified.** `setup --mode quickstart` downloads
+  `gcp_integration_quickstart.pyz` (and, on the logs-only resume path,
+  `gcp_log_forwarding_quickstart.pyz`) from DataDog/integrations-management at pinned commits and
+  refuses to execute anything whose SHA-256 does not match the pins recorded in `scripts/gcp.py` -
+  never fetched from `main`. Upgrading means updating the pins in the script the same way the
+  release pin is updated. Each pyz receives `DD_API_KEY` / `DD_APP_KEY` / `DD_SITE` /
+  `WORKFLOW_ID` as environment variables only - never on a command line.
+- **The quickstart runs under the gcloud CLI session.** The pyz shells out to `gcloud`, so the
+  CLI must be signed in (`gcloud auth login`); application-default credentials alone do not
+  authenticate it. Its log pipeline runs on the host project's **default network** - when the
+  org's policy or networking makes that unworkable (no default network, Shared VPC required,
+  external IPs forbidden), use terraform mode, which lets the workers attach to a chosen subnet.
+- **Quickstart log forwarding holds no Terraform state.** The pipeline's dedicated Datadog API
+  key is created through the Datadog API and stored in Secret Manager directly by the pyz -
+  the terraform mode's state-backend requirement (and its `terraform destroy` teardown) does
+  not apply. Removing a quickstart-deployed pipeline means deleting the Dataflow job, the log
+  sinks, the Pub/Sub topic/subscriptions, the staging bucket, and the secret by hand in GCP
+  (or the console), then removing the registration from the integration tile.
+- Confirm project IDs, folder IDs, and the host project with the user before generating Terraform (terraform mode) or POSTing selections (quickstart mode).
+- The user needs permission to create service accounts, enable services, and set IAM policy on every project and folder in scope: `roles/resourcemanager.projectIamAdmin` / `roles/resourcemanager.folderIamAdmin`, `roles/iam.serviceAccountAdmin` on the host project, and `roles/serviceusage.serviceUsageAdmin` on every project where the config enables an API (the host included). `roles/serviceusage.serviceUsageConsumer`, which the service account itself receives, cannot *enable* an API.
+- The Datadog delegate principal is org-specific and must be fetched from the API - it cannot be hardcoded (`setup` and `delegate` do this).
+- The Datadog API and app keys are never passed to Terraform as values: the `datadog` provider reads `DD_API_KEY` / `DD_APP_KEY` from the environment. Don't declare key variables, and don't write the keys into a `.tfvars` file or any persistent file.
+- **In terraform mode, log forwarding's dedicated API key is the one exception, and it is deliberate**: the pipeline file creates a *separate* `datadog_api_key` (not `DD_API_KEY`) whose value the provider necessarily returns into Terraform state, and the Secret Manager version writes it there again. That is why terraform-mode `--enable-log-forwarding` requires the encrypted GCS remote backend (`setup-backend` creates it; `generate` refuses without it) and why the plan file is 0600 and deleted on every exit path. `DD_API_KEY` / `DD_APP_KEY` themselves still never reach state. Quickstart mode has no state at all - see the quickstart note above.
+- The Dataflow pipeline runs continuously and incurs GCP cost (worker VMs, Pub/Sub, storage) plus Datadog ingestion for everything the sinks export - filters reduce both; the default forwards everything.
+- The dead-letter queue captures messages that failed delivery - it lives in the host project as `export-logs-to-datadog-dlq-subscription`; watch it in the GCP console if delivery problems are ever suspected.
+- Terraform-mode log forwarding teardown is `terraform destroy` of the project (the pipeline, its resources, and the sinks are ordinary Terraform), which also removes the dedicated API key. State always stays in the GCS backend. Quickstart-mode teardown is by hand - see the quickstart note above.
 - Never run `terraform apply` without showing the plan to the user first.

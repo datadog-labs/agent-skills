@@ -48,7 +48,10 @@ case "$DD_SITE" in
 esac
 export APP_BASE
 
-# Validate credentials unless DD_SKIP_VALIDATE is non-empty
+# Validate credentials unless DD_SKIP_VALIDATE is non-empty.
+# Endpoints (so parameters, permissions and responses can be checked without guessing):
+#   /api/v1/validate      https://docs.datadoghq.com/api/latest/authentication/#validate-api-key
+#   /api/v2/current_user https://docs.datadoghq.com/api/latest/users/#get-current-user
 if [ -z "${DD_SKIP_VALIDATE:-}" ]; then
   _vsc=$(printf 'DD-API-KEY: %s\nDD-APPLICATION-KEY: %s\n' "$DD_API_KEY" "$DD_APP_KEY" | \
     curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -H @- \

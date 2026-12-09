@@ -1,0 +1,187 @@
+# No root variables hold the Datadog keys. The provider reads them from DD_API_KEY and DD_APP_KEY in the
+# environment, so there is nothing for Terraform to record: no variable value in state, none in a saved
+# plan, and no `-var=` on any command line. This also means an existing project needs no variable changes.
+
+locals {
+  tenant_id              = "<TENANT_ID>"
+  # Subscriptions to monitor directly (Monitoring Reader at subscription scope).
+  azure_subscription_ids = <SUBSCRIPTION_IDS>
+  management_group_names = <MANAGEMENT_GROUP_NAMES>
+  # Provider auth only: the azurerm provider needs one subscription ID even when every role
+  # assignment is at management-group scope. This one gets NO role assignment of its own.
+  provider_subscription_id = "<PROVIDER_SUBSCRIPTION_ID>"
+  # The full set Datadog requires; do not trim it. Source of truth:
+  # https://docs.datadoghq.com/integrations/guide/azure-graph-api-permissions/
+  graph_api_permissions = [
+    "AdministrativeUnit.Read.All",
+    "Application.Read.All",
+    "AuditLog.Read.All",
+    "Directory.Read.All",
+    "Domain.Read.All",
+    "Group.Read.All",
+    "Policy.Read.All",
+    "PrivilegedAssignmentSchedule.Read.AzureADGroup",
+    "PrivilegedEligibilitySchedule.Read.AzureADGroup",
+    "RoleManagement.Read.All",
+    "User.Read.All",
+  ]
+  datadog_site = "<DD_SITE>"
+}
+
+terraform {
+  required_providers {
+    datadog = { source = "DataDog/datadog", version = ">=3.61.0" }
+    azurerm = { source = "hashicorp/azurerm" }
+    azuread = { source = "hashicorp/azuread" }
+    time    = { source = "hashicorp/time" }
+  }
+}
+
+# Both providers are pinned to the tenant gathered in Phase 1. Without this, the az CLI's *current*
+# tenant wins, which for a guest or multi-tenant login is not necessarily the tenant you checked.
+provider "azurerm" {
+  features {}
+  tenant_id       = local.tenant_id
+  subscription_id = local.provider_subscription_id
+}
+
+provider "azuread" {
+  tenant_id = local.tenant_id
+}
+
+provider "datadog" {
+  # api_key and app_key are intentionally omitted: the provider picks them up from DD_API_KEY and
+  # DD_APP_KEY. api_url is not a secret, so it stays explicit.
+  api_url = "https://api.${local.datadog_site}"
+}
+
+data "azuread_client_config" "current" {}
+
+# Create the App Registration
+resource "azuread_application" "datadog_app" {
+  display_name = "datadog-azure-integration-tf"
+
+  # Explicit owner: when the creator reaches the create API via the tenant setting
+  # `Users can register applications = Yes` rather than the Application Developer role, Entra does
+  # NOT auto-add them as owner, and every downstream operation (service principal creation,
+  # federated credential, Graph permission declaration) then fails 403 with
+  # "Request principal is not the owner".
+  owners = [data.azuread_client_config.current.object_id]
+
+  # Required when API access is managed by the separate azuread_application_api_access resource below:
+  # without it, later plans fight over required_resource_access and can revoke the Graph permissions.
+  # https://registry.terraform.io/providers/hashicorp/azuread/latest/docs/resources/application_api_access
+  lifecycle {
+    ignore_changes = [required_resource_access]
+  }
+}
+
+resource "time_rotating" "secret_rotation_duration" {
+  rotation_days = 365
+}
+
+resource "azuread_application_password" "datadog_app_password" {
+  application_id = azuread_application.datadog_app.id
+  display_name   = "rbac"
+  start_date     = time_rotating.secret_rotation_duration.id
+  end_date       = timeadd(time_rotating.secret_rotation_duration.id, "8760h") # 1 year
+}
+
+resource "azuread_service_principal" "datadog_sp" {
+  client_id = azuread_application.datadog_app.client_id
+}
+
+# Secretless auth (Datadog's recommended flow, dropped in the legacy client-secret variant):
+# Datadog authenticates via OIDC workload identity federation - no client secret exists, so
+# nothing secret reaches Terraform state. The issuer and subject are Datadog org values:
+# copy both from the Azure integration tile's Terraform + Secretless Auth dialog. Not
+# supported on the government sites or Azure sovereign clouds. Requires the azuread provider
+# (>= 3.7.0).
+resource "azuread_application_federated_identity_credential" "datadog_federated_credential" {
+  application_id = azuread_application.datadog_app.id
+  display_name   = "datadog"
+  description    = "Federated credential that permits Datadog to authenticate without storing a client secret"
+  audiences      = ["api://AzureADTokenExchange"]
+  issuer         = "<FED_ISSUER>"
+  subject        = "<FED_SUBJECT>"
+}
+
+# Assign the Monitoring Reader role to each subscription
+resource "azurerm_role_assignment" "monitoring_reader_subscription" {
+  for_each             = toset(local.azure_subscription_ids)
+  scope                = "/subscriptions/${each.value}"
+  role_definition_name = "Monitoring Reader"
+  principal_id         = azuread_service_principal.datadog_sp.object_id
+}
+
+# Assign the Monitoring Reader role to each management group
+# (removed when there are no management groups)
+resource "azurerm_role_assignment" "monitoring_reader_management_group" {
+  for_each             = toset(local.management_group_names)
+  scope                = "/providers/Microsoft.Management/managementGroups/${each.value}"
+  role_definition_name = "Monitoring Reader"
+  principal_id         = azuread_service_principal.datadog_sp.object_id
+}
+
+# Assign the Security Reader role to each subscription (CSPM only - removed unless --cspm)
+resource "azurerm_role_assignment" "security_reader_subscription" {
+  for_each             = toset(local.azure_subscription_ids)
+  scope                = "/subscriptions/${each.value}"
+  role_definition_name = "Security Reader"
+  principal_id         = azuread_service_principal.datadog_sp.object_id
+}
+
+# Assign the Security Reader role to each management group (CSPM only - removed unless --cspm)
+resource "azurerm_role_assignment" "security_reader_management_group" {
+  for_each             = toset(local.management_group_names)
+  scope                = "/providers/Microsoft.Management/managementGroups/${each.value}"
+  role_definition_name = "Security Reader"
+  principal_id         = azuread_service_principal.datadog_sp.object_id
+}
+
+# Graph API Permissions
+data "azuread_application_published_app_ids" "well_known" {}
+
+data "azuread_service_principal" "msgraph" {
+  client_id = data.azuread_application_published_app_ids.well_known.result.MicrosoftGraph
+}
+
+resource "azuread_application_api_access" "msgraph_api_access" {
+  application_id = azuread_application.datadog_app.id
+  api_client_id  = data.azuread_application_published_app_ids.well_known.result.MicrosoftGraph
+  role_ids       = [for permission in local.graph_api_permissions : data.azuread_service_principal.msgraph.app_role_ids[permission]]
+}
+
+resource "azuread_app_role_assignment" "grant_entra_consent" {
+  for_each            = toset(local.graph_api_permissions)
+  app_role_id         = data.azuread_service_principal.msgraph.app_role_ids[each.value]
+  principal_object_id = azuread_service_principal.datadog_sp.object_id
+  resource_object_id  = data.azuread_service_principal.msgraph.object_id
+}
+
+# Datadog Azure Integration
+resource "datadog_integration_azure" "datadog_integration" {
+  depends_on = [
+    azurerm_role_assignment.monitoring_reader_subscription,
+    azurerm_role_assignment.monitoring_reader_management_group,
+    azuread_application_api_access.msgraph_api_access,
+    azuread_app_role_assignment.grant_entra_consent,
+    <FED_DEPENDS>
+  ]
+
+  tenant_name   = local.tenant_id
+  client_id     = azuread_application.datadog_app.client_id
+  <AUTH_CONFIG>
+
+  automute                    = true
+  metrics_enabled             = true
+  custom_metrics_enabled      = true
+  usage_metrics_enabled       = true
+  metrics_enabled_default     = true
+  resource_collection_enabled = true
+  cspm_enabled                = <CSPM_ENABLED>
+  resource_provider_configs   = []
+  host_filters                = "<HOST_FILTERS>"
+  app_service_plan_filters    = ""
+  container_app_filters       = ""
+}
