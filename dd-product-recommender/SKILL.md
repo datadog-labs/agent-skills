@@ -343,6 +343,11 @@ Azure (`azure-*`, `provider "azurerm"`). The cloud **integration** (metrics/logs
 foundational; **Cloud Cost Management** and **Cloud Security Management (CSPM/CIEM)** are situational
 (recommend on cost / security intent).
 
+Neoclouds **CoreWeave** (CKS, `coreweave` kubeconfig/context) and **Nebius** (Managed Kubernetes,
+`nebius` CLI) run Kubernetes clusters with GPU node pools → Infrastructure Monitoring + Log Management
+(foundational); **GPU Monitoring** is situational, recommended only when GPU workloads are signaled
+(`nvidia.com/gpu` resource requests, CUDA, `nvidia-smi`, GPU node pools).
+
 ### IaC → IaC Security / Code Security (Situational, security-gated)
 Officially scans **Terraform** (`*.tf`), **CloudFormation** (`template.yaml` w/ `AWS::`), **Kubernetes
 manifests**, **Helm** (renders to K8s). CDK/Pulumi synthesize to CFN/TF → scan the synthesized output.
@@ -351,10 +356,14 @@ manifests**, **Helm** (renders to K8s). CDK/Pulumi synthesize to CFN/TF → scan
 GitHub Actions (`.github/workflows/`) · GitLab CI (`.gitlab-ci.yml`) · Jenkins (`Jenkinsfile`) ·
 CircleCI (`.circleci/`) · Buildkite · Azure Pipelines. Cloud CIs use Agentless mode.
 
-### Test frameworks → Test Optimization (Situational)
+### Test frameworks → Test Optimization (Situational); Code Coverage (Situational)
 pytest · jest (jest-circus) · mocha · vitest · junit/testng/spock · playwright (links to RUM) ·
 **cypress (manual instrumentation only)** · rspec/minitest · **go test (via Orchestrion)** ·
 .NET xUnit/NUnit/MSTest · Swift XCTest.
+
+**Code Coverage** is recommended with Test Optimization when the repo already uploads coverage reports:
+a CI step or script producing `lcov`, Cobertura, JaCoCo, `coverage.out` (Go), Clover, OpenCover or
+SimpleCov output. It complements Test Optimization and does not replace it.
 
 ### LLM / AI libraries → LLM Observability (Foundational for an LLM app — the headline product)
 Auto-instrumentation matrix (Python unless noted):
@@ -683,6 +692,7 @@ refers to it by another name.
 |---|---|---|
 | **CI Visibility** | niche | CI/CD Visibility, Pipeline Visibility, CI pipeline monitoring |
 | **Test Optimization** | niche | Test Visibility, flaky-test detection, test analytics, Test Impact Analysis |
+| **Code Coverage** | niche | code coverage, coverage reports, LCOV, Cobertura, JaCoCo, SimpleCov, coverage uploads |
 
 **LLM / AI**
 | Canonical name | Commonality | Aliases / how it shows up |
@@ -701,7 +711,7 @@ refers to it by another name.
 | Canonical name | Commonality | Aliases / how it shows up |
 |---|---|---|
 | **Custom Metrics** | niche | custom metrics/events, DogStatsD metrics, MetricsWithoutLimits |
-| **GPU Monitoring** | niche | NVIDIA/GPU metrics |
+| **GPU Monitoring** | niche | NVIDIA/GPU metrics, GPU utilization, `nvidia.com/gpu`, GPU fleets, CoreWeave/Nebius GPU node pools |
 | **IoT Monitoring** | niche | device/edge monitoring |
 | **Feature Flags** | niche | feature flagging, feature toggles |
 | **App Builder** | niche | low-code internal apps |
