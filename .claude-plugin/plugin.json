@@ -41,6 +41,7 @@
     "./dd-anthropic-usage-and-costs-onboarding/",
     "./dd-apm/",
     "./dd-apm/enable-dsm/",
+    "./dd-apm/serverless-ssi/",
     "./dd-apm/service-remapping/",
     "./dd-apps/datadog-app/",
     "./dd-audit/",

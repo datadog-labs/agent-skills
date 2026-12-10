@@ -3,7 +3,7 @@ name: dd-apm
 description: APM - install, onboard, instrument, enable, set up, configure, traces, services, dependencies, performance analysis, Data Streams Monitoring (DSM), queue lag, pipeline latency, OpenTelemetry instrumentation (OTel, OTLP, DDOT SDKs, OpenTelemetry Operator). Use for any request involving Datadog APM setup, instrumentation (SSI, ddtrace, OpenTelemetry, agent install), or analysis.
 alwaysApply: true
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,tracing,dsm,data-streams,performance,distributed-tracing,dd-apm,install,onboarding,instrumentation,ssi,agent,opentelemetry,otel,ddot
@@ -55,6 +55,12 @@ Both continue with `.claude/skills/dd-apm/k8s-otel/verify-otel/SKILL.md`, `troub
 
 ---
 
+**ECS Fargate, Google Cloud Run, Azure Container Apps, and Azure App Service (Linux)** — trigger when the user mentions, or the repository defines, an Amazon ECS Fargate task/service, Google Cloud Run service or 2nd gen function, Azure Container App, or code-based Azure App Service Linux Web App and wants Datadog APM or no-code-change instrumentation (SSI).
+
+Read `serverless-ssi/SKILL.md` (in this skill's directory) for supported tools (`datadog-ci`, Terraform modules, AWS CDK Construct), compatibility and exclusions, and when to choose manual instrumentation over SSI.
+
+---
+
 **Service rename / service remapping** — trigger when the user mentions renaming a service, collapsing multiple service names, stripping suffixes/prefixes, or cleaning up inferred services.
 
 **Immediately read** `.claude/skills/dd-apm/service-remapping/SKILL.md` now — do not proceed from memory.
@@ -84,6 +90,9 @@ When a request could plausibly fit more than one entry above, use these tiebreak
 | OpenTelemetry on a single host, VM, or EC2 instance, with no orchestrator | The "Adapt applications" section of Datadog's guide for coding agents (https://raw.githubusercontent.com/DataDog/opentelemetry-examples/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md); there's no host sub-skill for OpenTelemetry yet |
 | Mixed cluster: some workloads on OpenTelemetry, others on SSI | k8s-otel for the OpenTelemetry workloads, with the `admission.datadoghq.com/enabled: "false"` pod label; k8s-ssi for the others |
 | Single host, VM, or EC2 with no orchestrator | linux-ssi |
+| Amazon ECS Fargate, Google Cloud Run (container service or 2nd gen function), Azure Container Apps, or code-based Azure Linux Web App | `serverless-ssi/SKILL.md` (covers SSI and when to prefer manual instrumentation with the same Datadog tools) |
+| Amazon ECS on EC2 | Not this skill: `dd-agent-install-ecs` |
+| AWS Lambda, 1st gen Cloud Functions, Cloud Run jobs, Azure Functions, Windows or containerized Azure App Service, or Go on these platforms | Not supported by SSI: use `dd-instrument-lambda`, `dd-instrument-cloud-run`, `dd-instrument-azure-serverless`, or `dd-agent-install-ecs` |
 | "Several services that should be one" | service-remapping — the sub-skill picks the rule type based on whether the duplicates are real instrumented services or inferred entities (DBs, queues, external APIs) |
 | "My service shows under the wrong name" | First check `DD_SERVICE` on the deploy. If correct and the name is still wrong → service-remapping. |
 | "Monitor Kafka" / "monitor my queues" | Ask whether they mean broker/cluster health (Kafka Console, an Agent check: https://docs.datadoghq.com/data_streams/kafka/setup/) or message flow between their services (enable-dsm) |
