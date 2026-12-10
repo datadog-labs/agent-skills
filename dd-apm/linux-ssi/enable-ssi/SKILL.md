@@ -47,7 +47,7 @@ When the install script runs with `DD_APM_INSTRUMENTATION_ENABLED=host`, it:
 ### Claude runs
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "cat /etc/ld.so.preload && ls /opt/datadog-packages/ | grep apm"
 ```
 
@@ -60,7 +60,7 @@ ERROR: Either missing — run `agent-install` first.
 ### Claude runs
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "
 grep -r 'import ddtrace\|from ddtrace\|require .dd-trace.\|opentelemetry' <SOURCE_DIR> 2>/dev/null | head -5 || echo 'No manual instrumentation found'
 "
 ```
@@ -77,7 +77,7 @@ ERROR: Manual instrumentation found — SSI silently disables itself when it det
 ### Claude runs
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "ldd --version 2>&1 | head -1"
 ```
 
@@ -120,7 +120,7 @@ Without UST, traces arrive with an auto-detected service name that may not match
 ### Claude runs
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo systemctl cat <SYSTEMD_SERVICE_NAME>"
 ```
 
@@ -129,7 +129,7 @@ Add a drop-in override (preserves the original unit file):
 ### What you need to do in a terminal
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST>
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST>
 sudo systemctl edit <SYSTEMD_SERVICE_NAME>
 ```
 
@@ -147,7 +147,7 @@ Apply:
 ### Claude runs
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo systemctl daemon-reload && sudo systemctl show <SYSTEMD_SERVICE_NAME> | grep -E 'DD_SERVICE|DD_ENV|DD_VERSION|DD_DATA_STREAMS_ENABLED'"
 ```
 
@@ -189,7 +189,7 @@ If the user agrees, `enable-dsm` adds its variable to the drop-in from Step 1, s
 ### Claude runs
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo systemctl restart <SYSTEMD_SERVICE_NAME> && sleep 3 && sudo systemctl is-active <SYSTEMD_SERVICE_NAME>"
 ```
 
@@ -197,7 +197,7 @@ If `active` is returned — service is running.
 
 ERROR: Returns `failed` — check logs:
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo journalctl -u <SYSTEMD_SERVICE_NAME> --since '1 minute ago' | tail -30"
 ```
 
@@ -208,7 +208,7 @@ ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
 ### Claude runs
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "pgrep -a -f '<SERVICE_NAME>' | head -3"
 ```
 
@@ -216,11 +216,11 @@ Use the PID:
 
 ```bash
 # Authoritative injection check
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo cat /proc/<PID>/maps | grep -E 'launcher|apm-library|datadog'"
 
 # UST vars in process environment
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo cat /proc/<PID>/environ | tr '\0' '\n' | grep -E 'DD_SERVICE|DD_ENV|DD_VERSION|DD_DATA_STREAMS_ENABLED'"
 ```
 

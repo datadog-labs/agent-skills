@@ -240,7 +240,7 @@ pup apm troubleshooting list --hostname <DD_HOSTNAME> --timeframe 4h
 
 **Is `/etc/ld.so.preload` set?**
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "cat /etc/ld.so.preload"
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "cat /etc/ld.so.preload"
 ```
 If it contains a path ending in `launcher.preload.so` or `libdatadog-apm-inject.so` — launcher is armed for new processes.
 ERROR: Empty or missing — SSI was not fully set up. Re-run the install script with `DD_APM_INSTRUMENTATION_ENABLED=host`.
@@ -249,12 +249,12 @@ ERROR: Empty or missing — SSI was not fully set up. Re-run the install script 
 
 This is the authoritative injection check — use `/proc/<pid>/maps`, not environ:
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "pgrep -a -f '<SERVICE_NAME>' | head -3"
 ```
 Use the PID:
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo cat /proc/<PID>/maps | grep -E 'launcher|apm-library|datadog'"
 ```
 - **Launcher + language library present** — injection succeeded for this process
@@ -263,21 +263,21 @@ ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
 
 **Was the process started before SSI was enabled?**
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "ps -p <PID> -o pid,lstart,cmd; stat /etc/ld.so.preload"
 ```
 If process started before `/etc/ld.so.preload` was written, restart the service. **Always confirm with the user before restarting production services.**
 
 **Is the base libc musl?**
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "ldd --version 2>&1 | head -1 && cat /etc/os-release | grep PRETTY_NAME"
 ```
 ERROR: musl — SSI's launcher requires glibc. No workaround; must migrate to Debian/Ubuntu/RHEL/Amazon Linux.
 
 **Is it a static binary?**
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "file /proc/<PID>/exe; ldd /proc/<PID>/exe 2>&1"
 ```
 ERROR: `statically linked` — SSI cannot instrument this binary. Manual instrumentation required.
@@ -286,14 +286,14 @@ ERROR: `statically linked` — SSI cannot instrument this binary. Manual instrum
 
 `datadog-installer status` reflects only DB registration — a package can show as installed while its directory is empty. Always verify:
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "ls /opt/datadog-packages/ && ls /opt/datadog-packages/datadog-apm-library-<LANG>/ | head -5"
 ```
 ERROR: Directory empty or missing — package is registered but broken on disk. Use the remediation flow.
 
 **Does the app have existing manual instrumentation?**
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "
 sudo cat /proc/<PID>/maps | grep -E 'ddtrace|opentelemetry|dd-trace'
 "
 ```
@@ -302,7 +302,7 @@ ERROR: Found — SSI silently disabled itself. Remove manual tracer, restart the
 
 **Is the Agent APM receiver listening and receiving traces?**
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo datadog-agent status 2>&1 | grep -A 15 'APM Agent'"
 ```
 - `feature_auto_instrumentation_enabled: true` — SSI is active on the agent
@@ -310,7 +310,7 @@ ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
 - `Endpoints` — where traces are forwarded
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo ss -tlnp 2>/dev/null | grep 8126 || sudo netstat -tlnp 2>/dev/null | grep 8126"
 ```
 ERROR: Port 8126 not listening — APM receiver disabled. Check `apm_config.enabled` in `/etc/datadog-agent/datadog.yaml`.
@@ -319,20 +319,20 @@ ERROR: Port 8126 not listening — APM receiver disabled. Check `apm_config.enab
 
 With SSI, `DD_SERVICE` is often not set. Read the tracer's memfd to find the real service name:
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "
 sudo ls -la /proc/<PID>/fd/ | grep 'datadog-tracer-info'
 "
 ```
 Use the fd number:
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo cat /proc/<PID>/fd/<FD_NUM> | python3 -c \"import sys,msgpack; d=msgpack.unpackb(sys.stdin.buffer.read()); print(d)\""
 ```
 Returns `service_name`, `service_env`, `tracer_version`.
 
 **Is SELinux/AppArmor blocking `/etc/ld.so.preload`?**
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "
 getenforce 2>/dev/null
 ausearch -m AVC -ts recent 2>/dev/null | grep 'ld.so.preload\|datadog' | tail -10
 dmesg | grep -i 'apparmor.*denied.*datadog' | tail -5
@@ -361,11 +361,11 @@ If the conclusion doesn't hold up, return to Step 2 with new hypotheses.
 
 ```bash
 # Remove the stale registration first
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo datadog-installer remove datadog-apm-library-<LANG>"
 
 # Re-run install — now it will actually download and extract
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "DD_API_KEY=${DD_API_KEY} DD_SITE=${DD_SITE} DD_APM_INSTRUMENTATION_ENABLED=host bash -c \"\$(curl -L https://install.datadoghq.com/scripts/install_script_agent7.sh)\""
 ```
 

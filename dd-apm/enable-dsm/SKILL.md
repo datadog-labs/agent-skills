@@ -295,7 +295,7 @@ Add the variable to the same systemd drop-in `enable-ssi` created for Unified Se
 ### What you need to do in a terminal
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST>
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST>
 sudo systemctl edit <SYSTEMD_SERVICE_NAME>
 ```
 
@@ -312,7 +312,7 @@ For supervisord or pm2, add `DD_DATA_STREAMS_ENABLED="true"` to the same `enviro
 ### Claude runs
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo systemctl daemon-reload && sudo systemctl restart <SYSTEMD_SERVICE_NAME> && sleep 3 && \
    sudo cat /proc/\$(systemctl show -p MainPID <SYSTEMD_SERVICE_NAME> | cut -d= -f2)/environ | tr '\0' '\n' | grep DD_DATA_STREAMS"
 ```
