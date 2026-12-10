@@ -100,6 +100,7 @@ Read `## Changes to the Kubernetes cluster` of `INSTALL.md` (command above), and
 - a Datadog Agent deployed alongside the OpenTelemetry setup, only for the DDOT SDK add-ons (Live Debugger, Dynamic Instrumentation, Remote Configuration of sampling, Continuous Profiler, Data Streams Monitoring). It collects no core OpenTelemetry telemetry: traces, metrics, and logs go over OTLP to the OpenTelemetry Collectors
 - the namespaces `opentelemetry-operator-system` and `datadog`, and the `datadog-secret` secret in both
 - the install telemetry that the script sends to Datadog when it exits, unless `DD_INSTRUMENTATION_TELEMETRY_ENABLED=false`
+- **no collection of the Kubernetes events**: the reference disables them in the Datadog Agent, and the OpenTelemetry Collectors don't collect them (A-01). Ask whether to enable them in the Datadog Agent after the install, `adapt-otel`'s default
 
 [DECISION: install] Ask the user to approve the installation, with `KUBE_CONTEXT` and the statuses of the DDOT components (top of this skill). Install only after the user approves. When the user asked for a dry run or a plan, ask explicitly whether to install now, or to stop here and continue with the read-only audit of `adapt-otel`.
 
@@ -152,6 +153,8 @@ export DD_HOST_PROFILER_ENABLED=<HOST_PROFILER>
 export DD_AGENT_ENABLED=<DD_AGENT_ENABLED>
 # Only on platforms other than EKS, GKE, and AKS:
 # export K8S_CLUSTER_NAME=<K8S_CLUSTER_NAME>
+# For Step 4: the entries of Fleet Automation restarted after this time come from this installation
+date -u +%s000 > "$HOME/.config/ddot-install-time"
 GUIDE_REV=03c7e2f39086ff43924a8d2658383416cfbfaedf
 KUBE_STACK_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack
 # Workaround: the configuration files of the same revision as the script, instead of the v0.1.0 tag
@@ -178,7 +181,7 @@ ERROR: the script stops on a conflict check — read its message. An existing op
 
 ```bash
 # The OpenTelemetry Operator creates the OpenTelemetry Collector pods after the install script's helm command returns
-INSTALL_TIME=$(date -u +%s)000   # Record it before the install in Step 3 when you can
+INSTALL_TIME=$(cat "$HOME/.config/ddot-install-time")   # Recorded in Step 3, before the install
 kubectl rollout status daemonset/opentelemetry-kube-stack-daemon-collector --namespace opentelemetry-operator-system --timeout=5m
 kubectl rollout status deployment/opentelemetry-kube-stack-cluster-collector --namespace opentelemetry-operator-system --timeout=5m
 kubectl wait pod --namespace datadog -l app.kubernetes.io/component=agent --for=condition=Ready --timeout=5m
@@ -204,7 +207,7 @@ pup fleet agents list --filter "cluster_name:<K8S_CLUSTER_NAME>" \
 pup metrics query --query "avg:k8s.node.cpu.usage{kube_cluster_name:<K8S_CLUSTER_NAME>}" --from 5m | jq -r '.data.series[]? | .pointlist[-1][0]/1000 | todate'
 ```
 
-Fleet Automation lists one entry per node, the Datadog Agent, with the OpenTelemetry Collectors of the node as attributes: `Datadog OpenTelemetry Collector` in `otel_collector_distributions`, and their deployment types, such as `daemonset`. The new entries take a few minutes to appear. An entry restarted before `INSTALL_TIME` comes from an earlier installation on a node with the same hostname, not from this one. Fleet Automation and the host tags key on the hostname: after a reinstall on the same host, such as a reset local cluster, an entry can keep the `cluster_name` and tags of the earlier installation, so the `cluster_name` filter can return an entry that shows another name. Check the Datadog Agent itself: `kubectl exec <Datadog Agent pod> -n datadog -c agent -- agent status | grep -iE 'cluster name|hostname'`.
+Fleet Automation lists one entry per node, the Datadog Agent, with the OpenTelemetry Collectors of the node as attributes: `Datadog OpenTelemetry Collector` in `otel_collector_distributions`, and their deployment types, such as `daemonset`. The new entries take a few minutes to appear. An entry restarted before `INSTALL_TIME` comes from an earlier installation on a node with the same hostname, not from this one. Fleet Automation and the host tags key on the hostname: after a reinstall on the same host, such as a reset local cluster, an entry can keep the `cluster_name` and tags of the earlier installation, so the `cluster_name` filter can return an entry that shows another name. Check the Datadog Agent itself: `kubectl exec <Datadog Agent pod> -n datadog -c agent -- agent status | grep -iE 'cluster[ _-]name|hostname'`.
 
 ERROR: no `k8s.node.cpu.usage` point after `INSTALL_TIME` — the OpenTelemetry Collectors don't export: read their logs for `403` or export errors, then go to `troubleshoot-otel`.
 ERROR: pods in `CrashLoopBackOff` or `Pending` — `kubectl describe pod` and `kubectl logs` the failing pod, then go to `troubleshoot-otel`.

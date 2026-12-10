@@ -16,7 +16,7 @@ metadata:
 
 > **Silent failure risk:** a trace in Datadog doesn't prove that metrics and logs arrive, and a healthy OpenTelemetry Collector receiver doesn't prove that it received this workload's data. Verify each enabled signal on its own. A `blocked` or `untested` signal is not a pass.
 
-> **Old data looks like a pass:** for minutes after the rollout, Datadog still shows data from before the change, and the old pods keep sending with their previous SDK while they terminate. Count only data newer than `ROLLOUT_TIME` and from the new pods (`k8s.pod.name`, or `k8s.pod.uid` for a StatefulSet, whose new pod keeps the name of the old one). After a reinstall on the same host, such as a reset local cluster, host tags and Fleet Automation entries can still show the cluster name of the earlier installation for a while.
+> **Old data looks like a pass:** for minutes after the rollout, Datadog still shows data from before the change, and the old pods keep sending with their previous SDK while they terminate. Count only data newer than `ROLLOUT_TIME` and from the new pods (`k8s.pod.name`, or `k8s.pod.uid` for a StatefulSet, whose new pod keeps the name of the old one). After a reinstall on the same host, such as a reset local cluster, host tags and Fleet Automation entries can still show the cluster name of the earlier installation for a while: `pup tags get <hostname>` shows the host tags. For the middleware rolled out before the applications, use `MIDDLEWARE_ROLLOUT_TIME` from `adapt-otel`.
 
 ## Triggers
 
@@ -113,7 +113,8 @@ ERROR: no startup line where the language writes it — with the DDOT SDK for No
 ### Claude runs
 
 ```bash
-# Skip this step when a load generator already sends traffic
+# Skip this step when a load generator already sends traffic. For a flow with state, such as a cart and a checkout,
+# run the repository's load generator or end-to-end scenario, or the same requests from a curl pod in the cluster
 kubectl port-forward deployment/<DEPLOYMENT_NAME> 8099:<APP_PORT> -n <APP_NAMESPACE> &
 sleep 2 && for i in $(seq 1 20); do curl -s -o /dev/null http://localhost:8099/<PATH>; done
 sleep 60 && kill %1 2>/dev/null
@@ -181,7 +182,7 @@ ERROR: traces arrive but not metrics or logs — check that signal's exporter an
 - One trace tree per request: group the spans of the service by `operation_name` and `@otel.library.name` in Datadog. As many `http.client.request` spans as `okhttp.request` spans in a Java service means an upstream OpenTelemetry library and the DDOT SDK both instrument OkHttp.
 - One server span per request: two `server` spans of one service for the same request, even from different components, such as `net/http` and `gin-gonic/gin` in Go with Orchestrion's `all/v2`, count each request twice in the APM trace metrics.
 - One copy of each log line (S-10): not both OTLP logs and the Datadog Agent tailing the same pod logs.
-- No metric series reported by both the OpenTelemetry Collectors and the Datadog Agent (A-01), for example `container.cpu.usage` of one container from the Datadog Agent's core checks and from the `kubeletstats` receiver. A-01 covers the Datadog Agent's features, not its `container` and `kubelet` core checks: report a duplicate from these as `blocked` by the guide, with the metric names.
+- No metric series reported by both the OpenTelemetry Collectors and the Datadog Agent (A-01), for example `container.cpu.usage` of one container from the Datadog Agent's core checks and from the `kubeletstats` receiver. A-01 covers the Datadog Agent's features, not its `container` and `kubelet` core checks: report a duplicate from these as `blocked` by the guide, with the metric names. Datadog merges the series of the same name and tags, so the query of the metric doesn't show the two sources: compare the checks that `agent status` lists in the Datadog Agent pod, and their metric samples, with the receivers of the OpenTelemetry Collectors, and report what overlaps.
 - Log lines longer than 16 KB, such as JSON stack traces, can arrive split in several logs, unparsed and without the trace ID, with the Docker container runtime: record it, not as a duplicate.
 
 ### Claude runs
@@ -197,7 +198,7 @@ DD_SITE=<DD_SITE> pup logs search --storage indexes --query "env:<ENV> service:<
 
 Logs over OTLP from a pod created before `ROLLOUT_TIME` come from the previous SDK while the pod terminates: not a duplicate of the new setup.
 
-Before calling two client spans a duplicate, look at their parent and their `component`: one trace (`pup traces search --query "trace_id:<TRACE_ID>"`) shows whether they describe the same call. For example, the DDOT SDK for Node.js adds `net` and `dns` child spans under each `fetch` span, all three `client` spans; the `net` and `dns` ones take the `client.request` operation name, next to `http.client.request` for the `fetch` span. Two spans of the same `component` for the same call are a duplicate.
+Before calling two client spans a duplicate, look at their parent and their `component`: one trace (`pup traces search --query "trace_id:<TRACE_ID>"`, with the trace ID of a span that a search returned: the search only finds the indexed spans) shows whether they describe the same call. For example, the DDOT SDK for Node.js adds `net` and `dns` child spans under each `fetch` span, all three `client` spans; the `net` and `dns` ones take the `client.request` operation name, next to `http.client.request` for the `fetch` span. Two spans of the same `component` for the same call are a duplicate.
 
 ---
 
