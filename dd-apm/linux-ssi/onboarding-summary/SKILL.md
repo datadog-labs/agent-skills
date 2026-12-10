@@ -70,25 +70,25 @@ Run all of the following. Each populates a row in the final report.
 sudo datadog-agent status 2>&1 | grep -E "Agent \(v|Status:|API Keys status"
 
 # Inject library armed in ld.so.preload
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "cat /etc/ld.so.preload"
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "cat /etc/ld.so.preload"
 
 # Process confirmed injected — launcher + language library in /proc/<PID>/maps
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "pgrep -a -f '<SERVICE_NAME>' | head -3"
 ```
 
 Use the PID from above:
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo cat /proc/<PID>/maps | grep -E 'launcher|apm-library|datadog'"
 
 # UST vars in process environment
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo cat /proc/<PID>/environ | tr '\0' '\n' | grep -E 'DD_SERVICE|DD_ENV|DD_VERSION'"
 
 # Agent APM receiver — trace counts
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo datadog-agent status 2>&1 | grep -A 10 'Receiver (previous minute)'"
 
 # Service visible and traced in APM backend

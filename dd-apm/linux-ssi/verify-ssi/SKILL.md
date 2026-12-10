@@ -89,14 +89,14 @@ Use `/proc/<pid>/maps` — this is the authoritative check. It shows the actual 
 ### Claude runs
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "pgrep -a -f '<SERVICE_NAME>' | head -5"
 ```
 
 Use the PID from above:
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo cat /proc/<PID>/maps | grep -E 'launcher|apm-library|datadog'"
 ```
 
@@ -113,7 +113,7 @@ pup apm troubleshooting list --hostname <DD_HOSTNAME> --timeframe 1h
 ERROR: Neither present — process was not injected. Check `/etc/ld.so.preload`:
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "cat /etc/ld.so.preload"
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "cat /etc/ld.so.preload"
 ```
 
 If empty — install did not set up the launcher. Re-run the install script with `DD_APM_INSTRUMENTATION_ENABLED=host`. If non-empty but the process still isn't injected — the process was started before the launcher was installed. Restart the service and recheck.
@@ -125,7 +125,7 @@ If empty — install did not set up the launcher. Re-run the install script with
 ### Claude runs
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo datadog-agent status 2>&1 | grep -A 15 'APM Agent'"
 ```
 
@@ -156,13 +156,13 @@ ERROR: Service missing — generate traffic to trigger trace creation:
 ### Claude runs
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo ss -tlnp 2>/dev/null | grep <PID> || sudo netstat -tlnp 2>/dev/null | grep <PID>"
 ```
 
 Use the port from above:
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "for i in \$(seq 1 10); do curl -s -o /dev/null http://localhost:<PORT>/; done"
 ```
 
