@@ -96,6 +96,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-audit \
   --skill service-remapping \
   --skill enable-dsm \
+  --skill serverless-ssi \
   --skill agent-install \
   --skill enable-ssi \
   --skill verify-ssi \
