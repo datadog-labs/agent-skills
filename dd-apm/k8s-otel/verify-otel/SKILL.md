@@ -217,6 +217,10 @@ Before calling two client spans a duplicate, look at their parent and their `com
 ### Claude runs
 
 ```bash
+# The Kubernetes events in Datadog Event Management, which the Datadog Agent collects (OTEL-3509): restarts and rollouts
+# since the rollout produce some
+DD_SITE=<DD_SITE> pup events search --query "source:kubernetes kube_cluster_name:<K8S_CLUSTER_NAME>" --from <ROLLOUT_TIME> --limit 20 \
+  | jq -r '.data[]?.attributes.attributes.title // empty' | head
 DD_SITE=<DD_SITE> pup fleet agents list --filter "cluster_name:<K8S_CLUSTER_NAME>" \
   | jq -c '.data[]?.attributes | {hostname, agent_version, otel_collector_distributions, otel_collector_deployment_types}'
 ```

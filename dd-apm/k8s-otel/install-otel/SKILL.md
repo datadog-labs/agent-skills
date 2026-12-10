@@ -99,10 +99,10 @@ Read `## Changes to the Kubernetes cluster` of `INSTALL.md` (command above), and
 - cert-manager, when it's missing
 - the OpenTelemetry Operator and the Datadog Operator, with their CRDs and admission webhooks
 - the `cluster` and `daemon` OpenTelemetry Collectors (DDOT Collector), and an `Instrumentation` custom resource that injects the DDOT SDKs into annotated workloads
-- a Datadog Agent deployed alongside the OpenTelemetry setup, only for the DDOT SDK add-ons (Live Debugger, Dynamic Instrumentation, Remote Configuration of sampling, Continuous Profiler, Data Streams Monitoring). It collects no core OpenTelemetry telemetry: traces, metrics, and logs go over OTLP to the OpenTelemetry Collectors
+- a Datadog Agent deployed alongside the OpenTelemetry setup, only for the DDOT SDK add-ons (Live Debugger, Dynamic Instrumentation, Remote Configuration of sampling, Continuous Profiler, Data Streams Monitoring). It collects no core OpenTelemetry telemetry: traces, metrics, and logs go over OTLP to the OpenTelemetry Collectors. It also collects the Kubernetes events, for Datadog Event Management, which no OpenTelemetry Collector can send to Datadog
 - the namespaces `opentelemetry-operator-system` and `datadog`, and the `datadog-secret` secret in both
 - the install telemetry that the script sends to Datadog when it exits, unless `DD_INSTRUMENTATION_TELEMETRY_ENABLED=false`
-- **no collection of the Kubernetes events**: the reference disables them in the Datadog Agent, and the OpenTelemetry Collectors don't collect them (A-01). Ask whether to enable them in the Datadog Agent after the install, `adapt-otel`'s default
+- **the Kubernetes events in the Datadog Agent**, which Step 3 enables after the install: Datadog Event Management doesn't handle the Kubernetes events of the OpenTelemetry Collector's `k8s_events` and `k8s_objects` receivers (OTEL-3509), so the Datadog Agent collects them, and the `kubernetesEvents` preset stays off. The reference `datadog-agent.yaml` at `GUIDE_REV` still disables them
 
 [DECISION: install] Ask the user to approve the installation, with `KUBE_CONTEXT` and the statuses of the DDOT components (top of this skill). Install only after the user approves. When the user asked for a dry run or a plan, ask explicitly whether to install now, or to stop here and continue with the read-only audit of `adapt-otel`.
 
@@ -169,9 +169,19 @@ grep -n -- '--version' "$INSTALL_DIR/install"
 "$INSTALL_DIR/install"
 ```
 
+Then enable the Kubernetes events in the Datadog Agent. Workaround: the reference `datadog-agent.yaml` at `GUIDE_REV` disables them, and Datadog Event Management doesn't handle the Kubernetes events of the OpenTelemetry Collector's `k8s_events` and `k8s_objects` receivers (OTEL-3509). Remove this step once `GUIDE_REV` includes [DataDog/opentelemetry-examples#590](https://github.com/DataDog/opentelemetry-examples/pull/590), which enables them in the reference:
+
+### Claude runs
+
+```bash
+kubectl patch datadogagent datadog -n datadog --type merge -p '{"spec":{"features":{"eventCollection":{"collectKubernetesEvents":true}}}}'
+```
+
+A new run of the installer reverts this patch: `adapt-otel` keeps it in a file of the repository (Step 3).
+
 An installation made earlier with another release of the installer can run older values than the guide at `GUIDE_REV`: `adapt-otel` compares them with the reference `values.yaml`, and the chart version with the guide's `### Chart version`, in its audit. Some `WARNING` lines are expected, for example when a namespace already exists, and so are `[DEPRECATION]` notes of the chart about component names. The script never deletes anything, so re-running it is safe.
 
-**`gitops`** — don't run the script: the next sync could revert or conflict with it. Read `## Install without the \`install\` script` of `INSTALL.md`, write the same installation into the repository that owns the cluster components, with the API key referenced from a Secret that the repository's secret mechanism creates, and deliver it through that repository's review and sync. When another team owns that repository, report the installation as `blocked` for that owner, with the changes needed.
+**`gitops`** — don't run the script: the next sync could revert or conflict with it. Read `## Install without the \`install\` script` of `INSTALL.md`, write the same installation into the repository that owns the cluster components, with `eventCollection.collectKubernetesEvents: true` in its `DatadogAgent` (the workaround above), with the API key referenced from a Secret that the repository's secret mechanism creates, and deliver it through that repository's review and sync. When another team owns that repository, report the installation as `blocked` for that owner, with the changes needed.
 
 ERROR: the script stops on a conflict check — read its message. An existing operator means an existing setup: use `adapt-otel`.
 
@@ -192,6 +202,8 @@ kubectl get pods --namespace datadog
 kubectl get opentelemetrycollectors --namespace opentelemetry-operator-system
 kubectl get instrumentations --namespace opentelemetry-operator-system
 kubectl get datadogagent --namespace datadog
+# The Kubernetes events: true
+kubectl get datadogagent datadog --namespace datadog -o jsonpath='{.spec.features.eventCollection.collectKubernetesEvents}{"\n"}'
 ```
 
 The `DatadogAgent` status can show `Progressing` for a few minutes after the pods are ready. Expect one `cluster` OpenTelemetry Collector pod, one `daemon` OpenTelemetry Collector pod per node (plus one `host-profiler` pod per node when enabled), the OpenTelemetry Operator, and one Datadog Agent pod per node next to the Datadog Operator and the Datadog Cluster Agent.
