@@ -46,9 +46,10 @@ GUIDE_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUI
 # One cache per guide revision, shared by the k8s-otel sub-skills: download only what is missing
 GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
 for f in ADAPT-EXISTING-CONFIG.md values.yaml datadog-agent.yaml; do [ -s "$GUIDE_DIR/$f" ] || curl -fsSL -o "$GUIDE_DIR/$f" "$GUIDE_BASE/$f"; done
-# The installer is one level up: ddot/install is a deprecated wrapper that pins no chart version
+# The installer is one level up: ddot/install is a deprecated wrapper that pins no chart version. Cached as
+# kube-stack-install: an `install` file in this cache can be that wrapper, left by an earlier version of this skill
 KUBE_STACK_BASE=${GUIDE_BASE%/ddot}
-[ -s "$GUIDE_DIR/install" ] || curl -fsSL -o "$GUIDE_DIR/install" "$KUBE_STACK_BASE/install"
+[ -s "$GUIDE_DIR/kube-stack-install" ] || curl -fsSL -o "$GUIDE_DIR/kube-stack-install" "$KUBE_STACK_BASE/install"
 G="$GUIDE_DIR/ADAPT-EXISTING-CONFIG.md"
 ```
 
@@ -176,7 +177,7 @@ If the cluster has no OpenTelemetry Collector, no OpenTelemetry Operator, and no
 
 Load the section introductions and the rules of the components in the inventory (table in `## The guide`), and `## Known gaps`. C-04 forbids the `env` detector of `resource_detection`: the reference names a processor `resource_detection/env`, which only uses the `system` and `k8s_api` detectors, and satisfies it. Audit only the rules that the table selects for the inventory, for example S-13 only when a workload runs a Datadog SDK: the extraction of all the rules is 65 KB. When there's no OTLP receiver, load C-14 first: it chooses where the OpenTelemetry Collector runs. Audit with the requirement, recommendation, and conflicts lines of each rule (command in `## The guide`), and load a whole rule for its fix, in Step 3, or when one of its `(also)` lines applies to the inventory, such as a language, a middleware, or existing Prometheus metrics. Check the rendered `OpenTelemetryCollector` and `Instrumentation` resources (`kubectl get -o json`), not only the Helm values: the chart's presets add receivers and processors.
 
-Compare the installed chart version, the `CHART` column of `helm list`, with the versions that the `install` script at `GUIDE_REV` installs (`grep -n -- '--version' "$GUIDE_DIR/install"`: cert-manager, the Datadog Operator, and the OpenTelemetry Kube Stack chart), and read `### Chart version` of the guide: an older chart needs workarounds, and ignores the values of later versions, such as `resourceAttributesAction`. Propose the upgrade as a decision.
+Compare the installed chart version, the `CHART` column of `helm list`, with the versions that the `install` script at `GUIDE_REV` installs (`grep -n -- '--version' "$GUIDE_DIR/kube-stack-install"`: cert-manager, the Datadog Operator, and the OpenTelemetry Kube Stack chart), and read `### Chart version` of the guide: an older chart needs workarounds, and ignores the values of later versions, such as `resourceAttributesAction`. Propose the upgrade as a decision.
 
 For each rule, record one finding, with the rule ID as its stable ID:
 
