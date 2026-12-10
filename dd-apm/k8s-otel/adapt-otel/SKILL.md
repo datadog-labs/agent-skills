@@ -41,7 +41,7 @@ This skill applies the rules of Datadog's guide for coding agents, at a pinned r
 ### Claude runs
 
 ```bash
-GUIDE_REV=03c7e2f39086ff43924a8d2658383416cfbfaedf
+GUIDE_REV=5c0005723a85606063b4a06e6a689883abe006d7
 GUIDE_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot
 # One cache per guide revision, shared by the k8s-otel sub-skills: download only what is missing
 GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
