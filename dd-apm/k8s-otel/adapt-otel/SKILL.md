@@ -64,14 +64,17 @@ awk -v h="## OpenTelemetry Collector rules" '/^## /{p=($0==h)} /^### /{if(p)exit
 awk -v id="C-03" '/^## /{p=0} /^### [A-Z]-[0-9][0-9]:/{p=(index($0,"### " id ":")==1)} p' "$G"
 # The requirement, recommendation, and conflicts lines of rules, for the audit of Step 2: much smaller than whole rules.
 # Also keeps the first line of each nested bullet, and lists the other bullets of the rule as "(also)" lines, such as
-# "**Node.js: register the TracerProvider of the DDOT SDK.**" in S-01: load the whole rule when one applies
+# "**Node.js: register the TracerProvider of the DDOT SDK.**" in S-01: load the whole rule when one applies.
+# A requirement given as a YAML or code block, such as A-03's, prints "(code block: load the whole rule)"
 for id in C-01 C-02 C-03; do
   awk -v id="$id" '/^## /{p=0} /^### [A-Z]-[0-9][0-9]:/{p=(index($0,"### " id ":")==1)} p' "$G" \
     | awk '/^```/{c=!c; next} c{next}
       /^### /{print; next}
-      /^- \*\*(Requirement|Recommendation|Conflicts)/{q=1; t=1; print; next}
+      /^- \*\*(Requirement|Recommendation|Recommended|Conflicts)/{q=1; t=1; print; next}
       /^- \*\*/{q=0; t=0; if ($0 !~ /^- \*\*(Why|Fix|Docs)/) print "  (also) " $0; next}
       /^[^ ]/{q=0; t=0; next}
+      q && /^ +```/{if (!b) print "  (code block: load the whole rule)"; b=!b; next}
+      b{next}
       /^$/{t=0; next}
       q && /^  - \*\*/{t=1; print; next}
       q && /^  - /{t=0; next}
@@ -137,8 +140,8 @@ kubectl get kustomizations.kustomize.toolkit.fluxcd.io,helmreleases.helm.toolkit
 Also record, for the audit and the rollout:
 - **The middleware** that the charts or the cluster run next to the applications, such as databases, message brokers, and caches: its `app.kubernetes.io/name` label, often the one of the application, from which the OpenTelemetry Collector derives `service.name`, so that its logs show under the application's service (C-03); and its storage, `emptyDir`, in memory, or a PersistentVolumeClaim (Step 4).
 - **The existing metrics**: `prometheus.io/scrape` pod annotations, and what scrapes them today, if anything (C-12).
-- **How each workload reaches the Datadog Agent today**: a hostPath socket volume (`/var/run/datadog/apm.socket`, `dsd.socket`), `DD_AGENT_HOST` or `DD_TRACE_AGENT_URL`, or the Admission Controller (`admission.datadoghq.com/*` labels, injected `DD_*` variables); and the namespace of the `DatadogAgent`. The DDOT SDK add-ons, such as the Continuous Profiler and Remote Configuration, keep using that path: a working socket mount needs no `DD_AGENT_HOST`, so keep it as it is. When a rule's fix names a host such as `datadog-agent.datadog.svc`, take the namespace and the Service name from the `DatadogAgent`, not from the example (S-02).
-- **The health of each application before the change**, so that `verify-otel` tells a pre-existing failure from one that the migration causes. Drive the main flows first, the same ones as `verify-otel` Step 2, preferably with the repository's load generator or end-to-end scenario, or from a `curl` pod in the cluster when the application's Service isn't reachable from your machine, such as a checkout that writes to a database and publishes to a broker: an idle application logs no errors, and a broker that refuses the application's user only shows when it publishes. Before relying on the load generator, check that its pods run and that the nodes are healthy: an image built for another architecture than the nodes' (`kubectl get nodes -o jsonpath='{.items[*].status.nodeInfo.architecture}'`) crashes or runs under emulation, and a headless browser under emulation can fill the node's disk with core dumps until the kubelet evicts pods (`DiskPressure` in `kubectl describe node`). Then, with the user's confirmation, scale it to 0, drive the same flows with a `curl` loop in a pod of the cluster, and record the substitution:
+- **How each workload reaches the Datadog Agent today**: a hostPath socket volume (`/var/run/datadog/apm.socket`, `dsd.socket`), `DD_AGENT_HOST` or `DD_TRACE_AGENT_URL`, or the Admission Controller (`admission.datadoghq.com/*` labels, injected `DD_*` variables); and the namespace of the `DatadogAgent`. The DDOT SDK add-ons, such as the Continuous Profiler and Remote Configuration, keep using that path: a working socket mount needs no `DD_AGENT_HOST`, so keep it as it is, also when the workload mounts the socket directory and sets no URL, which the SDKs detect by themselves; S-08's `DD_AGENT_HOST` example is for workloads without a socket. Check that the socket works, not only that it's mounted: an SDK that started before the Datadog Agent created the socket, such as after a node restart, falls back to `localhost:8126` and drops its traces, profiles, and DogStatsD data, and the DDOT SDK add-ons keep that behavior. The proof is the SDK's socket detection line, such as `Detected /var/run/datadog/apm.socket` in Java, or the workload's data in Datadog; the Java startup line shows `localhost:8126` and `"agent_error":true` whether the socket works or not. A workload that fails this check before the change is a pre-existing failure: report it, and tell the user that `DD_AGENT_HOST` to the local Service of the Datadog Agent (S-08) doesn't depend on the order of startup. When a rule's fix names a host such as `datadog-agent.datadog.svc`, take the namespace and the Service name from the `DatadogAgent`, not from the example (S-02).
+- **The health of each application before the change**, so that `verify-otel` tells a pre-existing failure from one that the migration causes. Drive the main flows first, the same ones as `verify-otel` Step 2, preferably with the repository's load generator or end-to-end scenario, or from a `curl` pod in the cluster when the application's Service isn't reachable from your machine, such as a checkout that writes to a database and publishes to a broker: an idle application logs no errors, and a broker that refuses the application's user only shows when it publishes. Before relying on the load generator, check that its pods run and that the nodes are healthy: an image built for another architecture than the nodes' (`kubectl get nodes -o jsonpath='{.items[*].status.nodeInfo.architecture}'`) crashes or runs under emulation, and a headless browser under emulation can fill the node's disk with core dumps until the kubelet evicts pods (`DiskPressure` in `kubectl describe node`). [DECISION: load generator] When the load generator's pods restart, are evicted, or run under emulation: default, scale it to 0 and drive the same flows with a `curl` loop in a pod of the cluster, for the whole run, until `verify-otel` Step 5; alternative, keep it. Record the substitution, and after `verify-otel`, delete the traffic pod and restore the load generator's replicas:
 
 ### Claude runs
 
@@ -146,8 +149,9 @@ Also record, for the audit and the rollout:
 # A curl loop for a flow with state, from a pod of the cluster: keep the cookies so that each iteration reuses its session,
 # such as a cart created by the first request. Replace the paths with the flows of the application; keep the script in the
 # repository's change (for example out/), so that verify-otel Step 2 drives the same flows
+# Runs until deleted (kubectl delete pod traffic -n <APP_NAMESPACE>): the run, from the baseline to verify-otel, takes 20 to 30 minutes
 kubectl run traffic --restart=Never --namespace <APP_NAMESPACE> --image=curlimages/curl --command -- sh -c '
-  for i in $(seq 1 200); do
+  i=0; while true; do i=$((i+1))
     j=/tmp/c$i; curl -s -o /dev/null -c $j -b $j http://<SERVICE>:<PORT>/ ; curl -s -o /dev/null -c $j -b $j http://<SERVICE>:<PORT>/<FLOW_PATH>
     sleep 2
   done'
@@ -281,7 +285,7 @@ helm upgrade --install opentelemetry-kube-stack opentelemetry-kube-stack \
   --namespace opentelemetry-operator-system --wait --timeout 5m -f <DDOT_VALUES_FILE>
 ```
 
-Keep the release name `opentelemetry-kube-stack` and the namespace `opentelemetry-operator-system`: the reference values and the S-08 example use them in the OTLP endpoint, `opentelemetry-kube-stack-daemon-collector.opentelemetry-operator-system`, and in `instrumentation.exporter.endpoint`. With another release name or namespace, change these endpoints too. Start the values file from `values.yaml` at `GUIDE_REV`, with `resourceAttributes.k8s\.cluster\.name` and `deployment\.environment\.name` set as the installer does, and, for APM only, the bullet `An OpenTelemetry Collector for APM only (C-14)` above.
+Keep the release name `opentelemetry-kube-stack` and the namespace `opentelemetry-operator-system`: the reference values and the S-08 example use them in the OTLP endpoint, `opentelemetry-kube-stack-daemon-collector.opentelemetry-operator-system`, and in `instrumentation.exporter.endpoint`. With another release name or namespace, change these endpoints too. Start the values file from `values.yaml` at `GUIDE_REV`, with `resourceAttributes.k8s\.cluster\.name` and `deployment\.environment\.name`, which the installer sets with `--set-string` flags: write them in the values file, so that the deployment stays reproducible from the repository, or as the same flags in the README. When the repository renders its files with `envsubst`, name the variables, such as `envsubst '${DD_ENV} ${K8S_CLUSTER_NAME}'`: a bare `envsubst` also replaces the OpenTelemetry Collector's own `${env:...}` references, such as `${env:DD_API_KEY}`, with empty strings. For APM only, also apply the bullet `An OpenTelemetry Collector for APM only (C-14)` above.
 
 Show the diff, and commit only when the user asks.
 
