@@ -62,7 +62,7 @@ Ask the user:
 Verify SSH works for each host before proceeding:
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "hostname"
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "hostname"
 ```
 
 If it returns a hostname — proceed.
@@ -91,7 +91,7 @@ Wait for user confirmation before starting installs.
 ### Claude runs
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "uname -m && cat /etc/os-release | grep -E '^(ID|VERSION_ID|PRETTY_NAME)='"
 ```
 
@@ -121,7 +121,7 @@ Run for each host that does not already have the agent installed.
 ### Claude runs
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "DD_API_KEY=${DD_API_KEY} DD_SITE=${DD_SITE} DD_APM_INSTRUMENTATION_ENABLED=host bash -c \"\$(curl -L https://install.datadoghq.com/scripts/install_script_agent7.sh)\""
 ```
 
@@ -131,7 +131,7 @@ If the script completes without errors — proceed to Phase 2.
 
 ERROR: `curl: command not found`:
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "apt-get install -y curl 2>/dev/null || yum install -y curl"
 ```
 
@@ -146,7 +146,7 @@ ERROR: Script fails with GPG key error — retry; if it persists, check the host
 ### Claude runs
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo datadog-agent status 2>&1 | head -40"
 ```
 
@@ -158,20 +158,20 @@ ERROR: `command not found` — installation did not complete. Re-run Phase 1.
 
 ERROR: `API key invalid` — update and restart:
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo sed -i 's/^api_key:.*/api_key: <NEW_API_KEY>/' /etc/datadog-agent/datadog.yaml && \
    (sudo systemctl restart datadog-agent 2>/dev/null || sudo service datadog-agent restart)"
 ```
 
 ERROR: Agent service not running:
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo systemctl start datadog-agent 2>/dev/null && sudo systemctl enable datadog-agent 2>/dev/null || sudo service datadog-agent start"
 ```
 
 **Verify APM inject packages are present on disk** (not just registered):
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "ls /opt/datadog-packages/ && sudo datadog-installer status 2>/dev/null | grep apm | head -10"
 ```
 
@@ -179,7 +179,7 @@ If `/opt/datadog-packages/datadog-apm-inject` exists — injection is available.
 
 ERROR: Directory missing or empty — `datadog-installer status` may show the package as registered while its directory is actually empty (stale registration). Reinstall:
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo datadog-installer remove datadog-apm-inject && \
    DD_API_KEY=${DD_API_KEY} DD_SITE=${DD_SITE} DD_APM_INSTRUMENTATION_ENABLED=host bash -c \"\$(curl -L https://install.datadoghq.com/scripts/install_script_agent7.sh)\""
 ```
@@ -187,7 +187,7 @@ ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
 **Verify hostname registration** — the Agent must resolve and register its hostname for the host to appear in Datadog. DNS lookup failures are common in containers and minimal VMs:
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo datadog-agent status 2>&1 | grep -iE '^\s+Hostname' | head -3"
 ```
 
@@ -197,19 +197,19 @@ ERROR: `Hostname: (none)` or any DNS resolution error — the agent can't resolv
 
 ```bash
 # Read the actual system hostname
-ACTUAL_HOSTNAME=$(ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "hostname")
+ACTUAL_HOSTNAME=$(ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "hostname")
 
 # Append to datadog.yaml only if not already set
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "grep -q '^hostname:' /etc/datadog-agent/datadog.yaml || \
    echo \"hostname: ${ACTUAL_HOSTNAME}\" | sudo tee -a /etc/datadog-agent/datadog.yaml"
 
 # Restart the Agent
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo systemctl restart datadog-agent 2>/dev/null || sudo service datadog-agent restart"
 
 # Confirm hostname is now registered
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo datadog-agent status 2>&1 | grep -iE '^\s+Hostname' | head -2"
 ```
 
@@ -222,14 +222,14 @@ SSI only injects into processes at startup. Existing processes keep running unin
 ### Claude runs
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> \
   "sudo ss -lntp 2>/dev/null || sudo netstat -tlnp 2>/dev/null || cat /proc/net/tcp"
 ```
 
 For each application-level listener (ignore sshd, systemd, chronyd):
 
 ```bash
-ssh -o StrictHostKeyChecking=no -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "
+ssh -o StrictHostKeyChecking=accept-new -i <SSH_KEY> <SSH_USER>@<SSH_HOST> "
 # Command line of the process
 sudo cat /proc/<PID>/cmdline | tr '\0' ' '
 # Service manager (may not be available in all environments)
