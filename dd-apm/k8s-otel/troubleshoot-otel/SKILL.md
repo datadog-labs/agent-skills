@@ -40,8 +40,10 @@ Load `## Known gaps` of the guide at the pinned revision; a failure that matches
 
 ```bash
 GUIDE_REV=03c7e2f39086ff43924a8d2658383416cfbfaedf
-G=$(mktemp -d)/guide.md
-curl -fsSL -o "$G" https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md
+# The cache of the guide that the other k8s-otel sub-skills share; download it only when missing
+GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
+G="$GUIDE_DIR/ADAPT-EXISTING-CONFIG.md"
+[ -s "$G" ] || curl -fsSL -o "$G" https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md
 awk -v h="## Known gaps" '/^## /{p=($0==h)} p' "$G"
 # A rule a hypothesis points to
 awk -v id="S-03" '/^## /{p=0} /^### [A-Z]-[0-9][0-9]:/{p=(index($0,"### " id ":")==1)} p' "$G"
@@ -57,6 +59,7 @@ Before investigating, state your ranked hypotheses from `FAILED_CHECK`, then che
 |---|---|---|---|
 | No `opentelemetry-auto-instrumentation-*` init container | The pod predates the annotation; the annotation names no or the wrong `Instrumentation`; the OpenTelemetry Operator webhook isn't running | `kubectl get pod -o jsonpath='{.metadata.annotations}'`, `kubectl get instrumentations -A`, `kubectl logs` of the OpenTelemetry Operator | O-05 |
 | Init container present, no `DATADOG TRACER CONFIGURATION` line | The SDK didn't load: unsupported runtime (DDOT SDK for Node.js 6.x needs Node.js 22), a second loader, an image without the expected shell or libc | `DD_TRACE_DEBUG=true` on one pod, then look for `Found incompatible runtime` | — |
+| Pods restart, or `OOMKilled`, after the injection | The SDK's memory overhead, such as the non-heap memory of the DDOT Java agent, on top of a heap sized for the old limit | `kubectl describe pod`: the last state and the memory limit; the heap settings, such as `-XX:MaxRAMPercentage` | — |
 | `datadog-lib-*` and `opentelemetry-auto-instrumentation-*` in one pod | SSI and the OpenTelemetry Operator both instrument it | Pod labels: `admission.datadoghq.com/enabled: "false"` missing, or set as an annotation | A-04, O-05 |
 | Two Java agents, or the Java agent bundled in the image plus injection | Duplicate activation | `JAVA_TOOL_OPTIONS` and the startup command: `kubectl exec ... -- cat /proc/1/cmdline` | S-09 |
 | OTLP check returns `000` | Wrong endpoint host or port, a NetworkPolicy, or the OpenTelemetry Collector isn't deployed | The OTLP check of `adapt-otel` Step 4, `kubectl get svc,networkpolicy -n <COLLECTOR_NAMESPACE>` | C-13, S-12 |
@@ -67,7 +70,7 @@ Before investigating, state your ranked hypotheses from `FAILED_CHECK`, then che
 | Two client spans per call | An upstream OpenTelemetry instrumentation library and the DDOT SDK instrument the same library | Group spans by `operation_name` and `@otel.library.name` | `## Adapt applications`, step 1 |
 | Each log line twice | OTLP logs and the Datadog Agent both collect them | `DD_LOGS_OTEL_ENABLED`, `OTEL_LOGS_EXPORTER`, the Datadog Agent's log collection | S-10 |
 | Duplicates or old attributes just after the rollout | The old pods keep sending with their previous SDK while they terminate | The `k8s.pod.name` of the data: compare with the pods created after `ROLLOUT_TIME` | — |
-| Kubernetes metrics twice | The Datadog Agent and the OpenTelemetry Collectors both collect them | The `DatadogAgent` features | A-01 |
+| Kubernetes metrics twice | The Datadog Agent and the OpenTelemetry Collectors both collect them | The `DatadogAgent` features, and the Datadog Agent's `container`, `kubelet`, and `docker` core checks, which A-01 doesn't cover: `kubectl exec <Datadog Agent pod> -n datadog -c agent -- agent status` | A-01 |
 | Live Debugger, Dynamic Instrumentation, or the Continuous Profiler don't work | No Datadog Agent for the add-ons, or the SDK can't reach it | `DD_AGENT_HOST`, TCP 8126 from the pod | S-02, A-03 |
 
 ### Claude runs
