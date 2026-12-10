@@ -2,7 +2,7 @@
 name: install-otel
 description: Install DDOT (Datadog OpenTelemetry) on a Kubernetes cluster that runs neither an OpenTelemetry Collector, the OpenTelemetry Operator, nor a Datadog Agent - the OpenTelemetry Operator, the DDOT Collector, DDOT SDK injection, and a Datadog Agent for the DDOT SDK add-ons - with the OpenTelemetry Kube Stack DDOT installer. Only use when the dd-apm router or adapt-otel selected the install path.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,install,opentelemetry-operator
@@ -25,7 +25,7 @@ Invoke this skill when:
 - The user asks to install OpenTelemetry, DDOT, or the OpenTelemetry Operator with Datadog on a new or empty cluster
 
 Do NOT invoke this skill if:
-- The cluster already runs an OpenTelemetry Collector, the OpenTelemetry Operator, a Datadog Agent, or a Datadog Operator: use `adapt-otel`, which adapts them instead of reinstalling
+- The cluster already runs an OpenTelemetry Collector, the OpenTelemetry Operator, a Datadog Agent, or a Datadog Operator: use `adapt-otel`, which adapts them instead of reinstalling, and deploys the OpenTelemetry Collector that C-14 chooses when only a Datadog Agent or a Datadog Operator exists
 - The user wants Datadog-native APM with Single Step Instrumentation (SSI): use `k8s-ssi`
 
 ---

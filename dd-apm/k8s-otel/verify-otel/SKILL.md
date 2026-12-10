@@ -2,7 +2,7 @@
 name: verify-otel
 description: Verify DDOT (Datadog OpenTelemetry) end-to-end on Kubernetes after install-otel or adapt-otel - one active DDOT SDK or OpenTelemetry SDK per pod, its effective configuration, receipt of each signal by the OpenTelemetry Collector and in Datadog, and no duplicates. Only use after adapt-otel changes are deployed.
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,verification
@@ -69,7 +69,7 @@ ERROR: not authenticated — `pup auth login --site <DD_SITE>` (opens a browser 
 |---|---|
 | `APP_NAMESPACE`, `DEPLOYMENT_NAME` | The namespace and the Deployment (or StatefulSet, DaemonSet) of each workload `adapt-otel` changed |
 | `SELECTOR` | The pod selector of the Deployment, not an assumed `app` label: `kubectl get deploy <DEPLOYMENT_NAME> -n <APP_NAMESPACE> -o jsonpath='{.spec.selector.matchLabels}'`, written as `key=value,...`. Check that it matches only the application's pods: charts often give the application and its middleware the same `app.kubernetes.io/name`, and only another label, such as `app.kubernetes.io/component`, tells them apart |
-| `ROLLOUT_TIME` | Recorded by `adapt-otel` Step 4 when the workloads restarted (UTC, RFC 3339) |
+| `ROLLOUT_TIME` | Recorded by `adapt-otel` Step 4 when each workload restarted (UTC, RFC 3339): one per workload |
 | `NEW_POD_NAME` | The newest running pod of the workload, created after `ROLLOUT_TIME`: the `POD` of Step 1 |
 | `SERVICE_NAME` | `OTEL_SERVICE_NAME`, or the `resource.opentelemetry.io/service.name` pod annotation |
 | `ENV` | `deployment.environment.name`: `OTEL_RESOURCE_ATTRIBUTES`, the `resource.opentelemetry.io/deployment.environment.name` annotation, or the OpenTelemetry Collector configuration (C-11) |
@@ -85,7 +85,8 @@ ERROR: not authenticated — `pup auth login --site <DD_SITE>` (opens a browser 
 
 ```bash
 POD=$(kubectl get pod -l <SELECTOR> -n <APP_NAMESPACE> --field-selector=status.phase=Running --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].metadata.name}')
-# Init containers: opentelemetry-auto-instrumentation-<language> with OpenTelemetry Operator injection; no datadog-lib-* (SSI)
+# Init containers: opentelemetry-auto-instrumentation-<language> with OpenTelemetry Operator injection, none with the SDK of the
+# image (S-08); no datadog-lib-* (SSI)
 kubectl get pod "$POD" -n <APP_NAMESPACE> -o jsonpath='{.spec.initContainers[*].name}{"\n"}{.spec.initContainers[*].image}{"\n"}'
 # Effective environment. It can contain credentials: show only the variable names and non-secret values
 kubectl get pod "$POD" -n <APP_NAMESPACE> -o yaml | grep -E '^\s+- name: (OTEL_|DD_)' -A1 | grep -vE 'KEY|TOKEN|HEADERS'
@@ -102,9 +103,9 @@ For Python, don't use `ddtrace-run --info` to check the export: it shows the ser
 Check:
 - the DDOT SDK image or package is the intended one, and exactly one loader is active (no `datadog-lib-*` init container next to `opentelemetry-auto-instrumentation-*`)
 - the activation variables of the DDOT SDK are set (rule S-01), with `OTEL_SERVICE_NAME`, the resource attributes, and the OTLP endpoint
-- the startup line shows the OTLP export and the service identity (Java, Node.js, Go, .NET), or the injected `ddtrace` loads (Python). The keys of the OTLP export are `"OTEL_TRACES_EXPORTER":"otlp"` for Java and Node.js, and `"_dd.sdk.otlp_export":"true"` for Go. The `agent_url` on port 8126 that the line also shows is for the DDOT SDK add-ons, such as Remote Configuration: not a sign that the traces go to the Datadog Agent. The Java line shows `localhost:8126` and no socket even when the add-ons use the hostPath socket of the Datadog Agent: check the add-ons by their data, such as profiles of the new pod in Datadog, not by this line
+- the startup line shows the OTLP export and the service identity (Java, Node.js, Go, .NET), or the injected `ddtrace` loads (Python). The keys of the OTLP export are `"OTEL_TRACES_EXPORTER":"otlp"` for Java, `"otlp_traces_export_enabled":true` for Node.js (`dd-trace` 6.23.0), and `"_dd.sdk.otlp_export":"true"` for Go. The `agent_url` on port 8126 that the line also shows is for the DDOT SDK add-ons, such as Remote Configuration: not a sign that the traces go to the Datadog Agent. The Java line shows `localhost:8126` and no socket even when the add-ons use the hostPath socket of the Datadog Agent: check the add-ons by their data, such as profiles of the new pod in Datadog, not by this line
 
-ERROR: no injection init container — the pod predates the annotation, or the annotation doesn't name the right `Instrumentation`. Restart the workload (with user confirmation) and recheck, then `troubleshoot-otel`.
+ERROR: no injection init container, for a workload that the OpenTelemetry Operator instruments (O-05) — none is expected with the SDK of the image (S-08): check its activation variables and its startup line instead. Otherwise, the pod predates the annotation, or the annotation doesn't name the right `Instrumentation`. Restart the workload (with user confirmation) and recheck, then `troubleshoot-otel`.
 ERROR: both `datadog-lib-*` and `opentelemetry-auto-instrumentation-*` — SSI also instruments the pod: add the `admission.datadoghq.com/enabled: "false"` pod label (A-04, O-05).
 ERROR: no startup line where the language writes it — with the DDOT SDK for Node.js, check the runtime version (Node.js 22 for 6.x); set `DD_TRACE_DEBUG=true` on one pod to see why it didn't load.
 
@@ -144,7 +145,24 @@ kubectl logs -n <COLLECTOR_NAMESPACE> -l app.kubernetes.io/component=opentelemet
 
 Then in Datadog, the **OpenTelemetry Collector** dashboard shows accepted and sent telemetry with no refused or failed data.
 
-The raw OTLP that the SDK sends, for example its semantic convention attributes, can only be checked here: Datadog renames some attributes at intake, so the spans in Datadog show `http.status_code` and `http.method` even when the SDK sends `http.response.status_code` and `http.request.method`. To check it, add a `debug` exporter with `verbosity: detailed` to the traces pipeline of the `daemon` OpenTelemetry Collector temporarily, only with user approval, read its output with `kubectl logs`, and remove it after the check. Without it, record the semantic conventions as `untested`, not as failed.
+The raw OTLP that the SDK sends, for example its semantic convention attributes, can only be checked here: Datadog renames some attributes at intake, so the spans in Datadog show `http.status_code` and `http.method` even when the SDK sends `http.response.status_code` and `http.request.method`. To check it, add a `debug` exporter with `verbosity: detailed` to the traces pipeline of the `daemon` OpenTelemetry Collector temporarily, only with user approval, read its output with `kubectl logs`, and remove it after the check, with a `helm upgrade` without the overlay. Without it, record the semantic conventions as `untested`, not as failed. An overlay for the OpenTelemetry Kube Stack Helm chart, passed as a second `-f` after the values of the release:
+
+```yaml
+# Helm replaces lists: copy the receivers, processors, and exporters of the traces pipeline from the rendered
+# OpenTelemetryCollector (kubectl get opentelemetrycollector <RELEASE>-daemon -n <COLLECTOR_NAMESPACE> -o json), and add debug
+collectors:
+  daemon:
+    config:
+      exporters:
+        debug:
+          verbosity: detailed
+      service:
+        pipelines:
+          traces:
+            receivers: [<EXISTING_RECEIVERS>]
+            processors: [<EXISTING_PROCESSORS>]
+            exporters: [<EXISTING_EXPORTERS>, debug]
+```
 
 ERROR: export errors in the OpenTelemetry Collector logs — go to `troubleshoot-otel`.
 
@@ -166,8 +184,10 @@ pup metrics query --query "sum:trace.<OPERATION_NAME>.hits{env:<ENV>} by {servic
 # logs for it (trace_id:<TRACE_ID>). The other direction, from a log's trace_id to the traces search, often finds nothing:
 # only the indexed spans are searchable
 # Logs of the new pods: the trace correlation is the reserved trace_id of the log, outside .attributes.
-# --storage indexes: without it, pup can print a Flex storage notice before the JSON, which breaks jq
-pup logs search --storage indexes --query "env:<ENV> service:<SERVICE_NAME> @k8s.pod.name:<NEW_POD_NAME>" --from <ROLLOUT_TIME> --limit 200 \
+# --storage indexes: without it, pup can print a Flex storage notice before the JSON, which breaks jq.
+# The pod is the pod_name tag when the Datadog Agent tails the logs, and the @k8s.pod.name attribute when the daemon
+# OpenTelemetry Collector does: the query matches both
+pup logs search --storage indexes --query "env:<ENV> service:<SERVICE_NAME> (pod_name:<NEW_POD_NAME> OR @k8s.pod.name:<NEW_POD_NAME>)" --from <ROLLOUT_TIME> --limit 200 \
   | jq -r '[.data[]?.attributes] | "\(length) logs, \(map(select(.trace_id != null)) | length) with a trace_id"'
 # Runtime metrics, when enabled (S-07), such as jvm.memory.used, dotnet.process.memory.working_set, nodejs.eventloop.delay.p50,
 # v8js.memory.heap.used, runtime.go.mem_stats.heap_alloc, or runtime.python.mem.rss. Group by pod_name: Datadog maps the
@@ -176,7 +196,7 @@ pup logs search --storage indexes --query "env:<ENV> service:<SERVICE_NAME> @k8s
 pup metrics query --query "avg:<RUNTIME_METRIC>{service:<SERVICE_NAME>} by {pod_name}" --from 10m | jq -r '.data.series[]?.scope'
 ```
 
-The Logs Search API allows 10 requests per 10 seconds: pause between the queries of several services. Check `service`, `env`, and `version` on each signal. For runtime metrics, the name tells the transport for most languages, not the tags: OpenTelemetry names such as `jvm.memory.used` and `v8js.memory.heap.used` came over OTLP, `runtime.python.*` and `runtime.dotnet.*` through DogStatsD, and the DDOT SDK for Go sends Datadog names over OTLP; record it from the SDK's settings (S-07). For the semantic convention attributes, see Step 3: Datadog's view of a span doesn't show what the SDK sent. Logs without a `trace_id` are expected when the application logs outside a request, or in plain text: the DDOT SDKs add the trace IDs to JSON logs.
+The Logs Search API allows 10 requests per 10 seconds: pause between the queries of several services. Check `service`, `env`, and `version` on each signal. For runtime metrics, the name tells the transport for most languages, not the tags: OpenTelemetry names such as `jvm.memory.used` and `v8js.memory.heap.used` came over OTLP, `runtime.python.*` and `runtime.dotnet.*` through DogStatsD, and the DDOT SDK for Go sends Datadog names over OTLP; record it from the SDK's settings (S-07). DogStatsD series can have no pod tag (`pod_name:N/A`, observed with `runtime.python.*` of `ddtrace` 4.17.2), before and after the change: compare with the same query before `ROLLOUT_TIME`, and count the series after the old pod terminated as the new pod's, or restore origin detection with the `DD_ENTITY_ID` and `DD_EXTERNAL_ENV` variables of S-08. With no OpenTelemetry Collector before the rollout, also compare the `host` tag of the OTLP metrics with the Datadog Agent's, for the `datadog.host.name` decision of `adapt-otel`. For the semantic convention attributes, see Step 3: Datadog's view of a span doesn't show what the SDK sent. Logs without a `trace_id` are expected when the application logs outside a request, or in plain text: the DDOT SDKs add the trace IDs to JSON logs.
 
 Also check, from the same queries:
 - **The spans that the application creates with the OpenTelemetry API** arrive: its custom spans, and the upstream instrumentation libraries that it wires itself, with their `otel.library.name`, such as `nestjs-otel`. The DDOT SDK also activates the OpenTelemetry API spans of the libraries the application uses, such as the many `internal` spans of the Kiota clients in Java: not duplicates, but more spans than before, to tell the user. When only the DDOT SDK's own instrumentation shows (`dd-trace-js`), the SDK doesn't register that API: for Node.js, the application must register the `TracerProvider` of the DDOT SDK (S-01). Otherwise these spans, and the trace IDs that a logger reads from the active span, are no-ops.
@@ -190,7 +210,7 @@ ERROR: traces arrive but not metrics or logs — check that signal's exporter an
 ## Step 5: No duplicates
 
 - One trace tree per request: group the spans of the service by `operation_name` and `@otel.library.name` in Datadog. As many `http.client.request` spans as `okhttp.request` spans in a Java service means an upstream OpenTelemetry library and the DDOT SDK both instrument OkHttp.
-- One server span per request and operation name: two `server` spans of one service with the same operation name for the same request, even from different components, such as two `http.server.request` spans from `net/http` and `gin-gonic/gin` in Go with Orchestrion's `all/v2`, count each request twice in the same APM trace metric. Server spans with different operation names are expected in Java: the DDOT Java agent creates `servlet.request` and `spring.handler`, or `netty.request` and a controller span, for each request, each with its own trace metric.
+- One server span per request and operation name: two `server` spans of one service with the same operation name for the same request, even from different components, such as two `http.server.request` spans from `net/http` and `gin-gonic/gin` in Go with Orchestrion's `all/v2`, count each request twice in the same APM trace metric. Server spans with different operation names are expected in Java: the DDOT Java agent creates `servlet.request` and `spring.handler`, or `netty.request` and a controller span, for each request, each with its own trace metric. Known exception, from S-13: in Next.js, the spans of the `http` and `next` components (`web.request` and `next.request` under the Datadog SDK) both become `http.server.request`, so its trace metric counts each request twice. Report it as expected, with S-13's workaround for the user: filter the trace metric on the resource names of one of the two spans.
 - The signatures of the upstream libraries that duplicate the DDOT Java agent: a child `http.client.request` span without a component under each `okhttp.request` span (`OkHttpTelemetry`), and a sibling `http.client.request` span, such as `POST /`, next to each `aws.http` span (the AWS SDK instrumentation).
 - One copy of each log line (S-10): not both OTLP logs and the Datadog Agent tailing the same pod logs.
 - No metric series reported by both the OpenTelemetry Collectors and the Datadog Agent (A-01), for example `container.cpu.usage` of one container from the Datadog Agent's core checks and from the `kubeletstats` receiver. A-01 covers the Datadog Agent's features, not its `container` and `kubelet` core checks: report a duplicate from these as `blocked` by the guide, with the metric names. Datadog merges the series of the same name and tags, so the query of the metric doesn't show the two sources: compare the checks that `agent status` lists in the Datadog Agent pod, and their metric samples, with the receivers of the OpenTelemetry Collectors, and report what overlaps.

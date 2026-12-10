@@ -2,7 +2,7 @@
 name: adapt-otel
 description: Adapt an existing Kubernetes setup to DDOT (Datadog OpenTelemetry) - applications with no instrumentation, upstream OpenTelemetry SDKs, Datadog SDKs, or a mix, and existing OpenTelemetry Collectors, OpenTelemetry Operator, or Datadog Agent - by inventorying it read-only, auditing it against the rules of Datadog's guide for coding agents, and preparing the changes in Git. Keeps the OpenTelemetry instrumentation in place. Only use when the dd-apm router selected the OpenTelemetry on Kubernetes path.
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,migration,opentelemetry-operator,opentelemetry-collector
@@ -108,6 +108,8 @@ Do not ask the user for information you can find yourself.
 | `K8S_CLUSTER_NAME` | `spec.global.clusterName` of the `DatadogAgent`, `datadog.clusterName`, the OpenTelemetry Collector's `k8s.cluster.name`, or ask (C-10, A-06) |
 | `DEPLOY_TOOLS` | The tools the repository deploys with, such as `helmfile`, `kustomize`, or `skaffold`, and their pinned versions (`.mise.toml`, `.tool-versions`, CI files): check that each is installed (`command -v`), or ask the user to install it, before Step 3. A different version than the pinned one only matters when a command of the repository fails with it: record it |
 
+When the repository and the cluster give different values, such as a `DatadogAgent` manifest with `datadoghq.com` and a cluster whose `DatadogAgent` has `datadoghq.eu`, use the cluster's running values, and report the drift in the inventory.
+
 ---
 
 ## Step 1: Inventory, read-only
@@ -141,8 +143,18 @@ Also record, for the audit and the rollout:
 ### Claude runs
 
 ```bash
-# Errors of each workload before the change, for example a message broker that refuses the application's user
-kubectl logs deployment/<DEPLOYMENT_NAME> -n <APP_NAMESPACE> --since=1h --all-containers | grep -iE 'error|exception|refused|denied' | sort | uniq -c | sort -rn | head
+# A curl loop for a flow with state, from a pod of the cluster: keep the cookies so that each iteration reuses its session,
+# such as a cart created by the first request. Replace the paths with the flows of the application; keep the script in the
+# repository's change (for example out/), so that verify-otel Step 2 drives the same flows
+kubectl run traffic --restart=Never --namespace <APP_NAMESPACE> --image=curlimages/curl --command -- sh -c '
+  for i in $(seq 1 200); do
+    j=/tmp/c$i; curl -s -o /dev/null -c $j -b $j http://<SERVICE>:<PORT>/ ; curl -s -o /dev/null -c $j -b $j http://<SERVICE>:<PORT>/<FLOW_PATH>
+    sleep 2
+  done'
+# Errors of each workload before the change, for example a message broker that refuses the application's user. The
+# exclusions are INFO lines of the Datadog SDKs that contain these words, such as "Started Exception Replay" in Java
+kubectl logs deployment/<DEPLOYMENT_NAME> -n <APP_NAMESPACE> --since=1h --all-containers | grep -iE 'error|exception|refused|denied' \
+  | grep -vE 'Exception Replay|"level":"(INFO|DEBUG)"| INFO ' | sort | uniq -c | sort -rn | head
 kubectl get statefulsets,deployments -n <APP_NAMESPACE> -o json | jq -r '.items[] | "\(.metadata.name) name-label=\(.spec.template.metadata.labels["app.kubernetes.io/name"] // "-") volumes=\([.spec.template.spec.volumes[]? | .name + ":" + (keys - ["name"] | join(","))] | join(" ")) pvc-templates=\(.spec.volumeClaimTemplates // [] | length)"'
 ```
 
@@ -169,7 +181,7 @@ Starting point: `none`, `upstream OpenTelemetry`, `Datadog SDK`, or `mixed` (fro
 | Component | Found where | Version | Owner |
 |---|---|---|---|
 
-If the cluster has no OpenTelemetry Collector, no OpenTelemetry Operator, and no Datadog Agent, and the user wants them installed: read `.claude/skills/dd-apm/k8s-otel/install-otel/SKILL.md`, then come back to Step 2 for the applications.
+If the cluster has no OpenTelemetry Collector, no OpenTelemetry Operator, and no Datadog Agent, and the user wants them installed: read `.claude/skills/dd-apm/k8s-otel/install-otel/SKILL.md`, then come back to Step 2 for the applications. When the cluster already runs a Datadog Agent and needs an OpenTelemetry Collector, `install-otel` refuses it: this skill deploys the OpenTelemetry Collector that C-14 chooses (Step 3, `Deploy the receiver of C-14`).
 
 ---
 
@@ -178,6 +190,15 @@ If the cluster has no OpenTelemetry Collector, no OpenTelemetry Operator, and no
 Load the section introductions and the rules of the components in the inventory (table in `## The guide`), and `## Known gaps`. C-04 forbids the `env` detector of `resource_detection`: the reference names a processor `resource_detection/env`, which only uses the `system` and `k8s_api` detectors, and satisfies it. Audit only the rules that the table selects for the inventory, for example S-13 only when a workload runs a Datadog SDK: the extraction of all the rules is 65 KB. When there's no OTLP receiver, load C-14 first: it chooses where the OpenTelemetry Collector runs. Audit with the requirement, recommendation, and conflicts lines of each rule (command in `## The guide`), and load a whole rule for its fix, in Step 3, or when one of its `(also)` lines applies to the inventory, such as a language, a middleware, or existing Prometheus metrics. Check the rendered `OpenTelemetryCollector` and `Instrumentation` resources (`kubectl get -o json`), not only the Helm values: the chart's presets add receivers and processors.
 
 Compare the installed chart version, the `CHART` column of `helm list`, with the versions that the `install` script at `GUIDE_REV` installs (`grep -n -- '--version' "$GUIDE_DIR/kube-stack-install"`: cert-manager, the Datadog Operator, and the OpenTelemetry Kube Stack chart), and read `### Chart version` of the guide: an older chart needs workarounds, and ignores the values of later versions, such as `resourceAttributesAction`. Propose the upgrade as a decision.
+
+For the workloads that move from a Datadog SDK (S-13), list the monitors, SLOs, and dashboards that use their service, and report those that filter on `resource_name`, on an operation name that S-13 says changes, or on the HTTP tags: they're `blocked` until the user updates them, and the workload stays on the Datadog SDK until then.
+
+```bash
+pup monitors search --query "service:<SERVICE_NAME>" | jq -r '.data.monitors[]? | "\(.id) \(.name) | \(.query)"'
+pup slos list | jq -r '.data.data[]? | select(tostring | test("<SERVICE_NAME>")) | "\(.id) \(.name)"'
+# The list has only the titles and descriptions: check the queries of a match with `pup dashboards get <ID>`
+pup dashboards list | jq -r '.data.dashboards[]? | select(tostring | test("<SERVICE_NAME>")) | "\(.id) \(.title)"'
+```
 
 For each rule, record one finding, with the rule ID as its stable ID:
 
@@ -194,17 +215,20 @@ Show the audit, and list every placeholder you'll need.
 | Decision | Default | Alternative |
 |---|---|---|
 | APM trace metrics and export (C-01, C-02) | The Datadog connector and the Datadog exporter, replacing an `otlp_http` exporter to Datadog and a `span_metrics` connector, never next to them | The `span_metrics` connector and the OTLP HTTP exporter, only for a policy that allows only upstream OpenTelemetry components |
-| Datadog Agent (S-02, A-01 to A-06) | Add a Datadog Agent deployed alongside the OpenTelemetry setup, for the DDOT SDK add-ons and the Kubernetes events, when the cluster has none. It collects no core OpenTelemetry telemetry | No Datadog Agent: the add-ons (Live Debugger, Dynamic Instrumentation, Continuous Profiler, Data Streams Monitoring) are off, and the Kubernetes events don't reach Datadog: report them as `blocked` (OTEL-3509) |
+| SDK delivery (S-08, S-09, O-05) | The SDK of the image when it already contains a Datadog SDK that converts by configuration (S-09, `Reuse the installed Datadog SDK` of S-13), configured with the S-08 environment variables, and `instrumentation.enabled: false` when no workload needs injection | OpenTelemetry Operator injection (O-05), for the images without an SDK, or to stop building the SDK into the images |
+| Datadog Agent (S-02, A-01 to A-06) | Add a Datadog Agent deployed alongside the OpenTelemetry setup, for the DDOT SDK add-ons and the Kubernetes events, when the cluster has none. It collects no core OpenTelemetry telemetry. Keep an existing one as it is | No Datadog Agent: the add-ons (Live Debugger, Dynamic Instrumentation, Continuous Profiler, Data Streams Monitoring) are off, and the Kubernetes events don't reach Datadog: report them as `blocked` (OTEL-3509) |
+| Live Debugger (A-03) | Unchanged in an existing Datadog Agent: `skipped` unless the user asks for it | Turn it on |
+| Datadog Agent logs in JSON (A-05) | Only when the `daemon` OpenTelemetry Collector tails the pod logs; otherwise `skipped` | — |
 | DDOT Full Host Profiler | Not added: the DDOT SDKs have the Continuous Profiler | Add it when the user asks for whole-host profiling (Limited Availability) |
 | Kubernetes events (A-01) | Keep `eventCollection.collectKubernetesEvents` on in the Datadog Agent, or turn it on after the installer, which disables it, and keep the `kubernetesEvents` preset off. There's no OpenTelemetry Collector equivalent: Datadog Event Management doesn't handle the Kubernetes events of the OpenTelemetry Collector's `k8s_events` and `k8s_objects` receivers (OTEL-3509). A-01 at `GUIDE_REV` still lists the preset as one: [DataDog/opentelemetry-examples#590](https://github.com/DataDog/opentelemetry-examples/pull/590) corrects it | None, with a Datadog Agent. Without one, report the Kubernetes events as `blocked` |
 | Chart version (`### Chart version`) | Upgrade to the version of the `install` script at `GUIDE_REV`, and remove the workarounds that it makes unnecessary | Keep the installed version, with the workarounds, and report the values that it doesn't support as `blocked` |
-| Middleware identity (C-03) | `resource.opentelemetry.io/service.name` and `datadog.log.source` annotations on the middleware pods, so that their telemetry doesn't show under the application's service. Name the service after the workload, such as `catalog-mysql`, and use the source of the middleware's Datadog log pipeline, such as `mysql`; for a middleware without one, such as DynamoDB Local, the source of its language | — |
+| Middleware identity (C-03) | `resource.opentelemetry.io/service.name` and `datadog.log.source` annotations on the middleware pods, so that their telemetry doesn't show under the application's service. Keep the middleware's existing service, such as its `tags.datadoghq.com/service` label (S-11); otherwise name it after the workload, such as `catalog-mysql`. Use the source of the middleware's Datadog log pipeline, such as `mysql`; for a middleware without one, such as DynamoDB Local, the source of its language. `skipped` when no OpenTelemetry Collector collects the middleware's telemetry, such as at level 1 of C-14 for APM only: the annotations then have no effect, and adding them restarts the middleware | — |
 | Logs linked to traces (S-10, `## Known gaps`) | When the applications log plain text, which the `daemon` OpenTelemetry Collector tails without trace IDs, log JSON lines with the trace and span IDs, such as Spring Boot structured logging | Keep plain text: the logs aren't linked to the traces |
 | Existing Prometheus metrics (C-12) | When something scrapes them today, keep it, or collect them in the `daemon` OpenTelemetry Collector before removing it. When nothing scrapes them, report them as `skipped` | Collect them in the `daemon` OpenTelemetry Collector (`prometheus` receiver, pod discovery on its node) |
 | Middleware metrics (C-12) | Keep what monitors the middleware today, such as the Datadog Agent's Autodiscovery checks. Without anything, report them as `skipped` | Middleware receivers in the `daemon` OpenTelemetry Collector, with monitoring users whose passwords come from a Secret of the OpenTelemetry Collector's namespace. A new Datadog Agent starts Autodiscovery checks of the middleware by itself, such as `redisdb` and `rabbitmq`: they count as monitoring it today |
 | Go instrumentation (O-06) | Orchestrion with the DDOT SDK for Go, with only the integrations the application needs, in place of the upstream instrumentation libraries, which are gated off under DDOT. The OpenTelemetry API spans aren't bridged yet (`## Known gaps`): read the trace IDs of the logs from dd-trace-go, not from the OpenTelemetry API | The upstream OpenTelemetry SDK for Go, configured by `inject-sdk`, with no DDOT SDK features |
 | Runtime below the SDK's minimum, for example Node.js 20 for the DDOT SDK for Node.js 6.x | Upgrade the runtime of the image | Keep the workload on its current instrumentation |
-| `datadog.host.name` (C-03, A-06) | Not set when the `host` tag of the OpenTelemetry Collector's metrics and logs already matches the Datadog Agent's: compare them first | Set it when they differ. This departs from the `<node name>-<cluster name>` value that C-03 and A-06 recommend outside EKS, GKE, and AKS: tell the user |
+| `datadog.host.name` (C-03, A-06) | Not set when the `host` tag of the OpenTelemetry Collector's metrics and logs already matches the Datadog Agent's: compare them first, or, when the OpenTelemetry Collector doesn't exist yet, after the rollout in `verify-otel` Step 4 | Set it when they differ. This departs from the `<node name>-<cluster name>` value that C-03 and A-06 recommend outside EKS, GKE, and AKS: tell the user |
 | Database Monitoring and Data Streams Monitoring (S-06) | Off: they need the Datadog Agent's database and broker integrations, and, for Data Streams Monitoring, `enable-dsm` | Enable them per workload |
 
 ---
@@ -223,7 +247,7 @@ While writing the changes:
 - **Unknown values are placeholders** (`<K8S_CLUSTER_NAME>`), listed in the report. API and application keys come from Kubernetes Secrets.
 - **Workarounds get a comment** next to the setting: what it works around, the issue link, and what to remove once it's fixed.
 - **Changes in another team's repository** are `blocked` findings with the owner and the exact change, not skipped.
-- **Use the repository's deployment tooling:** select the DDOT values of an environment the way the repository already selects its environments, for example a helmfile environment variable or values file, so that the deployment stays reproducible from the repository. Keep the existing deployments, such as an `inject-sdk` annotation of another OpenTelemetry distribution, as the default (O-05).
+- **Use the repository's deployment tooling:** select the DDOT values of an environment the way the repository already selects its environments, for example a helmfile environment variable or values file, so that the deployment stays reproducible from the repository. Keep the existing deployments, such as an `inject-sdk` annotation of another OpenTelemetry distribution, as the default (O-05). When the repository applies raw manifests with no environment selection, such as `kubectl apply` over a glob of folders, put the DDOT variants of the changed manifests in a separate folder outside that glob, such as `k8s-manifests/ddot/`, with a README that lists the files to keep in sync with the defaults, or a Kustomize overlay outside the glob: a `kustomization.yaml` inside it would be applied as a manifest.
 - **Render the unchanged repository first:** render the deployment as the repository does today, and compare it with what the cluster runs, such as the release manifest. The changes then start from a rendering that reproduces the cluster, and the same comparison proves that the default rendering didn't change.
 - **Upstream libraries wired in the code, under the DDOT Java agent:** the agent implements the OpenTelemetry API for every caller, also for the `OpenTelemetry` bean of a disabled Spring Boot starter (`otel.sdk.disabled: true`). An instrumentation library built from that bean or registered by the service loader, such as `OkHttpTelemetry` or `opentelemetry-aws-sdk-2.2-autoconfigure`, then creates a second client span for each call. Register these libraries only when the starter's SDK runs (`otel.sdk.disabled=false`), and replace the `-autoconfigure` artifacts with their libraries (Inspect the existing setup).
 - **Memory of the Java workloads:** a DDOT Java agent added to a workload that had no Java agent adds non-heap memory, about 100 to 150 MiB. A workload that already runs `dd-java-agent` keeps about the same footprint in OTel mode: compare with its usage before the change (`kubectl top pod`) rather than adding the full margin. Check the memory limit of each Java workload against its heap setting, such as `-XX:MaxRAMPercentage=75`, and raise the limit with the DDOT values, or the pod is OOMKilled under load.
@@ -239,20 +263,43 @@ While writing the changes:
   ```
 - **Orchestrion for Go:** `orchestrion pin` adds `dd-trace-go/orchestrion/all/v2`, which instruments every supported library: with a web framework, such as Gin, both `net/http` and the framework create a server span for each request, and the APM trace metrics count it twice. Import only the integrations the application needs in `orchestrion.tool.go`, next to `github.com/DataDog/dd-trace-go/v2/orchestrion` and `github.com/DataDog/dd-trace-go/v2/ddtrace/tracer`, and check it again after each `orchestrion pin`, which adds `all/v2` back. The `gorm` integration reports a separate `gorm.db` service. `orchestrion pin` can raise the `go` directive and the OpenTelemetry modules: update the Go version of the image and of the tool pins, such as `.mise.toml`, and build the package (`go build .`), not `go build main.go`. The build command is `orchestrion go build -o main .`, or `go tool orchestrion go build -o main .` when Orchestrion is pinned as a Go tool, not `orchestrion build`. When one image serves several deployments, such as Docker Compose with the upstream SDK, select Orchestrion at build time, for example with a Docker build argument, and start the upstream SDK only when `built.WithOrchestrion` of `github.com/DataDog/orchestrion/runtime/built` is false: `inject-sdk` sets `OTEL_SERVICE_NAME`, so an application that starts its upstream SDK when an `OTEL_*` variable is set would run both SDKs (O-06).
 
+### Deploy the receiver of C-14
+
+When the cluster has no OpenTelemetry Collector, and the user chose level 1 of C-14, the DDOT Collector deployed with the OpenTelemetry Kube Stack Helm chart: add its deployment to the repository, following the commands of the `install` script at `GUIDE_REV` (`grep -n -E 'helm (install|upgrade)|create secret|create namespace' "$GUIDE_DIR/kube-stack-install"`), not the installer itself, which also installs a Datadog Operator and a `DatadogAgent`. Write the commands in the README of the change, with the values file:
+
+```bash
+# cert-manager, for the admission webhook of the OpenTelemetry Operator: skip it when the cluster already runs it
+# (kubectl get crd certificates.cert-manager.io). Versions: the ones of the install script at GUIDE_REV
+helm install cert-manager cert-manager --repo https://charts.jetstack.io --version <CERT_MANAGER_VERSION> \
+  --namespace cert-manager --create-namespace --set crds.enabled=true --wait --timeout 5m
+# The Secret that the reference values read: api-key and dd-site, from the user's shell, never written in the command
+kubectl create namespace opentelemetry-operator-system
+kubectl create secret generic datadog-secret --namespace opentelemetry-operator-system \
+  --from-file=api-key=<(printf %s "$DD_API_KEY") --from-literal=dd-site=<DD_SITE>
+helm upgrade --install opentelemetry-kube-stack opentelemetry-kube-stack \
+  --repo https://open-telemetry.github.io/opentelemetry-helm-charts --version <KUBE_STACK_CHART_VERSION> \
+  --namespace opentelemetry-operator-system --wait --timeout 5m -f <DDOT_VALUES_FILE>
+```
+
+Keep the release name `opentelemetry-kube-stack` and the namespace `opentelemetry-operator-system`: the reference values and the S-08 example use them in the OTLP endpoint, `opentelemetry-kube-stack-daemon-collector.opentelemetry-operator-system`, and in `instrumentation.exporter.endpoint`. With another release name or namespace, change these endpoints too. Start the values file from `values.yaml` at `GUIDE_REV`, with `resourceAttributes.k8s\.cluster\.name` and `deployment\.environment\.name` set as the installer does, and, for APM only, the bullet `An OpenTelemetry Collector for APM only (C-14)` above.
+
 Show the diff, and commit only when the user asks.
 
 ---
 
 ## Step 4: Check the OTLP endpoint, then roll out
 
-After a `helm upgrade` of the OpenTelemetry Kube Stack Helm chart, wait for the new OpenTelemetry Collector pods, even when only the `Instrumentation` changed: the chart can restart them, and `helm upgrade --wait` returns before the OpenTelemetry Operator has reconciled the `OpenTelemetryCollector` resources. Run the OTLP check below after that wait, right before restarting the workloads.
+Deploy the receiver of C-14 first, when Step 3 added it. After a `helm upgrade` of the OpenTelemetry Kube Stack Helm chart, wait for the new OpenTelemetry Collector pods, even when only the `Instrumentation` changed: the chart can restart them, and `helm upgrade --wait` returns before the OpenTelemetry Operator has reconciled the `OpenTelemetryCollector` resources. Run the OTLP check below after that wait, right before restarting the workloads.
 
 ### Claude runs
 
 ```bash
 kubectl rollout status daemonset/<RELEASE>-daemon-collector -n <COLLECTOR_NAMESPACE> --timeout=5m
+# Only when collectors.cluster.enabled is true: it's off at level 1 of C-14 for APM only, and the Deployment doesn't exist
 kubectl rollout status deployment/<RELEASE>-cluster-collector -n <COLLECTOR_NAMESPACE> --timeout=5m
 ```
+
+`helm upgrade` can print `[DEPRECATION]` notes of the chart, such as `component "resourcedetection/env" has been renamed to "resource_detection/env"` when the values already use the new name: they're expected, not errors.
 
 Before the first workload exports OTLP, check that the endpoint answers from its namespace. Any HTTP status code proves it's reachable; `000` means it isn't:
 
@@ -275,7 +322,7 @@ Before the first `helm upgrade` or `kubectl apply` of the application charts:
 - **Generated Secrets:** `helm template` and `helmfile template` can't read the cluster, so charts that look up an existing password (`lookup`) generate a new one. With Helm, check with `helm upgrade --install --dry-run=server` that the rendered Secrets keep their values, without printing them. When the repository delivers a rendering with `kubectl apply`, leave the Secrets that already exist out of what you apply, or compare their hashes first: applying them changes the passwords that the databases still use.
 - **Resources applied with `kubectl apply`**, for example from a release manifest: Helm only takes them over with the `meta.helm.sh/release-name` and `meta.helm.sh/release-namespace` annotations and the `app.kubernetes.io/managed-by: Helm` label on each resource. Helm 4 installs with server-side apply, and also needs `--force-conflicts` for the fields that `kubectl apply` owns, such as the image.
 
-Record `ROLLOUT_TIME` (`date -u +%Y-%m-%dT%H:%M:%SZ`) when the workloads restart, for `verify-otel`: the old pods keep sending telemetry while they terminate. When the middleware rolls out first, record its own `MIDDLEWARE_ROLLOUT_TIME` too: its new pods start before `ROLLOUT_TIME`.
+Roll out the applications one workload at a time (S-13): apply one, wait for its rollout, record its `ROLLOUT_TIME` (`date -u +%Y-%m-%dT%H:%M:%SZ`), and check that traces of its new pod arrive in Datadog (`verify-otel` Step 4, the traces query) before the next one. `verify-otel` needs the `ROLLOUT_TIME` of each workload: the old pods keep sending telemetry while they terminate. When the middleware rolls out first, record its own `MIDDLEWARE_ROLLOUT_TIME` too: its new pods start before the applications'.
 
 ---
 
