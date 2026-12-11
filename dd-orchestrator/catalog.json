@@ -3426,7 +3426,11 @@
           "skill": "dd-git-tagging"
         }
       ],
-      "suggests": [],
+      "suggests": [
+        {
+          "skill": "dd-instrument-rum"
+        }
+      ],
       "after": [],
       "delivers": [],
       "unsupported_products": [],
