@@ -70,7 +70,7 @@ done < <(grep -ohE '`#{2,3} [^`]+`' "${SKILLS[@]}" | tr -d '`' | sort -u)
 echo "Headings checked: $count"
 
 # 3. Upstream pull requests that the skills wait on
-prs=$(grep -ohE 'opentelemetry-examples(#|/pull/)[0-9]+' "${SKILLS[@]}" | grep -oE '[0-9]+$' | sort -un)
+prs=$(grep -ohE 'opentelemetry-examples(#|/pull/)[0-9]+' "${SKILLS[@]}" | grep -oE '[0-9]+$' | sort -un || true)  # none is valid
 if ! command -v gh >/dev/null || ! gh auth status >/dev/null 2>&1; then
   echo "WARN: gh isn't installed or authenticated: skipped the check of pull requests $(echo $prs)"
 else
