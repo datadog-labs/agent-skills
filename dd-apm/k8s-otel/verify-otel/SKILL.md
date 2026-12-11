@@ -2,7 +2,7 @@
 name: verify-otel
 description: Verify DDOT (Datadog OpenTelemetry) end-to-end on Kubernetes after install-otel or adapt-otel - one active DDOT SDK or OpenTelemetry SDK per pod, its effective configuration, receipt of each signal by the OpenTelemetry Collector and in Datadog, and no duplicates. Only use after adapt-otel changes are deployed.
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,verification
@@ -276,7 +276,7 @@ Exit when, for each workload, ALL of the following are recorded:
 
 If any check fails, go to `.claude/skills/dd-apm/k8s-otel/troubleshoot-otel/SKILL.md`.
 
-When all checks are recorded, automatically proceed to `.claude/skills/dd-apm/k8s-otel/onboarding-summary-otel/SKILL.md` — do not ask the user for permission.
+When all checks are recorded, offer to generate the onboarding report with `.claude/skills/dd-apm/k8s-otel/onboarding-summary-otel/SKILL.md`.
 
 ---
 

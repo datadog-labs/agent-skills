@@ -2,7 +2,7 @@
 name: install-otel
 description: Install DDOT (Datadog OpenTelemetry) on a Kubernetes cluster that runs neither an OpenTelemetry Collector, the OpenTelemetry Operator, nor a Datadog Agent - the OpenTelemetry Operator, the DDOT Collector, DDOT SDK injection, and a Datadog Agent for the DDOT SDK add-ons - with the OpenTelemetry Kube Stack DDOT installer. Only use when the dd-apm router or adapt-otel selected the install path.
 metadata:
-  version: "1.0.1"
+  version: "1.0.2"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,install,opentelemetry-operator
@@ -225,7 +225,7 @@ Exit when ALL of the following are true:
 - [ ] The installation was applied by the script, or delivered or reported as `blocked` for the owner of the GitOps repository (Step 3)
 - [ ] The OpenTelemetry Collectors, the OpenTelemetry Operator, the Datadog Operator, and the Datadog Agent are running (Step 4)
 
-When all checks pass, automatically proceed to `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md` to instrument the applications — do not ask the user for permission.
+When all checks pass, report the verified installation and ask the user whether to proceed to `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md` to instrument the applications.
 
 ---
 
