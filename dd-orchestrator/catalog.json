@@ -3,11 +3,24 @@
   "_generated_by": "gen_public_catalog.py — public sources only (agent-skills GitHub + dd-source GA onboarding-API renders)",
   "_source_refs": {
     "dd-source": "da52e4066d3c753b5382549f4bc09fbe291bb2f1",
-    "agent-skills": "0787c9d95d0c73426f5ccee45f35df7a5479b792",
+    "agent-skills": "53af7375c20beeb0b9c09029cb6b8bd7b9be1d2f",
     "agentic-onboarding-evals": "main"
   },
   "_excluded": [
-    "agent-install-aix@s1"
+    "agent-install-aix@s1",
+    "agent-install-docker@s1",
+    "agent-install-kubernetes@s1",
+    "agent-install-linux@s1",
+    "agent-install-macos@s1",
+    "agent-install-windows@s1",
+    "aws-integration-setup@s1",
+    "aws-log-forwarding-setup@s1",
+    "azure-integration-setup@s1",
+    "azure-log-forwarding-setup@s1",
+    "gcp-integration-setup@s1",
+    "gcp-log-forwarding-setup@s1",
+    "oci-integration-setup@s1",
+    "orchestrator@s1"
   ],
   "url_host_base": "https://github.com",
   "kinds": [
@@ -20,82 +33,6 @@
     "internal"
   ],
   "nodes": [
-    {
-      "key": "aws-integration-setup@s1",
-      "id": "aws-integration-setup",
-      "kind": "cloud-connect",
-      "product": null,
-      "action": "connect",
-      "platform": [],
-      "cloud": [
-        "aws"
-      ],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "dd-source",
-        "url": "https://api.datadoghq.com/api/v2/onboarding/skills/aws-integration-setup?format=md",
-        "path_type": "file"
-      },
-      "status": "duplicate",
-      "duplicate_of": "dd-aws-integration@s2",
-      "issues": [
-        "dangling requires:orchestrator remapped to category:foundation"
-      ],
-      "lifecycle": "ga",
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "azure-integration-setup@s1",
-      "id": "azure-integration-setup",
-      "kind": "cloud-connect",
-      "product": null,
-      "action": "connect",
-      "platform": [],
-      "cloud": [
-        "azure"
-      ],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "dd-source",
-        "url": "https://api.datadoghq.com/api/v2/onboarding/skills/azure-integration-setup?format=md",
-        "path_type": "file"
-      },
-      "status": "duplicate",
-      "duplicate_of": "dd-azure-integration@s2",
-      "issues": [
-        "dangling requires:orchestrator remapped to category:foundation"
-      ],
-      "lifecycle": "ga",
-      "enabled": true,
-      "visibility": "public"
-    },
     {
       "key": "dd-aws-integration@s2",
       "id": "dd-aws-integration",
@@ -114,6 +51,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -150,6 +88,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -159,6 +98,45 @@
       "source": {
         "repo": "agent-skills",
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-azure-integration/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-coreweave-integration@s2",
+      "id": "dd-coreweave-integration",
+      "kind": "cloud-connect",
+      "product": null,
+      "action": "connect",
+      "platform": [],
+      "cloud": [
+        "coreweave"
+      ],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [
+        "logs"
+      ],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-coreweave-integration/SKILL.md",
         "path_type": "file"
       },
       "status": "canonical",
@@ -186,6 +164,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -195,6 +174,45 @@
       "source": {
         "repo": "agent-skills",
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-gcp-integration/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-nebius-integration@s2",
+      "id": "dd-nebius-integration",
+      "kind": "cloud-connect",
+      "product": null,
+      "action": "connect",
+      "platform": [],
+      "cloud": [
+        "nebius"
+      ],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [
+        "logs"
+      ],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-nebius-integration/SKILL.md",
         "path_type": "file"
       },
       "status": "canonical",
@@ -222,6 +240,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -237,168 +256,6 @@
       "duplicate_of": null,
       "issues": [],
       "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "gcp-integration-setup@s1",
-      "id": "gcp-integration-setup",
-      "kind": "cloud-connect",
-      "product": null,
-      "action": "connect",
-      "platform": [],
-      "cloud": [
-        "gcp"
-      ],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "dd-source",
-        "url": "https://api.datadoghq.com/api/v2/onboarding/skills/gcp-integration-setup?format=md",
-        "path_type": "file"
-      },
-      "status": "duplicate",
-      "duplicate_of": "dd-gcp-integration@s2",
-      "issues": [
-        "dangling requires:orchestrator remapped to category:foundation"
-      ],
-      "lifecycle": "ga",
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "oci-integration-setup@s1",
-      "id": "oci-integration-setup",
-      "kind": "cloud-connect",
-      "product": null,
-      "action": "connect",
-      "platform": [],
-      "cloud": [
-        "oci"
-      ],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "dd-source",
-        "url": "https://api.datadoghq.com/api/v2/onboarding/skills/oci-integration-setup?format=md",
-        "path_type": "file"
-      },
-      "status": "duplicate",
-      "duplicate_of": "dd-oci-integration@s2",
-      "issues": [
-        "dangling requires:orchestrator remapped to category:foundation"
-      ],
-      "lifecycle": "ga",
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "aws-log-forwarding-setup@s1",
-      "id": "aws-log-forwarding-setup",
-      "kind": "cloud-connect",
-      "product": "logs",
-      "action": "log-forward",
-      "platform": [],
-      "cloud": [
-        "aws"
-      ],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        },
-        {
-          "skill": "aws-integration-setup"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [
-        "logs"
-      ],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "dd-source",
-        "url": "https://api.datadoghq.com/api/v2/onboarding/skills/aws-log-forwarding-setup?format=md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [
-        "dangling requires:orchestrator remapped to category:foundation"
-      ],
-      "lifecycle": "ga",
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "azure-log-forwarding-setup@s1",
-      "id": "azure-log-forwarding-setup",
-      "kind": "cloud-connect",
-      "product": "logs",
-      "action": "log-forward",
-      "platform": [],
-      "cloud": [
-        "azure"
-      ],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        },
-        {
-          "skill": "azure-integration-setup"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [
-        "logs"
-      ],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "dd-source",
-        "url": "https://api.datadoghq.com/api/v2/onboarding/skills/azure-log-forwarding-setup?format=md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [
-        "dangling requires:orchestrator remapped to category:foundation"
-      ],
-      "lifecycle": "ga",
       "enabled": true,
       "visibility": "public"
     },
@@ -424,6 +281,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [
@@ -437,8 +295,8 @@
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-aws-log-forwarding/SKILL.md",
         "path_type": "file"
       },
-      "status": "duplicate",
-      "duplicate_of": "aws-log-forwarding-setup@s1",
+      "status": "canonical",
+      "duplicate_of": null,
       "issues": [],
       "lifecycle": null,
       "enabled": true,
@@ -466,6 +324,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [
@@ -479,8 +338,8 @@
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-azure-log-forwarding/SKILL.md",
         "path_type": "file"
       },
-      "status": "duplicate",
-      "duplicate_of": "azure-log-forwarding-setup@s1",
+      "status": "canonical",
+      "duplicate_of": null,
       "issues": [],
       "lifecycle": null,
       "enabled": true,
@@ -508,6 +367,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [
@@ -521,53 +381,10 @@
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-gcp-log-forwarding/SKILL.md",
         "path_type": "file"
       },
-      "status": "duplicate",
-      "duplicate_of": "gcp-log-forwarding-setup@s1",
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "gcp-log-forwarding-setup@s1",
-      "id": "gcp-log-forwarding-setup",
-      "kind": "cloud-connect",
-      "product": "logs",
-      "action": "log-forward",
-      "platform": [],
-      "cloud": [
-        "gcp"
-      ],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        },
-        {
-          "skill": "gcp-integration-setup"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [
-        "logs"
-      ],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "dd-source",
-        "url": "https://api.datadoghq.com/api/v2/onboarding/skills/gcp-log-forwarding-setup?format=md",
-        "path_type": "file"
-      },
       "status": "canonical",
       "duplicate_of": null,
-      "issues": [
-        "dangling requires:orchestrator remapped to category:foundation"
-      ],
-      "lifecycle": "ga",
+      "issues": [],
+      "lifecycle": null,
       "enabled": true,
       "visibility": "public"
     },
@@ -583,6 +400,7 @@
       "when": "day-1-required",
       "requires": [],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -613,6 +431,7 @@
       "when": "day-1-required",
       "requires": [],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -643,6 +462,7 @@
       "when": "day-1-required",
       "requires": [],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -673,6 +493,7 @@
       "when": "day-1-required",
       "requires": [],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -703,6 +524,7 @@
       "when": "day-1-required",
       "requires": [],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -712,6 +534,37 @@
       "source": {
         "repo": "agent-skills",
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-docs/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "internal",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-integration-manage-check@s2",
+      "id": "dd-integration-manage-check",
+      "kind": "internal",
+      "product": null,
+      "action": "",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-integration-manage-check/SKILL.md",
         "path_type": "file"
       },
       "status": "internal",
@@ -733,6 +586,7 @@
       "when": "day-1-required",
       "requires": [],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -752,17 +606,22 @@
       "visibility": "public"
     },
     {
-      "key": "orchestrator@s1",
-      "id": "orchestrator",
-      "kind": "internal",
+      "key": "dd-anthropic-usage-and-costs-onboarding@s2",
+      "id": "dd-anthropic-usage-and-costs-onboarding",
+      "kind": "lifecycle",
       "product": null,
-      "action": "",
+      "action": "connect-anthropic",
       "platform": [],
       "cloud": [],
       "scope": [],
-      "when": "day-1-required",
-      "requires": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -770,14 +629,298 @@
       "composes": [],
       "caveat": "",
       "source": {
-        "repo": "dd-source",
-        "url": "https://api.datadoghq.com/api/v2/onboarding/skills/orchestrator?format=md",
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-anthropic-usage-and-costs-onboarding/SKILL.md",
         "path_type": "file"
       },
-      "status": "internal",
+      "status": "canonical",
       "duplicate_of": null,
       "issues": [],
-      "lifecycle": "ga",
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-git-tagging@s2",
+      "id": "dd-git-tagging",
+      "kind": "lifecycle",
+      "product": null,
+      "action": "tag-git-metadata",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-git-tagging/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-github-copilot-onboarding@s2",
+      "id": "dd-github-copilot-onboarding",
+      "kind": "lifecycle",
+      "product": null,
+      "action": "connect-copilot",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-github-copilot-onboarding/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-github-costs-onboarding@s2",
+      "id": "dd-github-costs-onboarding",
+      "kind": "lifecycle",
+      "product": null,
+      "action": "connect-github-costs",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-github-costs-onboarding/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-github-onboarding@s2",
+      "id": "dd-github-onboarding",
+      "kind": "lifecycle",
+      "product": null,
+      "action": "manage",
+      "platform": [],
+      "cloud": [],
+      "scope": [
+        "github"
+      ],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-github-onboarding/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-openai-onboarding@s2",
+      "id": "dd-openai-onboarding",
+      "kind": "lifecycle",
+      "product": null,
+      "action": "connect-openai",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-openai-onboarding/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-optimization-recommendations@s2",
+      "id": "dd-optimization-recommendations",
+      "kind": "lifecycle",
+      "product": null,
+      "action": "recommend-optimizations",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-optimization-recommendations/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-pagerduty-onboarding@s2",
+      "id": "dd-pagerduty-onboarding",
+      "kind": "lifecycle",
+      "product": null,
+      "action": "connect-pagerduty",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-pagerduty-onboarding/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-slack-integration@s2",
+      "id": "dd-slack-integration",
+      "kind": "lifecycle",
+      "product": null,
+      "action": "manage",
+      "platform": [],
+      "cloud": [],
+      "scope": [
+        "slack"
+      ],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-slack-integration/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
       "enabled": true,
       "visibility": "public"
     },
@@ -797,6 +940,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -831,6 +975,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -865,6 +1010,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -899,6 +1045,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -933,6 +1080,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -967,6 +1115,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1001,6 +1150,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1035,6 +1185,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1069,6 +1220,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1104,6 +1256,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1113,6 +1266,181 @@
       "source": {
         "repo": "agent-skills",
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/enable-dsm/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-apm.k8s-otel.adapt-otel@s2",
+      "id": "dd-apm.k8s-otel.adapt-otel",
+      "kind": "lifecycle",
+      "product": "apm",
+      "action": "adapt-otel",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/k8s-otel/adapt-otel/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-apm.k8s-otel.install-otel@s2",
+      "id": "dd-apm.k8s-otel.install-otel",
+      "kind": "lifecycle",
+      "product": "apm",
+      "action": "install-otel",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/k8s-otel/install-otel/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-apm.k8s-otel.onboarding-summary-otel@s2",
+      "id": "dd-apm.k8s-otel.onboarding-summary-otel",
+      "kind": "lifecycle",
+      "product": "apm",
+      "action": "onboarding-summary-otel",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/k8s-otel/onboarding-summary-otel/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-apm.k8s-otel.troubleshoot-otel@s2",
+      "id": "dd-apm.k8s-otel.troubleshoot-otel",
+      "kind": "lifecycle",
+      "product": "apm",
+      "action": "troubleshoot-otel",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/k8s-otel/troubleshoot-otel/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-apm.k8s-otel.verify-otel@s2",
+      "id": "dd-apm.k8s-otel.verify-otel",
+      "kind": "lifecycle",
+      "product": "apm",
+      "action": "verify-otel",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/k8s-otel/verify-otel/SKILL.md",
         "path_type": "file"
       },
       "status": "canonical",
@@ -1138,6 +1466,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1172,6 +1501,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1206,6 +1536,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1240,6 +1571,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1274,6 +1606,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1308,6 +1641,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1342,6 +1676,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1376,6 +1711,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1410,6 +1746,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1444,6 +1781,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1480,6 +1818,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1516,6 +1855,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1550,6 +1890,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1584,6 +1925,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1618,6 +1960,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1654,6 +1997,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1690,6 +2034,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1726,6 +2071,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -1741,51 +2087,6 @@
       "duplicate_of": null,
       "issues": [],
       "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "agent-install-docker@s1",
-      "id": "agent-install-docker",
-      "kind": "platform-install",
-      "product": null,
-      "action": "install-agent",
-      "platform": [
-        "docker"
-      ],
-      "cloud": [],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        }
-      ],
-      "suggests": [
-        {
-          "category": "cloud-connect"
-        }
-      ],
-      "delivers": [
-        "infra",
-        "logs"
-      ],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "dd-source",
-        "url": "https://api.datadoghq.com/api/v2/onboarding/skills/agent-install-docker?format=md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [
-        "dangling requires:orchestrator remapped to category:foundation"
-      ],
-      "lifecycle": "ga",
       "enabled": true,
       "visibility": "public"
     },
@@ -1811,6 +2112,7 @@
           "category": "cloud-connect"
         }
       ],
+      "after": [],
       "delivers": [
         "infra",
         "logs"
@@ -1825,23 +2127,25 @@
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-agent-install-docker/SKILL.md",
         "path_type": "file"
       },
-      "status": "duplicate",
-      "duplicate_of": "agent-install-docker@s1",
+      "status": "canonical",
+      "duplicate_of": null,
       "issues": [],
       "lifecycle": null,
       "enabled": true,
       "visibility": "public"
     },
     {
-      "key": "agent-install-kubernetes@s1",
-      "id": "agent-install-kubernetes",
+      "key": "agent-install-ecs@s2",
+      "id": "agent-install-ecs",
       "kind": "platform-install",
       "product": null,
       "action": "install-agent",
       "platform": [
-        "kubernetes"
+        "ecs"
       ],
-      "cloud": [],
+      "cloud": [
+        "aws"
+      ],
       "scope": [],
       "when": "day-1-required",
       "requires": [
@@ -1851,10 +2155,13 @@
       ],
       "suggests": [
         {
-          "category": "cloud-connect"
+          "category": "cloud-connect",
+          "cloud": "aws"
         }
       ],
+      "after": [],
       "delivers": [
+        "apm",
         "infra",
         "logs"
       ],
@@ -1862,18 +2169,22 @@
       "trigger_products": [],
       "invokes": [],
       "composes": [],
-      "caveat": "",
+      "caveat": "Always sets up infrastructure metrics, logs, and APM together, whichever product was requested; on Fargate, app logs move from CloudWatch to Datadog. Covers Linux tasks on ECS Fargate and EC2 defined in Terraform, AWS CDK, CloudFormation, or task-definition JSON; Windows tasks, ECS Managed Instances, and ECS Anywhere are not automated.",
       "source": {
-        "repo": "dd-source",
-        "url": "https://api.datadoghq.com/api/v2/onboarding/skills/agent-install-kubernetes?format=md",
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-agent-install-ecs/SKILL.md",
         "path_type": "file"
       },
       "status": "canonical",
       "duplicate_of": null,
-      "issues": [
-        "dangling requires:orchestrator remapped to category:foundation"
+      "issues": [],
+      "own_pipeline": [
+        "logs"
       ],
-      "lifecycle": "ga",
+      "own_pipeline_except": [
+        "ecs-ec2"
+      ],
+      "lifecycle": null,
       "enabled": true,
       "visibility": "public"
     },
@@ -1899,6 +2210,7 @@
           "category": "cloud-connect"
         }
       ],
+      "after": [],
       "delivers": [
         "infra",
         "logs"
@@ -1913,55 +2225,10 @@
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-agent-install-kubernetes/SKILL.md",
         "path_type": "file"
       },
-      "status": "duplicate",
-      "duplicate_of": "agent-install-kubernetes@s1",
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "agent-install-linux@s1",
-      "id": "agent-install-linux",
-      "kind": "platform-install",
-      "product": null,
-      "action": "install-agent",
-      "platform": [
-        "linux"
-      ],
-      "cloud": [],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        }
-      ],
-      "suggests": [
-        {
-          "category": "cloud-connect"
-        }
-      ],
-      "delivers": [
-        "infra",
-        "logs"
-      ],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "dd-source",
-        "url": "https://api.datadoghq.com/api/v2/onboarding/skills/agent-install-linux?format=md",
-        "path_type": "file"
-      },
       "status": "canonical",
       "duplicate_of": null,
-      "issues": [
-        "dangling requires:orchestrator remapped to category:foundation"
-      ],
-      "lifecycle": "ga",
+      "issues": [],
+      "lifecycle": null,
       "enabled": true,
       "visibility": "public"
     },
@@ -1987,6 +2254,7 @@
           "category": "cloud-connect"
         }
       ],
+      "after": [],
       "delivers": [
         "infra",
         "logs"
@@ -2001,55 +2269,10 @@
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-agent-install-linux/SKILL.md",
         "path_type": "file"
       },
-      "status": "duplicate",
-      "duplicate_of": "agent-install-linux@s1",
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "agent-install-macos@s1",
-      "id": "agent-install-macos",
-      "kind": "platform-install",
-      "product": null,
-      "action": "install-agent",
-      "platform": [
-        "macos"
-      ],
-      "cloud": [],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        }
-      ],
-      "suggests": [
-        {
-          "category": "cloud-connect"
-        }
-      ],
-      "delivers": [
-        "infra",
-        "logs"
-      ],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "dd-source",
-        "url": "https://api.datadoghq.com/api/v2/onboarding/skills/agent-install-macos?format=md",
-        "path_type": "file"
-      },
       "status": "canonical",
       "duplicate_of": null,
-      "issues": [
-        "dangling requires:orchestrator remapped to category:foundation"
-      ],
-      "lifecycle": "ga",
+      "issues": [],
+      "lifecycle": null,
       "enabled": true,
       "visibility": "public"
     },
@@ -2075,6 +2298,7 @@
           "category": "cloud-connect"
         }
       ],
+      "after": [],
       "delivers": [
         "infra",
         "logs"
@@ -2089,55 +2313,10 @@
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-agent-install-macos/SKILL.md",
         "path_type": "file"
       },
-      "status": "duplicate",
-      "duplicate_of": "agent-install-macos@s1",
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "agent-install-windows@s1",
-      "id": "agent-install-windows",
-      "kind": "platform-install",
-      "product": null,
-      "action": "install-agent",
-      "platform": [
-        "windows"
-      ],
-      "cloud": [],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        }
-      ],
-      "suggests": [
-        {
-          "category": "cloud-connect"
-        }
-      ],
-      "delivers": [
-        "infra",
-        "logs"
-      ],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "dd-source",
-        "url": "https://api.datadoghq.com/api/v2/onboarding/skills/agent-install-windows?format=md",
-        "path_type": "file"
-      },
       "status": "canonical",
       "duplicate_of": null,
-      "issues": [
-        "dangling requires:orchestrator remapped to category:foundation"
-      ],
-      "lifecycle": "ga",
+      "issues": [],
+      "lifecycle": null,
       "enabled": true,
       "visibility": "public"
     },
@@ -2163,6 +2342,7 @@
           "category": "cloud-connect"
         }
       ],
+      "after": [],
       "delivers": [
         "infra",
         "logs"
@@ -2177,8 +2357,8 @@
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-agent-install-windows/SKILL.md",
         "path_type": "file"
       },
-      "status": "duplicate",
-      "duplicate_of": "agent-install-windows@s1",
+      "status": "canonical",
+      "duplicate_of": null,
       "issues": [],
       "lifecycle": null,
       "enabled": true,
@@ -2206,6 +2386,7 @@
           "category": "cloud-connect"
         }
       ],
+      "after": [],
       "delivers": [
         "infra",
         "logs"
@@ -2249,6 +2430,7 @@
           "category": "cloud-connect"
         }
       ],
+      "after": [],
       "delivers": [
         "infra",
         "logs"
@@ -2261,6 +2443,281 @@
       "source": {
         "repo": "agent-skills",
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/linux-ssi/agent-install/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-coreweave-agent-fleet-installation-on-clusters@s2",
+      "id": "dd-coreweave-agent-fleet-installation-on-clusters",
+      "kind": "platform-install",
+      "product": null,
+      "action": "install-agent",
+      "platform": [
+        "kubernetes"
+      ],
+      "cloud": [
+        "coreweave"
+      ],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        },
+        {
+          "category": "cloud-connect",
+          "cloud": "coreweave"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [
+        "infra"
+      ],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-coreweave-agent-fleet-installation-on-clusters/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-instrument-azure-serverless@s2",
+      "id": "dd-instrument-azure-serverless",
+      "kind": "platform-install",
+      "product": null,
+      "action": "install-agent",
+      "platform": [
+        "azure-serverless"
+      ],
+      "cloud": [
+        "azure"
+      ],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [
+        {
+          "category": "cloud-connect",
+          "cloud": "azure"
+        }
+      ],
+      "after": [],
+      "delivers": [
+        "infra",
+        "logs",
+        "otel"
+      ],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "Covers Azure Functions (.NET, Node.js, Python, Java), App Service, and Container Apps on Datadog's documented setups; Container Apps jobs are not automated.",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-azure-serverless/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-instrument-cloud-run@s2",
+      "id": "dd-instrument-cloud-run",
+      "kind": "platform-install",
+      "product": null,
+      "action": "install-agent",
+      "platform": [
+        "cloud-run"
+      ],
+      "cloud": [
+        "gcp"
+      ],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [
+        {
+          "category": "cloud-connect",
+          "cloud": "gcp"
+        }
+      ],
+      "after": [],
+      "delivers": [
+        "apm",
+        "infra",
+        "logs",
+        "otel"
+      ],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "Covers Cloud Run services, 2nd gen functions, and jobs on Datadog's documented setup types; 1st gen functions are not automated.",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-cloud-run/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-instrument-lambda@s2",
+      "id": "dd-instrument-lambda",
+      "kind": "platform-install",
+      "product": null,
+      "action": "install-agent",
+      "platform": [
+        "lambda"
+      ],
+      "cloud": [
+        "aws"
+      ],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [
+        {
+          "category": "cloud-connect",
+          "cloud": "aws"
+        }
+      ],
+      "after": [],
+      "delivers": [
+        "infra",
+        "logs",
+        "otel"
+      ],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "Covers zip/layer-based Lambda functions on Datadog's documented setup types; container-image functions are not automated.",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-lambda/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-nebius-agent-fleet-installation-on-clusters@s2",
+      "id": "dd-nebius-agent-fleet-installation-on-clusters",
+      "kind": "platform-install",
+      "product": null,
+      "action": "install-agent",
+      "platform": [
+        "kubernetes"
+      ],
+      "cloud": [
+        "nebius"
+      ],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        },
+        {
+          "category": "cloud-connect",
+          "cloud": "nebius"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [
+        "infra",
+        "logs"
+      ],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-nebius-agent-fleet-installation-on-clusters/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-instrument-aap@s2",
+      "id": "dd-instrument-aap",
+      "kind": "product-enable",
+      "product": "aap",
+      "action": "enable",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [
+        {
+          "product": "apm"
+        }
+      ],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-aap/SKILL.md",
         "path_type": "file"
       },
       "status": "canonical",
@@ -2289,6 +2746,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -2334,6 +2792,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -2373,6 +2832,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -2407,6 +2867,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -2416,6 +2877,45 @@
       "source": {
         "repo": "agent-skills",
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apps/datadog-app/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-instrument-code-coverage@s2",
+      "id": "dd-instrument-code-coverage",
+      "kind": "product-enable",
+      "product": "code-coverage",
+      "action": "enable",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [
+        {
+          "product": "test-optimization"
+        }
+      ],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-code-coverage/SKILL.md",
         "path_type": "file"
       },
       "status": "canonical",
@@ -2441,6 +2941,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -2450,123 +2951,6 @@
       "source": {
         "repo": "agent-skills",
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-confluent-cloud-integration/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "dd-coreweave-agent-fleet-installation-on-clusters@s2",
-      "id": "dd-coreweave-agent-fleet-installation-on-clusters",
-      "kind": "platform-install",
-      "product": null,
-      "action": "install-agent",
-      "platform": [
-        "kubernetes"
-      ],
-      "cloud": [
-        "coreweave"
-      ],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        }
-      ],
-      "suggests": [],
-      "after": [],
-      "delivers": [
-        "infra"
-      ],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "CoreWeave managed Agent installation is in preview; the skill stops at install-rule creation and Datadog rolls the Operator out from there.",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-coreweave-agent-fleet-installation-on-clusters/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "dd-coreweave-integration@s2",
-      "id": "dd-coreweave-integration",
-      "kind": "product-enable",
-      "product": "coreweave",
-      "action": "enable",
-      "platform": [],
-      "cloud": [],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-coreweave-integration/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "dd-nebius-agent-fleet-installation-on-clusters@s2",
-      "id": "dd-nebius-agent-fleet-installation-on-clusters",
-      "kind": "platform-install",
-      "product": null,
-      "action": "install-agent",
-      "platform": [
-        "kubernetes"
-      ],
-      "cloud": [
-        "nebius"
-      ],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        }
-      ],
-      "suggests": [],
-      "after": [],
-      "delivers": [
-        "infra",
-        "logs"
-      ],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-nebius-agent-fleet-installation-on-clusters/SKILL.md",
         "path_type": "file"
       },
       "status": "canonical",
@@ -2598,6 +2982,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -2638,6 +3023,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -2678,6 +3064,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -2687,6 +3074,47 @@
       "source": {
         "repo": "agent-skills",
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-gcp-ccm/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-nebius-ccm@s2",
+      "id": "dd-nebius-ccm",
+      "kind": "product-enable",
+      "product": "cost",
+      "action": "enable",
+      "platform": [],
+      "cloud": [
+        "nebius"
+      ],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        },
+        {
+          "category": "cloud-connect",
+          "cloud": "nebius"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-nebius-ccm/SKILL.md",
         "path_type": "file"
       },
       "status": "canonical",
@@ -2718,6 +3146,7 @@
         }
       ],
       "suggests": [],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -2761,6 +3190,7 @@
           "cloud": "aws"
         }
       ],
+      "after": [],
       "delivers": [],
       "unsupported_products": [],
       "trigger_products": [],
@@ -2770,265 +3200,6 @@
       "source": {
         "repo": "agent-skills",
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-dbm-rds-postgres/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "dd-instrument-llmo@s2",
-      "id": "dd-instrument-llmo",
-      "kind": "product-enable",
-      "product": "llm-obs",
-      "action": "enable-code",
-      "platform": [],
-      "cloud": [],
-      "scope": [
-        "nodejs",
-        "python"
-      ],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-llmo/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "dd-instrument-product-analytics@s2",
-      "id": "dd-instrument-product-analytics",
-      "kind": "product-enable",
-      "product": "product-analytics",
-      "action": "enable",
-      "platform": [],
-      "cloud": [],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        },
-        {
-          "category": "product-enable",
-          "product": "rum"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-product-analytics/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "dd-profiler-setup@s2",
-      "id": "dd-profiler-setup",
-      "kind": "product-enable",
-      "product": "profiler",
-      "action": "enable",
-      "platform": [],
-      "cloud": [],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "Covers Java, Python, Go, Ruby, Node.js, .NET, and PHP services on hosts and containers; serverless platforms (including AWS Lambda), JRuby/TruffleRuby, Ruby via SSI, and C/C++/Rust are not automated.",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-profiler-setup/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "dd-instrument-rum@s2",
-      "id": "dd-instrument-rum",
-      "kind": "product-enable",
-      "product": "rum",
-      "action": "enable",
-      "platform": [],
-      "cloud": [],
-      "scope": [
-        "browser"
-      ],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-rum/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "dd-browser-sdk.setup-sourcemaps@s2",
-      "id": "dd-browser-sdk.setup-sourcemaps",
-      "kind": "product-enable",
-      "product": "source-maps",
-      "action": "upload-source-maps",
-      "platform": [],
-      "cloud": [],
-      "scope": [
-        "browser"
-      ],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        },
-        {
-          "category": "product-enable",
-          "product": "rum"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-browser-sdk/setup-sourcemaps/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "dd-aws-storage-management@s2",
-      "id": "dd-aws-storage-management",
-      "kind": "product-enable",
-      "product": "storage",
-      "action": "enable",
-      "platform": [],
-      "cloud": [
-        "aws"
-      ],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        },
-        {
-          "category": "cloud-connect",
-          "cloud": "aws"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-aws-storage-management/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "dd-instrument-test-optimization@s2",
-      "id": "dd-instrument-test-optimization",
-      "kind": "product-enable",
-      "product": "test-optimization",
-      "action": "enable",
-      "platform": [],
-      "cloud": [],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "category": "foundation"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-test-optimization/SKILL.md",
         "path_type": "file"
       },
       "status": "canonical",
@@ -3080,306 +3251,18 @@
       "visibility": "public"
     },
     {
-      "key": "apm-onboarding-summary-kubernetes@s2",
-      "id": "apm-onboarding-summary-kubernetes",
-      "kind": "verify-troubleshoot",
-      "product": "apm",
-      "action": "onboarding-summary",
-      "platform": [
-        "kubernetes"
-      ],
+      "key": "dd-instrument-llmo@s2",
+      "id": "dd-instrument-llmo",
+      "kind": "product-enable",
+      "product": "llm-obs",
+      "action": "enable-code",
+      "platform": [],
       "cloud": [],
-      "scope": [],
-      "when": "day-2-on-demand",
-      "requires": [
-        {
-          "skill": "apm-verify-ssi-kubernetes"
-        }
+      "scope": [
+        "nodejs",
+        "python"
       ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/k8s-ssi/onboarding-summary/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "apm-onboarding-summary-linux@s2",
-      "id": "apm-onboarding-summary-linux",
-      "kind": "verify-troubleshoot",
-      "product": "apm",
-      "action": "onboarding-summary",
-      "platform": [
-        "linux"
-      ],
-      "cloud": [],
-      "scope": [],
-      "when": "day-2-on-demand",
-      "requires": [
-        {
-          "skill": "apm-verify-ssi-linux"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/linux-ssi/onboarding-summary/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "apm-troubleshoot-ssi-kubernetes@s2",
-      "id": "apm-troubleshoot-ssi-kubernetes",
-      "kind": "verify-troubleshoot",
-      "product": "apm",
-      "action": "troubleshoot-ssi",
-      "platform": [
-        "kubernetes"
-      ],
-      "cloud": [],
-      "scope": [],
-      "when": "day-2-on-demand",
-      "requires": [
-        {
-          "category": "product-enable",
-          "product": "apm"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/k8s-ssi/troubleshoot-ssi/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "apm-troubleshoot-ssi-linux@s2",
-      "id": "apm-troubleshoot-ssi-linux",
-      "kind": "verify-troubleshoot",
-      "product": "apm",
-      "action": "troubleshoot-ssi",
-      "platform": [
-        "linux"
-      ],
-      "cloud": [],
-      "scope": [],
-      "when": "day-2-on-demand",
-      "requires": [
-        {
-          "category": "product-enable",
-          "product": "apm"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/linux-ssi/troubleshoot-ssi/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "apm-verify-ssi-kubernetes@s2",
-      "id": "apm-verify-ssi-kubernetes",
-      "kind": "verify-troubleshoot",
-      "product": "apm",
-      "action": "verify-ssi",
-      "platform": [
-        "kubernetes"
-      ],
-      "cloud": [],
-      "scope": [],
       "when": "day-1-required",
-      "requires": [
-        {
-          "skill": "apm-enable-kubernetes"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/k8s-ssi/verify-ssi/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "apm-verify-ssi-linux@s2",
-      "id": "apm-verify-ssi-linux",
-      "kind": "verify-troubleshoot",
-      "product": "apm",
-      "action": "verify-ssi",
-      "platform": [
-        "linux"
-      ],
-      "cloud": [],
-      "scope": [],
-      "when": "day-1-required",
-      "requires": [
-        {
-          "skill": "apm-enable-linux"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/linux-ssi/verify-ssi/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "dd-software-delivery.triage-flaky-test@s2",
-      "id": "dd-software-delivery.triage-flaky-test",
-      "kind": "verify-troubleshoot",
-      "product": "test-optimization",
-      "action": "triage-flaky-test",
-      "platform": [],
-      "cloud": [],
-      "scope": [],
-      "when": "day-2-on-demand",
-      "requires": [
-        {
-          "category": "product-enable",
-          "product": "test-optimization"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-software-delivery/triage-flaky-test/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "dd-software-delivery.unblock-pr@s2",
-      "id": "dd-software-delivery.unblock-pr",
-      "kind": "verify-troubleshoot",
-      "product": "test-optimization",
-      "action": "unblock-pr",
-      "platform": [],
-      "cloud": [],
-      "scope": [],
-      "when": "day-2-on-demand",
-      "requires": [
-        {
-          "category": "product-enable",
-          "product": "test-optimization"
-        },
-        {
-          "skill": "dd-software-delivery.triage-flaky-test"
-        }
-      ],
-      "suggests": [],
-      "delivers": [],
-      "unsupported_products": [],
-      "trigger_products": [],
-      "invokes": [],
-      "composes": [],
-      "caveat": "",
-      "source": {
-        "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-software-delivery/unblock-pr/SKILL.md",
-        "path_type": "file"
-      },
-      "status": "canonical",
-      "duplicate_of": null,
-      "issues": [],
-      "lifecycle": null,
-      "enabled": true,
-      "visibility": "public"
-    },
-    {
-      "key": "dd-git-tagging@s2",
-      "id": "dd-git-tagging",
-      "kind": "lifecycle",
-      "product": null,
-      "action": "tag-git-metadata",
-      "platform": [],
-      "cloud": [],
-      "scope": [],
-      "when": "day-2-on-demand",
       "requires": [
         {
           "category": "foundation"
@@ -3395,7 +3278,127 @@
       "caveat": "",
       "source": {
         "repo": "agent-skills",
-        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-git-tagging/SKILL.md",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-llmo/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-instrument-product-analytics@s2",
+      "id": "dd-instrument-product-analytics",
+      "kind": "product-enable",
+      "product": "product-analytics",
+      "action": "enable",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        },
+        {
+          "category": "product-enable",
+          "product": "rum"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-product-analytics/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-profiler-setup@s2",
+      "id": "dd-profiler-setup",
+      "kind": "product-enable",
+      "product": "profiler",
+      "action": "enable",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "Covers Java, Python, Go, Ruby, Node.js, .NET, and PHP services on hosts and containers; serverless platforms (including AWS Lambda), JRuby/TruffleRuby, Ruby via SSI, and C/C++/Rust are not automated.",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-profiler-setup/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-instrument-rum@s2",
+      "id": "dd-instrument-rum",
+      "kind": "product-enable",
+      "product": "rum",
+      "action": "enable",
+      "platform": [],
+      "cloud": [],
+      "scope": [
+        "browser",
+        "react-native"
+      ],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "also_enables": [
+        {
+          "product": "rum-mobile",
+          "app_platform": [
+            "react-native"
+          ]
+        }
+      ],
+      "caveat": "Covers web apps and React Native/Expo apps; native-only iOS and Android apps are not automated.",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-rum/SKILL.md",
         "path_type": "file"
       },
       "status": "canonical",
@@ -3439,6 +3442,463 @@
       "source": {
         "repo": "agent-skills",
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-shipdog/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-browser-sdk.setup-sourcemaps@s2",
+      "id": "dd-browser-sdk.setup-sourcemaps",
+      "kind": "product-enable",
+      "product": "source-maps",
+      "action": "upload-source-maps",
+      "platform": [],
+      "cloud": [],
+      "scope": [
+        "browser"
+      ],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        },
+        {
+          "category": "product-enable",
+          "product": "rum"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-browser-sdk/setup-sourcemaps/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-instrument-sourcemaps@s2",
+      "id": "dd-instrument-sourcemaps",
+      "kind": "product-enable",
+      "product": "source-maps-debug-id",
+      "action": "upload-debug-id-source-maps",
+      "platform": [],
+      "cloud": [],
+      "scope": [
+        "browser"
+      ],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [
+        {
+          "product": "rum"
+        }
+      ],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-sourcemaps/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-aws-storage-management@s2",
+      "id": "dd-aws-storage-management",
+      "kind": "product-enable",
+      "product": "storage",
+      "action": "enable",
+      "platform": [],
+      "cloud": [
+        "aws"
+      ],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        },
+        {
+          "category": "cloud-connect",
+          "cloud": "aws"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-aws-storage-management/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-instrument-test-optimization@s2",
+      "id": "dd-instrument-test-optimization",
+      "kind": "product-enable",
+      "product": "test-optimization",
+      "action": "enable",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-instrument-test-optimization/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "apm-onboarding-summary-kubernetes@s2",
+      "id": "apm-onboarding-summary-kubernetes",
+      "kind": "verify-troubleshoot",
+      "product": "apm",
+      "action": "onboarding-summary",
+      "platform": [
+        "kubernetes"
+      ],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "skill": "apm-verify-ssi-kubernetes"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/k8s-ssi/onboarding-summary/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "apm-onboarding-summary-linux@s2",
+      "id": "apm-onboarding-summary-linux",
+      "kind": "verify-troubleshoot",
+      "product": "apm",
+      "action": "onboarding-summary",
+      "platform": [
+        "linux"
+      ],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "skill": "apm-verify-ssi-linux"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/linux-ssi/onboarding-summary/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "apm-troubleshoot-ssi-kubernetes@s2",
+      "id": "apm-troubleshoot-ssi-kubernetes",
+      "kind": "verify-troubleshoot",
+      "product": "apm",
+      "action": "troubleshoot-ssi",
+      "platform": [
+        "kubernetes"
+      ],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "product-enable",
+          "product": "apm"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/k8s-ssi/troubleshoot-ssi/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "apm-troubleshoot-ssi-linux@s2",
+      "id": "apm-troubleshoot-ssi-linux",
+      "kind": "verify-troubleshoot",
+      "product": "apm",
+      "action": "troubleshoot-ssi",
+      "platform": [
+        "linux"
+      ],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "product-enable",
+          "product": "apm"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/linux-ssi/troubleshoot-ssi/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "apm-verify-ssi-kubernetes@s2",
+      "id": "apm-verify-ssi-kubernetes",
+      "kind": "verify-troubleshoot",
+      "product": "apm",
+      "action": "verify-ssi",
+      "platform": [
+        "kubernetes"
+      ],
+      "cloud": [],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "skill": "apm-enable-kubernetes"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/k8s-ssi/verify-ssi/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "apm-verify-ssi-linux@s2",
+      "id": "apm-verify-ssi-linux",
+      "kind": "verify-troubleshoot",
+      "product": "apm",
+      "action": "verify-ssi",
+      "platform": [
+        "linux"
+      ],
+      "cloud": [],
+      "scope": [],
+      "when": "day-1-required",
+      "requires": [
+        {
+          "skill": "apm-enable-linux"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-apm/linux-ssi/verify-ssi/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-software-delivery.triage-flaky-test@s2",
+      "id": "dd-software-delivery.triage-flaky-test",
+      "kind": "verify-troubleshoot",
+      "product": "test-optimization",
+      "action": "triage-flaky-test",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "product-enable",
+          "product": "test-optimization"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-software-delivery/triage-flaky-test/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
+    },
+    {
+      "key": "dd-software-delivery.unblock-pr@s2",
+      "id": "dd-software-delivery.unblock-pr",
+      "kind": "verify-troubleshoot",
+      "product": "test-optimization",
+      "action": "unblock-pr",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "product-enable",
+          "product": "test-optimization"
+        },
+        {
+          "skill": "dd-software-delivery.triage-flaky-test"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-software-delivery/unblock-pr/SKILL.md",
         "path_type": "file"
       },
       "status": "canonical",
