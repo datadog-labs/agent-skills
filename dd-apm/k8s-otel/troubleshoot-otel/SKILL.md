@@ -2,7 +2,7 @@
 name: troubleshoot-otel
 description: Troubleshoot DDOT (Datadog OpenTelemetry) on Kubernetes when verify-otel fails - SDK not injected or not loaded, two SDKs in one pod, OTLP endpoint unreachable, a signal missing in Datadog, wrong service identity, duplicates, or a known gap of Datadog's guide for coding agents. Hypothesis-driven, read-only first.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,troubleshooting
@@ -97,7 +97,7 @@ ERROR: `403` from the Datadog exporter — the API key in the Secret is wrong or
 
 ## Done
 
-Exit when every failed check of `verify-otel` passes after a fix, or is reported as `blocked` with the gap or the owner, then go to `.claude/skills/dd-apm/k8s-otel/onboarding-summary-otel/SKILL.md`.
+Exit when every failed check of `verify-otel` passes after a fix, or is reported as `blocked` with the gap or the owner. Then offer to generate the onboarding report with `.claude/skills/dd-apm/k8s-otel/onboarding-summary-otel/SKILL.md`; if the user declines, tell them that they can run it later.
 
 ---
 
