@@ -37,7 +37,7 @@ This skill follows **Install on a Kubernetes cluster without DDOT components** o
 ### Claude runs
 
 ```bash
-GUIDE_REV=5c0005723a85606063b4a06e6a689883abe006d7
+GUIDE_REV=e128a162aad660db8b8349c821ba69c0bd42a78d
 GUIDE_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot
 # One cache per guide revision, shared by the k8s-otel sub-skills: download only what is missing
 GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
@@ -157,7 +157,7 @@ export DD_AGENT_ENABLED=<DD_AGENT_ENABLED>
 # export K8S_CLUSTER_NAME=<K8S_CLUSTER_NAME>
 # For Step 4: the entries of Fleet Automation restarted after this time come from this installation
 date -u +%s000 > "$HOME/.config/ddot-install-time"
-GUIDE_REV=5c0005723a85606063b4a06e6a689883abe006d7
+GUIDE_REV=e128a162aad660db8b8349c821ba69c0bd42a78d
 KUBE_STACK_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack
 # Workaround: the configuration files of the same revision as the script, instead of the v0.1.0 tag
 export TESTING_BASE_URL=$KUBE_STACK_BASE
@@ -169,19 +169,9 @@ grep -n -- '--version' "$INSTALL_DIR/install"
 "$INSTALL_DIR/install"
 ```
 
-Then enable the Kubernetes events in the Datadog Agent. Workaround: the reference `datadog-agent.yaml` at `GUIDE_REV` disables them, and Datadog Event Management doesn't handle the Kubernetes events of the OpenTelemetry Collector's `k8s_events` and `k8s_objects` receivers (OTEL-3509). Remove this step once `GUIDE_REV` includes [DataDog/opentelemetry-examples#590](https://github.com/DataDog/opentelemetry-examples/pull/590), which enables them in the reference:
-
-### Claude runs
-
-```bash
-kubectl patch datadogagent datadog -n datadog --type merge -p '{"spec":{"features":{"eventCollection":{"collectKubernetesEvents":true}}}}'
-```
-
-A new run of the installer reverts this patch: `adapt-otel` keeps it in a file of the repository (Step 3).
-
 An installation made earlier with another release of the installer can run older values than the guide at `GUIDE_REV`: `adapt-otel` compares them with the reference `values.yaml`, and the chart version with the guide's `### Chart version`, in its audit. Some `WARNING` lines are expected, for example when a namespace already exists, and so are `[DEPRECATION]` notes of the chart about component names. The script never deletes anything, so re-running it is safe.
 
-**`gitops`** — don't run the script: the next sync could revert or conflict with it. Read `## Install without the \`install\` script` of `INSTALL.md`, write the same installation into the repository that owns the cluster components, with `eventCollection.collectKubernetesEvents: true` in its `DatadogAgent` (the workaround above), with the API key referenced from a Secret that the repository's secret mechanism creates, and deliver it through that repository's review and sync. When another team owns that repository, report the installation as `blocked` for that owner, with the changes needed.
+**`gitops`** — don't run the script: the next sync could revert or conflict with it. Read `## Install without the \`install\` script` of `INSTALL.md`, write the same installation into the repository that owns the cluster components, with `eventCollection.collectKubernetesEvents: true` in its `DatadogAgent`, as the reference does, with the API key referenced from a Secret that the repository's secret mechanism creates, and deliver it through that repository's review and sync. When another team owns that repository, report the installation as `blocked` for that owner, with the changes needed.
 
 ERROR: the script stops on a conflict check — read its message. An existing operator means an existing setup: use `adapt-otel`.
 

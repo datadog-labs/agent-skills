@@ -37,7 +37,7 @@ The checks follow `## Verify and report` of Datadog's guide for coding agents, a
 ### Claude runs
 
 ```bash
-GUIDE_REV=5c0005723a85606063b4a06e6a689883abe006d7
+GUIDE_REV=e128a162aad660db8b8349c821ba69c0bd42a78d
 # The cache of the guide that the other k8s-otel sub-skills share; download it only when missing
 GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
 G="$GUIDE_DIR/ADAPT-EXISTING-CONFIG.md"
