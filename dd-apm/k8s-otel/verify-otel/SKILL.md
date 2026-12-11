@@ -88,8 +88,9 @@ POD=$(kubectl get pod -l <SELECTOR> -n <APP_NAMESPACE> --field-selector=status.p
 # Init containers: opentelemetry-auto-instrumentation-<language> with OpenTelemetry Operator injection, none with the SDK of the
 # image (S-08); no datadog-lib-* (SSI)
 kubectl get pod "$POD" -n <APP_NAMESPACE> -o jsonpath='{.spec.initContainers[*].name}{"\n"}{.spec.initContainers[*].image}{"\n"}'
-# Effective environment. It can contain credentials: show only the variable names and non-secret values
-kubectl get pod "$POD" -n <APP_NAMESPACE> -o yaml | grep -E '^\s+- name: (OTEL_|DD_)' -A1 | grep -vE 'KEY|TOKEN|HEADERS'
+# Effective environment, with the values that the downward API resolves, which the pod spec only shows as valueFrom.
+# It can contain credentials: show only the non-secret variables
+kubectl exec "$POD" -n <APP_NAMESPACE> -- env | grep -E '^(OTEL_|DD_)' | grep -vE 'KEY|TOKEN|HEADERS' | sort
 # DDOT SDK startup line: in the standard output for Java, Node.js, and Go
 kubectl logs "$POD" -n <APP_NAMESPACE> | grep -m1 'DATADOG TRACER CONFIGURATION'
 # .NET writes it to a file of the container
@@ -123,7 +124,9 @@ kubectl port-forward deployment/<DEPLOYMENT_NAME> 8099:<APP_PORT> -n <APP_NAMESP
 sleep 2 && for i in $(seq 1 20); do curl -s -o /dev/null http://localhost:8099/<PATH>; done
 sleep 60 && kill %1 2>/dev/null
 # Errors of each new pod since the rollout, to compare with the baseline that adapt-otel recorded before the change
-kubectl logs deployment/<DEPLOYMENT_NAME> -n <APP_NAMESPACE> --since-time=<ROLLOUT_TIME> --all-containers | grep -iE 'error|exception|refused|denied' | sort | uniq -c | sort -rn | head
+# The same exclusions as the baseline of adapt-otel Step 1, so that the two counts compare
+kubectl logs deployment/<DEPLOYMENT_NAME> -n <APP_NAMESPACE> --since-time=<ROLLOUT_TIME> --all-containers | grep -iE 'error|exception|refused|denied' \
+  | grep -vE 'Exception Replay|"level":"(INFO|DEBUG)"| INFO ' | sort | uniq -c | sort -rn | head
 ```
 
 Check that no pod restarted since the rollout: a `restartCount` above 0 or an `OOMKilled` last state, such as a Java workload whose memory limit doesn't leave room for the DDOT Java agent (`kubectl get pods -n <APP_NAMESPACE> -o custom-columns='NAME:.metadata.name,RESTARTS:.status.containerStatuses[0].restartCount,LAST:.status.containerStatuses[0].lastState.terminated.reason'`).
@@ -199,6 +202,9 @@ pup logs search --storage indexes --query "env:<ENV> service:<SERVICE_NAME> (pod
 # `by {k8s.pod.name}` returns N/A for both. A series of the new pod proves that its runtime metrics arrive
 # Scoped to the environment and the cluster: other clusters of the organization can report the same service names
 pup metrics query --query "avg:<RUNTIME_METRIC>{service:<SERVICE_NAME>,env:<ENV>,kube_cluster_name:<K8S_CLUSTER_NAME>} by {pod_name}" --from 10m | jq -r '.data.series[]?.scope'
+# Continuous Profiler, when enabled: the service has profiles since the old pod stopped. Not per pod: the Profiles view of
+# Datadog, filtered on pod_name:<NEW_POD_NAME>, shows the new pod's. pup profiling profiles list can need an enrollment
+pup profiling services list --query "env:<ENV> service:<SERVICE_NAME>" --from 10m
 ```
 
 The Logs Search API allows 10 requests per 10 seconds: pause between the queries of several services. Check `service`, `env`, and `version` on each signal. For runtime metrics, the name tells the transport for most languages, not the tags: OpenTelemetry names such as `jvm.memory.used` and `v8js.memory.heap.used` came over OTLP, `runtime.python.*` and `runtime.dotnet.*` through DogStatsD, and the DDOT SDK for Go sends Datadog names over OTLP; record it from the SDK's settings (S-07). DogStatsD series can have no pod tag (`pod_name:N/A`, observed with `runtime.python.*` of `ddtrace` 4.17.2), before and after the change: compare with the same query before `ROLLOUT_TIME`, and count the series after the old pod terminated as the new pod's, or restore origin detection with the `DD_ENTITY_ID` and `DD_EXTERNAL_ENV` variables of S-08. With no OpenTelemetry Collector before the rollout, also compare the `host` tag of the OTLP metrics with the Datadog Agent's, for the `datadog.host.name` decision of `adapt-otel`. For the semantic convention attributes, see Step 3: Datadog's view of a span doesn't show what the SDK sent. Logs without a `trace_id` are expected when the application logs outside a request, or in plain text: the DDOT SDKs add the trace IDs to JSON logs.
