@@ -2,7 +2,7 @@
 name: adapt-otel
 description: Adapt an existing Kubernetes setup to DDOT (Datadog OpenTelemetry) - applications with no instrumentation, upstream OpenTelemetry SDKs, Datadog SDKs, or a mix, and existing OpenTelemetry Collectors, OpenTelemetry Operator, or Datadog Agent - by inventorying it read-only, auditing it against the rules of Datadog's guide for coding agents, and preparing the changes in Git. Keeps the OpenTelemetry instrumentation in place. Only use when the dd-apm router selected the OpenTelemetry on Kubernetes path.
 metadata:
-  version: "1.2.1"
+  version: "1.2.2"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,migration,opentelemetry-operator,opentelemetry-collector
@@ -342,7 +342,9 @@ Exit when ALL of the following are true:
 - [ ] Every rule of the components found has a status: `applied`, `already satisfied`, `skipped` with a reason, or `blocked` with the owner or the gap
 - [ ] The changes are on a branch, or delivered, and the OTLP endpoint check passed from each application namespace (Step 4)
 
-When the changes are deployed, ask the user whether to proceed to `.claude/skills/dd-apm/k8s-otel/verify-otel/SKILL.md` to verify telemetry. If they aren't deployed yet, tell the user to run `verify-otel` after the rollout, and offer `onboarding-summary-otel` for the report so far.
+When the changes are deployed, ask the user whether to proceed to `.claude/skills/dd-apm/k8s-otel/verify-otel/SKILL.md` to verify telemetry. If they decline, offer to generate the onboarding report with `onboarding-summary-otel`, with the verification reported as `untested`. If they aren't deployed yet, tell the user to run `verify-otel` after the rollout, and offer to generate the onboarding report so far with `onboarding-summary-otel`: it reports the changes as not deployed, the verification as `untested`, and the `blocked` findings with their owners.
+
+In both cases, when Step 1 substituted a traffic pod for the load generator, `verify-otel` won't clean it up yet: tell the user that the traffic pod still runs and the load generator is scaled to 0, and ask whether to delete the pod and restore the load generator's replicas now, or keep them for `verify-otel`.
 
 ---
 

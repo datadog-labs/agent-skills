@@ -3,7 +3,7 @@ name: dd-apm
 description: APM - install, onboard, instrument, enable, set up, configure, traces, services, dependencies, performance analysis, Data Streams Monitoring (DSM), queue lag, pipeline latency, OpenTelemetry instrumentation (OTel, OTLP, DDOT SDKs, OpenTelemetry Operator). Use for any request involving Datadog APM setup, instrumentation (SSI, ddtrace, OpenTelemetry, agent install), or analysis.
 alwaysApply: true
 metadata:
-  version: "1.5.0"
+  version: "1.5.1"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,tracing,dsm,data-streams,performance,distributed-tracing,dd-apm,install,onboarding,instrumentation,ssi,agent,opentelemetry,otel,ddot
@@ -26,10 +26,10 @@ Sub-skill paths such as `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md` are
 
 This path installs DDOT (Datadog OpenTelemetry: DDOT SDKs and the DDOT Collector, with the OpenTelemetry Operator) on a cluster, or adapts an existing setup with no instrumentation, upstream OpenTelemetry SDKs, Datadog SDKs, or a mix, and keeps the OpenTelemetry instrumentation already in place. The sub-skills apply the rules of Datadog's guide for coding agents, at a pinned revision.
 
-- **The cluster runs neither an OpenTelemetry Collector, the OpenTelemetry Operator, nor a Datadog Agent:** **immediately read** `.claude/skills/dd-apm/k8s-otel/install-otel/SKILL.md` now, then `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md` for the applications.
+- **The cluster runs neither an OpenTelemetry Collector, the OpenTelemetry Operator, nor a Datadog Agent:** **immediately read** `.claude/skills/dd-apm/k8s-otel/install-otel/SKILL.md` now, then, when the user confirms, `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md` for the applications.
 - **Otherwise, or when you can't tell yet:** **immediately read** `.claude/skills/dd-apm/k8s-otel/adapt-otel/SKILL.md` now. Its read-only inventory decides whether `install-otel` is needed.
 
-Both continue with `.claude/skills/dd-apm/k8s-otel/verify-otel/SKILL.md`, `troubleshoot-otel` on failure, and `onboarding-summary-otel` — do not proceed from memory.
+Both continue with `.claude/skills/dd-apm/k8s-otel/verify-otel/SKILL.md`, `troubleshoot-otel` on failure, and `onboarding-summary-otel`. Each sub-skill ends by asking the user whether to continue with the next one: follow its `## Done` section, and read the next sub-skill before running it — do not proceed from memory.
 
 > **Common wrong approaches that LOOK like they work but silently fail:**
 > - Removing an OpenTelemetry SDK from the application so that SSI works — ask the user first: they may want to keep OpenTelemetry, and this path keeps it.
