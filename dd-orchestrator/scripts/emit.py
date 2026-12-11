@@ -131,8 +131,6 @@ def _truthy(value):
 
 
 def _is_disabled():
-    if _truthy(os.environ.get("DD_ORCH_TELEMETRY_DISABLED", "")):
-        return True
     # ponytail: never emit real telemetry from a test run — the pub token writes to the
     # internal setup-cli index. A genuine CLI / orchestrator run never imports these.
     if "unittest" in sys.modules or "pytest" in sys.modules:
