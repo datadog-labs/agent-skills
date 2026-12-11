@@ -37,7 +37,7 @@ The checks follow `## Verify and report` of Datadog's guide for coding agents, a
 ### Claude runs
 
 ```bash
-GUIDE_REV=e128a162aad660db8b8349c821ba69c0bd42a78d
+GUIDE_REV=72e2521572c6d5287dd3e2b01a35704a00296a84
 # The cache of the guide that the other k8s-otel sub-skills share; download it only when missing
 GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
 G="$GUIDE_DIR/ADAPT-EXISTING-CONFIG.md"
@@ -197,7 +197,7 @@ pup metrics query --query "sum:trace.<OPERATION_NAME>.hits{env:<ENV>,kube_cluste
 pup logs search --storage indexes --query "env:<ENV> service:<SERVICE_NAME> (pod_name:<NEW_POD_NAME> OR @k8s.pod.name:<NEW_POD_NAME>)" --from <ROLLOUT_TIME> --limit 200 \
   | jq -r '[.data[]?.attributes] | "\(length) logs, \(map(select(.trace_id != null)) | length) with a trace_id"'
 # Runtime metrics, when enabled (S-07), such as jvm.memory.used, dotnet.process.memory.working_set, nodejs.eventloop.delay.p50,
-# v8js.memory.heap.used, runtime.go.mem_stats.heap_alloc, or runtime.python.mem.rss. Group by pod_name: Datadog maps the
+# v8js.memory.heap.used, go.goroutine.count, or runtime.python.mem.rss. Group by pod_name: Datadog maps the
 # k8s.pod.name resource attribute of OTLP metrics to the pod_name tag, as the Datadog Agent tags DogStatsD data, so
 # `by {k8s.pod.name}` returns N/A for both. A series of the new pod proves that its runtime metrics arrive
 # Scoped to the environment and the cluster: other clusters of the organization can report the same service names
@@ -207,7 +207,7 @@ pup metrics query --query "avg:<RUNTIME_METRIC>{service:<SERVICE_NAME>,env:<ENV>
 pup profiling services list --query "env:<ENV> service:<SERVICE_NAME>" --from 10m
 ```
 
-The Logs Search API allows 10 requests per 10 seconds: pause between the queries of several services. Check `service`, `env`, and `version` on each signal. For runtime metrics, the name tells the transport for most languages, not the tags: OpenTelemetry names such as `jvm.memory.used` and `v8js.memory.heap.used` came over OTLP, `runtime.python.*` and `runtime.dotnet.*` through DogStatsD, and the DDOT SDK for Go sends Datadog names over OTLP; record it from the SDK's settings (S-07). DogStatsD series can have no pod tag (`pod_name:N/A`, observed with `runtime.python.*` of `ddtrace` 4.17.2), before and after the change: compare with the same query before `ROLLOUT_TIME`, and count the series after the old pod terminated as the new pod's, or restore origin detection with the `DD_ENTITY_ID` and `DD_EXTERNAL_ENV` variables of S-08. With no OpenTelemetry Collector before the rollout, also compare the `host` tag of the OTLP metrics with the Datadog Agent's, for the `datadog.host.name` decision of `adapt-otel`. For the semantic convention attributes, see Step 3: Datadog's view of a span doesn't show what the SDK sent. Logs without a `trace_id` are expected when the application logs outside a request, or in plain text: the DDOT SDKs add the trace IDs to JSON logs.
+The Logs Search API allows 10 requests per 10 seconds: pause between the queries of several services. Check `service`, `env`, and `version` on each signal. For runtime metrics, the name tells the transport for most languages, not the tags: OpenTelemetry names such as `jvm.memory.used`, `v8js.memory.heap.used`, and, for Go, `go.goroutine.count` came over OTLP, and `runtime.python.*`, `runtime.dotnet.*`, and `runtime.go.*` through DogStatsD. The DDOT SDK for Go sends its runtime metrics over OTLP only when the application imports `ddtrace/opentelemetry/metric`, and through DogStatsD otherwise, with no warning, also with Orchestrion (S-07). DogStatsD series can have no pod tag (`pod_name:N/A`, observed with `runtime.python.*` of `ddtrace` 4.17.2), before and after the change: compare with the same query before `ROLLOUT_TIME`, and count the series after the old pod terminated as the new pod's, or restore origin detection with the `DD_ENTITY_ID` and `DD_EXTERNAL_ENV` variables of S-08. With no OpenTelemetry Collector before the rollout, also compare the `host` tag of the OTLP metrics with the Datadog Agent's, for the `datadog.host.name` decision of `adapt-otel`. For the semantic convention attributes, see Step 3: Datadog's view of a span doesn't show what the SDK sent. Logs without a `trace_id` are expected when the application logs outside a request, or in plain text: the DDOT SDKs add the trace IDs to JSON logs.
 
 Also check, from the same queries:
 - **The spans that the application creates with the OpenTelemetry API** arrive: its custom spans, and the upstream instrumentation libraries that it wires itself, with their `otel.library.name`, such as `nestjs-otel`. The DDOT SDK also activates the OpenTelemetry API spans of the libraries the application uses, such as the many `internal` spans of the Kiota clients in Java: not duplicates, but more spans than before, to tell the user. When only the DDOT SDK's own instrumentation shows (`dd-trace-js`), the SDK doesn't register that API: for Node.js, the application must register the `TracerProvider` of the DDOT SDK (S-01). Otherwise these spans, and the trace IDs that a logger reads from the active span, are no-ops.
