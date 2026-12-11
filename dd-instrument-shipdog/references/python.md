@@ -1,5 +1,9 @@
 # Python (`ddtrace`)
 
+## Runtime
+
+Use the Python the project asks for (`.python-version`, `requires-python`, the Dockerfile's base image). If the system `python3` doesn't match, get it with the version manager on the machine (`uv python install`, `uv venv -p <version>`, pyenv) and use that interpreter for installs and for running the service; say which version you used. On a Python released in the last few months, a dependency may have no prebuilt wheel and fail to build without a compiler: name the package in the report rather than changing the project's Python.
+
 ## Install
 
 `ddtrace>=4.15.0` (the first version with agentless mode) in the manifest the deploy installs from, with the project's own tool (`uv add`, `poetry add`, `pipenv install`, or `requirements.txt` plus `pip install`), then install it locally. If `requirements.txt` is generated from `requirements.in` (its header says so), add packages to `requirements.in` and rerun the command in the header. Raise an older constraint and say so in the report. Pin exactly only if the project pins everything.
@@ -26,11 +30,11 @@ Agentless `ddtrace` doesn't send logs itself; its OpenTelemetry log export does,
 2. Set `DD_LOGS_OTEL_ENABLED=true`, `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf`, `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=https://otlp.<DD_SITE>/v1/logs`, and `OTEL_EXPORTER_OTLP_LOGS_HEADERS=dd-api-key=$DD_API_KEY` built at launch, never as a literal.
 3. Add `import opentelemetry  # noqa: F401` to the module the server loads (`app.py`, `main.py`, Django's `wsgi.py`/`asgi.py`), before other application imports but after its docstring and any `from __future__` imports, which Python requires first. If the project uses `import ddtrace.auto`, put that just before it. `ddtrace` hooks the exporter on that import; without it no logs are sent.
 
-This covers `logging` and libraries on it (`structlog` with the stdlib backend). `print` and `loguru` sinks aren't sent; offer moving them onto `logging` as a follow-up.
+This covers `logging` and libraries on it (`structlog` with the stdlib backend). `loguru` and `print` aren't sent, so route them onto `logging`: for `loguru`, add one sink that forwards each record to `logging.getLogger(record["name"])` at its level; for `print`, route the helper the app logs through, if there is one, to `logging`. Don't rewrite scattered `print` calls; say in the report which ones remain.
 
 ## Launch command without deploy config
 
-`ddtrace` doesn't read `.env`; don't add `load_dotenv()` above the tracer import: anything imported before it loads uninstrumented. The script below loads `.env`; if the key is in another env file, load that one. With no deploy config, commit an executable `run.sh`, adding the Git variables `dd-git-tagging` sets before `exec`:
+`ddtrace` doesn't read `.env`; don't add `load_dotenv()` above the tracer import: anything imported before it loads uninstrumented. The script below loads `.env`; if the key is in another env file, load that one. With no deploy config, commit an executable `run.sh`, adding the Git variables `dd-git-tagging` sets before `exec`, then `DD_VERSION` from the same SHA:
 
 ```sh
 #!/bin/sh
@@ -40,6 +44,8 @@ export DD_SERVICE=<service> DD_ENV=<env> DD_SITE=<site>
 export DD_AGENTLESS_ENABLED=true DD_DYNAMIC_INSTRUMENTATION_ENABLED=true DD_LOGS_OTEL_ENABLED=true
 export OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf OTEL_EXPORTER_OTLP_LOGS_ENDPOINT="https://otlp.$DD_SITE/v1/logs"
 export OTEL_EXPORTER_OTLP_LOGS_HEADERS="dd-api-key=$DD_API_KEY"
+# the Git variables from dd-git-tagging, then:
+export DD_VERSION="$DD_GIT_COMMIT_SHA"
 [ -f .venv/bin/activate ] && . .venv/bin/activate
 exec ddtrace-run <launch command>
 ```
