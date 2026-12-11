@@ -103,7 +103,7 @@ For Python, don't use `ddtrace-run --info` to check the export: it shows the ser
 Check:
 - the DDOT SDK image or package is the intended one, and exactly one loader is active (no `datadog-lib-*` init container next to `opentelemetry-auto-instrumentation-*`)
 - the activation variables of the DDOT SDK are set (rule S-01), with `OTEL_SERVICE_NAME`, the resource attributes, and the OTLP endpoint
-- the startup line shows the OTLP export and the service identity (Java, Node.js, Go, .NET), or the injected `ddtrace` loads (Python). The keys of the OTLP export are `"OTEL_TRACES_EXPORTER":"otlp"` for Java, `"otlp_traces_export_enabled":true` for Node.js (`dd-trace` 6.23.0), and `"_dd.sdk.otlp_export":"true"` for Go. The `agent_url` on port 8126 that the line also shows is for the DDOT SDK add-ons, such as Remote Configuration: not a sign that the traces go to the Datadog Agent. The Java line shows `localhost:8126`, no socket, and `"agent_error":true` even when the add-ons use the hostPath socket of the Datadog Agent, and the same line shows when the socket doesn't work: check the add-ons by the socket detection line (`kubectl logs "$POD" -n <APP_NAMESPACE> | grep -m1 'Detected /var/run/datadog'`) or by their data, such as profiles of the new pod in Datadog, not by the startup line
+- the startup line shows the OTLP export and the service identity (Java, Node.js, Go, .NET), or the injected `ddtrace` loads (Python). The keys of the OTLP export are `"OTEL_TRACES_EXPORTER":"otlp"` for Java, `"otlp_traces_export_enabled":true` for Node.js (`dd-trace` 6.23.0), and `"_dd.sdk.otlp_export":"true"` for Go. The `agent_url` on port 8126 that the line also shows is for the DDOT SDK add-ons, such as Remote Configuration: not a sign that the traces go to the Datadog Agent. The Java line shows `localhost:8126`, no socket, and `"agent_error":true` even when the add-ons use the hostPath socket of the Datadog Agent, and the same line shows when the socket doesn't work: check the add-ons by their data, such as profiles of the new pod in Datadog, and by no `Failed to connect to localhost` errors in its logs, not by the startup line. The `Detected /var/run/datadog/apm.socket` line doesn't prove it either: it shows even when the socket appears after the SDK starts, and the SDK then sends to `localhost:8126`
 
 ERROR: no injection init container, for a workload that the OpenTelemetry Operator instruments (O-05) — none is expected with the SDK of the image (S-08): check its activation variables and its startup line instead. Otherwise, the pod predates the annotation, or the annotation doesn't name the right `Instrumentation`. Restart the workload (with user confirmation) and recheck, then `troubleshoot-otel`.
 ERROR: both `datadog-lib-*` and `opentelemetry-auto-instrumentation-*` — SSI also instruments the pod: add the `admission.datadoghq.com/enabled: "false"` pod label (A-04, O-05).
@@ -179,7 +179,7 @@ pup traces search --query "env:<ENV> service:<SERVICE_NAME>" --from <ROLLOUT_TIM
   | jq -r '.data[]?.attributes | "\(.service) \(.operation_name) \(.custom.otel.library.name // "-")"' | sort | uniq -c
 # APM trace metrics of the Datadog connector: trace.<operation name of the entry span>.hits, so find the operation names of the
 # server spans first, with the traces search above, for example servlet.request and netty.request in Java, http.server.request in Go
-pup metrics query --query "sum:trace.<OPERATION_NAME>.hits{env:<ENV>} by {service}.as_count()" --from 10m | jq -r '.data.series[]?.expression'
+pup metrics query --query "sum:trace.<OPERATION_NAME>.hits{env:<ENV>,kube_cluster_name:<K8S_CLUSTER_NAME>} by {service}.as_count()" --from 10m | jq -r '.data.series[]?.expression'
 # To check the correlation, start from a span: take the trace_id of a span that the traces search returned, and search the
 # logs for it (trace_id:<TRACE_ID>). The other direction, from a log's trace_id to the traces search, often finds nothing:
 # only the indexed spans are searchable
@@ -193,7 +193,8 @@ pup logs search --storage indexes --query "env:<ENV> service:<SERVICE_NAME> (pod
 # v8js.memory.heap.used, runtime.go.mem_stats.heap_alloc, or runtime.python.mem.rss. Group by pod_name: Datadog maps the
 # k8s.pod.name resource attribute of OTLP metrics to the pod_name tag, as the Datadog Agent tags DogStatsD data, so
 # `by {k8s.pod.name}` returns N/A for both. A series of the new pod proves that its runtime metrics arrive
-pup metrics query --query "avg:<RUNTIME_METRIC>{service:<SERVICE_NAME>} by {pod_name}" --from 10m | jq -r '.data.series[]?.scope'
+# Scoped to the environment and the cluster: other clusters of the organization can report the same service names
+pup metrics query --query "avg:<RUNTIME_METRIC>{service:<SERVICE_NAME>,env:<ENV>,kube_cluster_name:<K8S_CLUSTER_NAME>} by {pod_name}" --from 10m | jq -r '.data.series[]?.scope'
 ```
 
 The Logs Search API allows 10 requests per 10 seconds: pause between the queries of several services. Check `service`, `env`, and `version` on each signal. For runtime metrics, the name tells the transport for most languages, not the tags: OpenTelemetry names such as `jvm.memory.used` and `v8js.memory.heap.used` came over OTLP, `runtime.python.*` and `runtime.dotnet.*` through DogStatsD, and the DDOT SDK for Go sends Datadog names over OTLP; record it from the SDK's settings (S-07). DogStatsD series can have no pod tag (`pod_name:N/A`, observed with `runtime.python.*` of `ddtrace` 4.17.2), before and after the change: compare with the same query before `ROLLOUT_TIME`, and count the series after the old pod terminated as the new pod's, or restore origin detection with the `DD_ENTITY_ID` and `DD_EXTERNAL_ENV` variables of S-08. With no OpenTelemetry Collector before the rollout, also compare the `host` tag of the OTLP metrics with the Datadog Agent's, for the `datadog.host.name` decision of `adapt-otel`. For the semantic convention attributes, see Step 3: Datadog's view of a span doesn't show what the SDK sent. Logs without a `trace_id` are expected when the application logs outside a request, or in plain text: the DDOT SDKs add the trace IDs to JSON logs.
@@ -271,5 +272,5 @@ When all checks are recorded, automatically proceed to `.claude/skills/dd-apm/k8
 ## Security constraints
 
 - Never write a raw API key into any file or chat message
-- Redact headers and credentials from the environment and logs you show
+- Redact headers and credentials from the environment and logs you show or keep: drop the `status` of `DatadogAgent` resources, which holds the Cluster Agent token, before saving them
 - Never run `kubectl delete`, restart a workload, or change a pipeline without user confirmation
