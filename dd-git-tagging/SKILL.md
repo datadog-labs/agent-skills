@@ -1,8 +1,8 @@
 ---
 name: dd-git-tagging
-description: Datadog Git metadata tagging for one service. Checks whether the service's traces already carry the Git commit and repository URL, and if not, sets DD_GIT_COMMIT_SHA and DD_GIT_REPOSITORY_URL where the service is built and launched (plus matching DD_TAGS entries only for services that send traces without an Agent), then confirms tagged traces arrive. This is the telemetry half of Datadog source code integration, which links traces, errors, and profiles to the exact code that ran, and which services built on it, such as Live Debugger, rely on. Works for any language Datadog's tracers support. Use when the user's Git provider is connected to Datadog but code links, inline source, or "view in GitHub" don't show up; when Datadog's source code setup page says a service isn't tagged; when asked to add Git commit or repository info to traces; or when another skill needs telemetry tagged with Git metadata. Not for connecting GitHub to Datadog (use dd-github-onboarding) or installing a tracer.
+description: Tag one service's traces with its Git commit and repository URL, the telemetry half of Datadog source code integration, following Datadog's docs, then confirm tagged traces arrive. Use when code links or inline source don't show up, a service shows as untagged, or another skill needs Git metadata. Not for connecting GitHub (use dd-github-onboarding).
 metadata:
-  version: "0.1.0"
+  version: "0.4.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,source-code-integration,git,apm,tagging
@@ -17,10 +17,11 @@ metadata:
 
 ## Rules
 
-- Change only how the two Git values reach the service. No unrelated edits, and no notes or docs files: explanations go in the report.
+- Change only how the two Git values reach the service, plus a hardcoded `DD_VERSION` (step 2). No unrelated edits, and no notes or docs files: explanations go in the report.
 - Compute both values when the service builds or launches, never as literals: a committed SHA is wrong after the next commit.
-- Strip credentials from the repository URL so a `user:token@` never lands in an image or in telemetry.
+- Strip credentials from the repository URL so a `user:token@` never lands in an image or in telemetry (step 3).
 - Done means the check below passes. If you can't run or deploy the service, report the changes and how to confirm them.
+- Run the check script as a command of its own. Report it as blocked only if that command was refused, and then name the command. A refused `git` call is not a reason to skip the check or the wiring.
 
 ## 1. Check
 
@@ -34,57 +35,41 @@ It authenticates with the signed-in `pup` session, or with `DD_API_KEY`, `DD_APP
 @_top_level:1 service:<service> [env:<env>] (git.commit.sha:* OR @git.commit.sha:* OR @_dd.git.commit.sha:*) (git.repository_url:* OR @git.repository_url:* OR @_dd.git.repository_url:*)
 ```
 
-A non-zero count means tagged; zero means search again without the two Git clauses to tell **untagged** from **no spans**.
+A non-zero count means tagged; zero means search again without the two Git clauses to tell **untagged** from **no spans**. If that finds nothing too, drop `@_top_level:1` and search both again: spans sent without an Agent don't carry it.
 
 | Exit | Status | Do |
 |---|---|---|
-| 0 | `tagged` | Nothing to change. Report the commit and repository it found, and stop. If `source` is `tracer`, the service sends both values but Datadog hasn't turned them into `git.*` tags, which happens when traces skip the Agent: add the agentless `DD_TAGS` entries from step 3. |
+| 0 | `tagged` | Nothing to change. Report the commit and repository it found, and stop. If `source` is `tracer`, the spans carry both values but Datadog hasn't turned them into `git.*` tags, which it normally does with or without an Agent. Don't add `DD_TAGS`; report it as a Datadog-side gap. |
 | 2 | `untagged` | Spans arrive without one or both values (`has_commit_sha`, `has_repository_url`). Go to step 2. |
 | 3 | `no_spans` | Nothing from this service in the last 15 minutes, nor in a day of indexed spans. If the service isn't instrumented or running yet (for example, another skill is setting it up), go to step 2 and check again once it runs. Otherwise confirm the service name and env with the user before editing. |
 | 1 | error | Report the message. A 403 means the key or session can't read APM data. |
 
 ## 2. Inspect
 
-Find every place the service is built and started: Dockerfile `ARG`/`ENV`/`CMD`, compose, Kubernetes or Helm manifests, platform config (Procfile, `app.yaml`, `fly.toml`, `render.yaml`), CI workflows that build images or deploy, and launch scripts (`package.json` `scripts.start`, a gunicorn or uvicorn command).
+Find every place the service is built and started: Dockerfile `ARG`/`ENV`/`CMD`, compose, Kubernetes or Helm manifests, platform config (Procfile, `app.yaml`, `fly.toml`, `render.yaml`), CI workflows that build images or deploy, and launch scripts (`package.json` `scripts.start`, a gunicorn or uvicorn command). Look for existing `DD_GIT_COMMIT_SHA` and `DD_GIT_REPOSITORY_URL`. If they exist but the check says untagged, they usually don't reach the process because of one of these:
 
-Look for existing `DD_GIT_COMMIT_SHA` and `DD_GIT_REPOSITORY_URL`. If they exist but the check says untagged, they aren't reaching the running process. Common causes:
+- A Dockerfile `ARG` with no matching `ENV` in the final stage, so the value exists at build time only. Multi-stage builds need both in the runtime stage.
+- `.git` is in `.dockerignore`, so a `git` call inside the image returns nothing. Pass the values as build args instead.
+- CI sets them in the build job, but the deploy doesn't pass them to the container.
+- A hardcoded SHA or a placeholder like `<repo-url>`.
 
-- A Dockerfile `ARG` with no matching `ENV`, so the value exists at build time only.
-- CI sets the variable in the build job but the deploy doesn't pass it to the container.
-- A hardcoded value or a placeholder like `<repo-url>`.
-- The `.git` directory is excluded from the build (`.dockerignore`), so a `git` call inside the image returns nothing.
-- The service sends traces without an Agent (`DD_AGENTLESS_ENABLED=true`) and sets only `DD_GIT_*`. Without an Agent, Datadog keeps the tracer's raw values but never turns them into `git.*` tags, so the values must also be in `DD_TAGS`.
+Also look for `DD_VERSION`. A literal (`1.0.0`, a pasted SHA) or the package version gives every deploy the same version, so Datadog can't map a version to one commit. If it's hardcoded, set it to the same full SHA as `DD_GIT_COMMIT_SHA`, in the same place and from the same variable, and flag it in the report. If it's unset, leave it.
 
-If every build and launch path already sets both `DD_GIT_*` variables correctly (and, without an Agent, their `DD_TAGS` entries), change nothing: the running service was built or started another way, or before this config existed. Skip to step 5 and tell the user to rebuild or redeploy through that path.
+If the path the service is deployed through already sets both values correctly (computed on each build or launch, and none of the causes above apply), change nothing else, even when another launch path (such as a local `npm start`) doesn't: the running service was built another way or before this config existed. Skip to step 5 and tell the user to rebuild or redeploy through that path.
 
 ## 3. Configure
 
-Get the values from the checkout:
+Fetch https://docs.datadoghq.com/source_code/service-mapping/ and follow the page for the service's language (or **Other Languages**) and the way it's built: `DD_GIT_COMMIT_SHA` and `DD_GIT_REPOSITORY_URL` in the running process, a bundler plugin, Docker build args, or image labels. The docs leave out these, each of which has broken tagging in practice:
 
-```bash
-git rev-parse HEAD
-git config --get remote.origin.url | sed -E 's#://[^/@]*@#://#'
-```
-
-Then set both in the environment of the running process, wherever the project defines it, matching what the project already uses. Have the build or deploy compute them each time; never paste the values in by hand:
-
-- **Host or VM:** the service's systemd unit (`Environment=`, or an `EnvironmentFile=` the deploy writes), or the env file its process manager loads.
-- **Kubernetes or Helm:** the container's `env` in the manifest or chart values, filled by the CI step that deploys.
-- **Docker:** an `ARG` and an `ENV` for each in the final (runtime) stage, so the build value carries into the running container:
-  ```dockerfile
-  ARG DD_GIT_REPOSITORY_URL
-  ARG DD_GIT_COMMIT_SHA
-  ENV DD_GIT_REPOSITORY_URL=${DD_GIT_REPOSITORY_URL} DD_GIT_COMMIT_SHA=${DD_GIT_COMMIT_SHA}
-  ```
-  Pass them at build time: `--build-arg DD_GIT_COMMIT_SHA=$(git rev-parse HEAD) --build-arg DD_GIT_REPOSITORY_URL=$(git config --get remote.origin.url | sed -E 's#://[^/@]*@#://#')`, and update every script, compose `build.args`, or CI step that builds the image.
-- **CI builds:** use the provider's variables instead of `git`, which may be a shallow or detached checkout. GitHub Actions: `${{ github.sha }}` and `${{ github.server_url }}/${{ github.repository }}`. GitLab CI: `$CI_COMMIT_SHA` and `$CI_PROJECT_URL`. CircleCI: `$CIRCLE_SHA1` and `$CIRCLE_REPOSITORY_URL`.
-- **Platforms that inject the commit:** map their variable, for example Vercel `VERCEL_GIT_COMMIT_SHA` or Render `RENDER_GIT_COMMIT`; set the repository URL as a plain config value since it doesn't change.
-- **No build or deploy config:** compute both in the launch command itself:
+- **Credentials in the remote URL.** `git config --get remote.origin.url` can return `https://user:token@host/...`. Strip them: `git config --get remote.origin.url | sed -E 's#://[^/@]*@#://#'`.
+- **CI builds.** A CI checkout can be shallow or detached, so use the provider's variables instead of `git`: GitHub Actions `${{ github.sha }}` and `${{ github.server_url }}/${{ github.repository }}`; GitLab CI `$CI_COMMIT_SHA` and `$CI_PROJECT_URL`; CircleCI `$CIRCLE_SHA1` and `$CIRCLE_REPOSITORY_URL`. Update every step that builds or deploys, not only one.
+- **Platforms that inject the commit.** Map their variable, such as Vercel `VERCEL_GIT_COMMIT_SHA` or Render `RENDER_GIT_COMMIT`; set the repository URL as a plain config value, since it doesn't change.
+- **No build or deploy config.** Compute both in the launch command:
   ```bash
   sha="$(git rev-parse HEAD)" url="$(git config --get remote.origin.url | sed -E 's#://[^/@]*@#://#')"; DD_GIT_COMMIT_SHA="$sha" DD_GIT_REPOSITORY_URL="$url" <existing start command>
   ```
 
-No code change is needed. Set `DD_TAGS` only when the service sends traces without an Agent (`DD_AGENTLESS_ENABLED=true`, see step 2): there, add `git.commit.sha:<sha>,git.repository_url:<url>` from the same values, appending to an existing `DD_TAGS` rather than replacing it. With an Agent, leave `DD_TAGS` alone.
+No code change is needed, and no `DD_TAGS` entries, even for agentless services (`DD_AGENTLESS_ENABLED=true`): Datadog turns `DD_GIT_*` into tags with or without an Agent, and Python's tracer drops Git keys from `DD_TAGS` anyway. If your session refuses `git`, wire the computation anyway: it runs when the service builds or launches.
 
 ## 4. Confirm
 
@@ -99,5 +84,5 @@ If the service only runs through a deploy you can't trigger, skip this and tell 
 ## 5. Report
 
 1. One line first: `Tagged: <service> (env <env>) spans carry commit <sha> from <repository_url>.`, or `Already tagged: …`, or `Not verified: <reason>. <What to do>.`
-2. Each changed file, with why it's needed.
+2. Each changed file, with why it's needed. Flag a hardcoded `DD_VERSION` you replaced.
 3. If the Git provider isn't connected to Datadog yet, say that code links also need that half, and suggest `dd-github-onboarding` for GitHub.
