@@ -177,6 +177,10 @@ export DD_SITE=<DD_SITE>
 # Traces since the rollout, per service
 pup traces search --query "env:<ENV> service:<SERVICE_NAME>" --from <ROLLOUT_TIME> --limit 50 \
   | jq -r '.data[]?.attributes | "\(.service) \(.operation_name) \(.custom.otel.library.name // "-")"' | sort | uniq -c
+# The cluster name of the spans: the k8s.cluster.name resource attribute (C-10), not only the kube_cluster_name tag, which
+# the Datadog Agent's host tags or the DDOT Collector's infraattributes add even when the attribute is missing. 0 spans: the
+# OpenTelemetry Collector doesn't add it, such as with the chart's clusterName instead of resourceAttributes.k8s.cluster.name
+pup traces search --query "env:<ENV> service:<SERVICE_NAME> @k8s.cluster.name:<K8S_CLUSTER_NAME>" --from <ROLLOUT_TIME> --limit 5 | jq '.data | length'
 # APM trace metrics of the Datadog connector: trace.<operation name of the entry span>.hits, so find the operation names of the
 # server spans first, with the traces search above, for example servlet.request and netty.request in Java, http.server.request in Go
 pup metrics query --query "sum:trace.<OPERATION_NAME>.hits{env:<ENV>,kube_cluster_name:<K8S_CLUSTER_NAME>} by {service}.as_count()" --from 10m | jq -r '.data.series[]?.expression'
