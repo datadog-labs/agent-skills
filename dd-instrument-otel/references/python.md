@@ -3,130 +3,58 @@
 ## Contents
 
 - Packages
-- Bootstrap
-- Wire it into the framework
+- Attach the SDK
 - Logs
+- Swap to the DDOT SDK for Python
+
+The SDK reads its whole configuration from the variables in [deployment.md](deployment.md). Python needs `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`: `opentelemetry-distro` defaults to gRPC, which the Datadog intake refuses and port 4318 does not speak.
 
 ## Packages
 
 Find the manifest the build installs from (`pyproject.toml` with its lockfile, `requirements.txt`, `Pipfile`, `setup.py` or `setup.cfg`) and add the packages with the project's manager (`uv add`, `poetry add`, `pipenv install`), or edit the manifest by hand when the project uses plain `pip`.
 
-- Always: `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http`.
-- The framework's instrumentation: `opentelemetry-instrumentation-django`, `opentelemetry-instrumentation-flask` or `opentelemetry-instrumentation-fastapi`.
-- Logs, only when step 4 of `SKILL.md` included them: `opentelemetry-instrumentation-logging`.
-- `python-dotenv`, only when the app relies on a local `.env` and nothing in its startup path loads it.
+1. Always: `opentelemetry-distro` and `opentelemetry-exporter-otlp-proto-http`. The distro configures the SDK from the environment variables.
+2. The instrumentations for the libraries the app uses: with the app's dependencies installed in an environment, run `opentelemetry-bootstrap -a requirements`. It prints one `opentelemetry-instrumentation-*` package per detected library, such as `opentelemetry-instrumentation-django`, `-flask`, `-fastapi`, `-requests` or `-psycopg2`. Add those to the manifest; do not use `-a install`, which installs them without recording them.
+3. Logs, only when step 4 of `SKILL.md` included them: `opentelemetry-instrumentation-logging`.
+4. `python-dotenv`, only when the app relies on a local `.env` and nothing in its startup path loads it.
 
 The `opentelemetry-instrumentation-*` packages are 0.x Beta releases, and each one pairs with a single SDK release (for example, 0.66b2 with 1.45.2). Install them in one command and let the resolver pick the pair, or pin the pair the resolver chose. Pinning one from another release makes the resolver fail or downgrade the SDK. Record the Beta status in `OPENTELEMETRY.md`; the opt-in question still follows the status table, where Python traces and metrics are Stable.
 
-## Bootstrap
+## Attach the SDK
 
-Create `otel_setup.py` in the app's package, next to the module that creates the app. Replace `<DD_SITE>`, `<service-name>`, `<env>` (the environment name the project uses, or `local`) and `<version>` (the manifest's version). The module is idempotent, so importing it from several entry points is safe.
+Auto-instrumentation runs from the module that the existing command loads first, so the start command stays the same. Add these two lines at the top of that module, before any framework import:
 
 ```python
-"""OpenTelemetry bootstrap: exports to Datadog."""
-import os
-import socket
+from opentelemetry.instrumentation.auto_instrumentation import initialize
 
-from opentelemetry import metrics, trace
-from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
-from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-from opentelemetry.sdk.metrics import (
-    Counter,
-    Histogram,
-    MeterProvider,
-    ObservableCounter,
-    ObservableGauge,
-    ObservableUpDownCounter,
-    UpDownCounter,
-)
-from opentelemetry.sdk.metrics.export import AggregationTemporality, PeriodicExportingMetricReader
-from opentelemetry.sdk.resources import ProcessResourceDetector, Resource, get_aggregated_resources
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor
-
-OTLP = "https://otlp.<DD_SITE>"
-DELTA = {
-    Counter: AggregationTemporality.DELTA,
-    UpDownCounter: AggregationTemporality.CUMULATIVE,
-    Histogram: AggregationTemporality.DELTA,
-    ObservableCounter: AggregationTemporality.DELTA,
-    ObservableUpDownCounter: AggregationTemporality.CUMULATIVE,
-    ObservableGauge: AggregationTemporality.CUMULATIVE,
-}
-_configured = False
-
-
-def configure():
-    """Set up export once. Without a key or an Agent endpoint it creates no exporter."""
-    global _configured
-    if _configured:
-        return
-    _configured = True
-    # OTEL_EXPORTER_OTLP_ENDPOINT is set only on the route through a Datadog Agent.
-    agent = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
-    api_key = os.environ.get("DD_API_KEY")
-    if not (agent or api_key):
-        return
-    base = (agent or OTLP).rstrip("/")
-    headers = {} if agent else {"dd-api-key": api_key}
-    trace_headers = {} if agent else {**headers, "compute_stats": "true"}
-
-    # Defaults for a start without OTEL_RESOURCE_ATTRIBUTES; Resource.create reads that
-    # variable, and its values win in the merge.
-    defaults = {"deployment.environment.name": "<env>", "service.version": "<version>"}
-    if not agent:  # the Agent names the host itself; a second host.name makes a duplicate host
-        defaults["host.name"] = socket.gethostname()
-    resource = get_aggregated_resources([ProcessResourceDetector()], Resource(defaults)).merge(
-        Resource.create({"service.name": os.environ.get("OTEL_SERVICE_NAME", "<service-name>")})
-    )
-
-    tracer_provider = TracerProvider(resource=resource)
-    tracer_provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(
-        endpoint=f"{base}/v1/traces", headers=trace_headers,
-    )))
-    trace.set_tracer_provider(tracer_provider)
-
-    reader = PeriodicExportingMetricReader(OTLPMetricExporter(
-        endpoint=f"{base}/v1/metrics", headers=headers, preferred_temporality=DELTA,
-    ))
-    metrics.set_meter_provider(MeterProvider(resource=resource, metric_readers=[reader]))
+initialize()  # configures the SDK from OTEL_* variables and instruments installed libraries
 ```
 
-- Import the instrument classes in `DELTA` from `opentelemetry.sdk.metrics`. The same names in `opentelemetry.metrics` are API classes, and the reader rejects them with `Invalid instrument class`.
-- The reader exports every 60 seconds by default and reads `OTEL_METRIC_EXPORT_INTERVAL`, which the smoke test lowers.
-- When the app loads `.env`, load it before `configure()` runs, with `load_dotenv(override=False)` or the project's equivalent, so a real environment variable is never replaced by a blank file value.
+| Framework | Where |
+|---|---|
+| Django | `manage.py`, and `wsgi.py` or `asgi.py`, after the `os.environ.setdefault("DJANGO_SETTINGS_MODULE", ...)` line, which the Django instrumentation needs, and before `django` is imported |
+| Flask | the module that creates `app = Flask(...)`, or the one that defines `create_app()` |
+| FastAPI | the module that `uvicorn` or `gunicorn` loads, before `from fastapi import FastAPI` |
 
-## Wire it into the framework
-
-Call `configure()` before the app handles requests, in the module the existing command already imports. Register the framework instrumentation even when there is no key; it costs nothing without exporters.
-
-| Framework | Where | Code |
-|---|---|---|
-| Django | `manage.py` before `execute_from_command_line`, and `wsgi.py` or `asgi.py` before the application is created | `configure()` then `DjangoInstrumentor().instrument()`, from `opentelemetry.instrumentation.django` |
-| Flask | right after `app = Flask(...)`, at module level or inside `create_app()` | `configure()` then `FlaskInstrumentor().instrument_app(app)`, from `opentelemetry.instrumentation.flask` |
-| FastAPI | right after `app = FastAPI(...)` in the module that `uvicorn` or `gunicorn` loads | `configure()` then `FastAPIInstrumentor.instrument_app(app)`, from `opentelemetry.instrumentation.fastapi` |
-
-A second `instrument()` call in the same process only logs a warning, so calling it from both `manage.py` and `wsgi.py` is safe.
+- `initialize()` is safe to call from several entry points of one process; the second call only logs a warning.
+- **Pre-fork servers:** with `gunicorn --preload`, or uWSGI without `lazy-apps`, the module loads once in the master, and the metric reader's thread does not survive the fork. Call `initialize()` from gunicorn's `post_fork` hook in `gunicorn.conf.py` instead, or turn on `lazy-apps`.
+- **`.env` files:** when the app loads `.env`, load it before `initialize()`, with `load_dotenv(override=False)` or the project's equivalent, so a real environment variable is never replaced by a blank file value.
+- Leave out `opentelemetry-instrument <command>`: it works the same way but changes the start command.
+- `OTEL_PYTHON_DISABLED_INSTRUMENTATIONS`, a comma-separated list such as `urllib3,requests`, turns off noisy instrumentations without code.
 
 ## Logs
 
-Only when step 4 of `SKILL.md` included logs. Add this at the end of `configure()`. The underscore modules mark the logs API as not yet Stable.
+Only when step 4 of `SKILL.md` included logs. With `opentelemetry-instrumentation-logging` installed and `OTEL_LOGS_EXPORTER=otlp`, `initialize()` attaches a handler to the root logger, and records from the standard `logging` module are exported; no code is needed. Do not set `OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED`: current SDK releases no longer support it and only log a warning.
 
-```python
-from opentelemetry._logs import set_logger_provider
-from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
-from opentelemetry.instrumentation.logging import LoggingInstrumentor
-from opentelemetry.sdk._logs import LoggerProvider
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+Only records at or above the root logger's level are exported, and that level defaults to `WARNING`, so INFO logs need the app's own `logging.basicConfig(level=...)` or `dictConfig` to run. Python logs are not yet Stable; name them in `OPENTELEMETRY.md`.
 
-logger_provider = LoggerProvider(resource=resource)
-logger_provider.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter(
-    endpoint=f"{base}/v1/logs", headers=headers,
-)))
-set_logger_provider(logger_provider)
-LoggingInstrumentor().instrument()  # adds a handler to the root logger
-```
+## Swap to the DDOT SDK for Python
 
-Records from the standard `logging` module are exported. Use this handler rather than `LoggingHandler` from `opentelemetry.sdk._logs`, which is deprecated.
+Only on a route through an OpenTelemetry Collector or a Datadog Agent ([deployment.md](deployment.md), "DDOT SDK activation variables"):
 
-Only records at or above the root logger's level are exported, and that level defaults to `WARNING`, so INFO logs need the app's own `logging.basicConfig(level=...)` or `dictConfig` to run. The instrumentation's handler re-applies those calls when they run after it. A handler attached by hand, such as the SDK's `LoggingHandler`, makes a later `basicConfig` do nothing, so the level stays `WARNING`; in that case, call `configure()` after the app's logging setup.
+1. Replace `opentelemetry-distro`, `opentelemetry-exporter-otlp-proto-http` and the `opentelemetry-instrumentation-*` packages with `ddtrace[opentelemetry]`, version 4.17.0 or later. The extra installs the `opentelemetry-sdk` and OTLP exporter packages that its metrics and logs need. Keep `opentelemetry-api` when the app calls it.
+2. Replace the two `initialize` lines with `import ddtrace.auto`, at the same place.
+3. Add the DDOT SDK activation variables, with `DD_LOGS_OTEL_ENABLED=false`, and keep `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`: `ddtrace` 4.17.x exports metrics and logs over gRPC by default, and their export to an HTTP endpoint fails without an error.
+4. When the app calls only Datadog APIs, also `import opentelemetry.metrics` in the entry module: `ddtrace` 4.17.x sets up OTLP metrics and logs on the first import of `opentelemetry` (OTEL-3485).
+
+To swap back, reverse the four steps.

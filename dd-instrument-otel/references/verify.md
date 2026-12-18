@@ -3,6 +3,7 @@
 ## Contents
 
 - Build
+- Configuration check
 - Smoke test
 - Export check
 - Datadog check
@@ -10,38 +11,57 @@
 
 ## Build
 
-Run the lightest check the project already has: a typecheck, a build or its tests, such as `npm run build`, `npx tsc --noEmit`, `python -m compileall <package>`, `mvn -q -DskipTests package`, `./gradlew assemble` or `go build ./...`. When you run a linter or formatter, pass only the files you changed. Fix errors your edits caused and rerun until it passes.
+Run the lightest check the project already has: a typecheck, a build or its tests, such as `npm run build`, `npx tsc --noEmit`, `python -m compileall <package>`, `mvn -q -DskipTests package`, `./gradlew assemble` or `go build ./...` (`go tool otelc go build ./...` when the service uses `otelc`). When you run a linter or formatter, pass only the files you changed. Fix errors your edits caused and rerun until it passes.
+
+## Configuration check
+
+Before the smoke test, confirm the env-only design held:
+
+1. **No telemetry setting in code.** This must list no source file, only configuration such as YAML, Dockerfiles or Markdown:
+
+   ```sh
+   git grep -lE 'otlp\.(datadoghq|ddog-gov)|setEndpoint\(|WithEndpoint(URL)?\(|addHeader\("dd-api-key|temporalityPreference|preferred_temporality|WithTemporalitySelector' -- \
+     '*.js' '*.mjs' '*.cjs' '*.ts' '*.py' '*.java' '*.kt' '*.go'
+   ```
+
+   A match in a file this run did not change is earlier setup: report it, and change it only as step 2 of `SKILL.md` allows.
+2. **One loader per service.** Each service has exactly one of: `JAVA_TOOL_OPTIONS` with one `-javaagent`; one `--require` of `@opentelemetry/auto-instrumentations-node/register` or `dd-trace/init`; one of `initialize()` or `import ddtrace.auto`; one of `otelc` or `orchestrion` in the Go build.
 
 ## Smoke test
 
 For a web server, run one bounded request and stop the server; never leave it running.
 
-1. Put the key into this shell only, without printing it. Read only the `DD_API_KEY` line, so `DD_APP_KEY` stays out of the app:
+1. **Set the environment in this shell only,** without printing the key. On the direct route, read only the `DD_API_KEY` line, so `DD_APP_KEY` stays out of the app:
 
    ```sh
    [ -n "$DD_API_KEY" ] || DD_API_KEY=$(sed -n 's/^DD_API_KEY=//p' .env 2>/dev/null | tail -n 1)
-   export DD_API_KEY
+   export OTEL_EXPORTER_OTLP_HEADERS="dd-api-key=$DD_API_KEY,compute_stats=true"
+   export OTEL_EXPORTER_OTLP_ENDPOINT="https://otlp.$DD_SITE"
    ```
 
-2. Start the server with its existing command in the background, with exporter logging turned up and a short metric interval, and write its output to a gitignored file: `OTEL_LOG_LEVEL=info OTEL_METRIC_EXPORT_INTERVAL=5000 <start command> > otel-smoke.log 2>&1 &`. Node.js prints export errors only when `OTEL_LOG_LEVEL` is set.
-3. When the server is ready, request one local route with the runtime's own HTTP client, because `curl` may be unavailable:
+   On a route through an OpenTelemetry Collector or a Datadog Agent, export only `OTEL_EXPORTER_OTLP_ENDPOINT` with its address. Export the shared variables of [deployment.md](deployment.md) and the service's attach setting too (`JAVA_TOOL_OPTIONS`, `NODE_OPTIONS`), unless the existing start command or Compose file already sets them.
+2. **Start the server** with its existing command in the background, with exporter logging turned up and short export intervals, and write its output to a gitignored file: `OTEL_LOG_LEVEL=info OTEL_METRIC_EXPORT_INTERVAL=5000 OTEL_BSP_SCHEDULE_DELAY=1000 <start command> > otel-smoke.log 2>&1 &`. Node.js prints export errors only when `OTEL_LOG_LEVEL` is set.
+3. **When the server is ready, request one local route** with the runtime's own HTTP client, because `curl` may be unavailable:
    - Node.js: `node -e "fetch('http://localhost:<port>/').then(r => console.log(r.status))"`
    - Python: `python -c "import urllib.request as u; print(u.urlopen('http://localhost:<port>/').status)"`
    - Java or Go: `curl -s -o /dev/null -w '%{http_code}\n' http://localhost:<port>/`, or one of the lines above when Node.js or Python is installed.
-4. Wait about 10 seconds, because the batch processors send every few seconds and a Python process stopped by `SIGTERM` skips its final flush. Then stop the server with `kill -TERM <pid>`. For a Compose project, use `docker compose up -d`, the same request and `docker compose down`.
-5. Delete `otel-smoke.log` when you are done.
+4. **Wait about 10 seconds,** because the batch processors send every few seconds and a Python process stopped by `SIGTERM` can skip its final flush. Then stop the server with `kill -TERM <pid>`. For a Compose project, use `docker compose up -d`, the same request, `docker compose logs <service> > otel-smoke.log` and `docker compose down`.
+5. **Delete `otel-smoke.log`** when you are done.
 
 ## Export check
 
-Search the captured output for exporter failures, for example `grep -inE 'export|otlp' otel-smoke.log | grep -iE 'fail|error|40[0-9]|413'`. Every SDK in this skill reports a failed export: Node.js through its diagnostic logger (as `Forbidden` rather than `403`), Python as a logged error, Go on standard error, and the Java agent in its own log.
+Search the captured output for exporter failures, for example `grep -inE 'export|otlp' otel-smoke.log | grep -iE 'fail|error|40[0-9]|413|refused'`. Every SDK in this skill reports a failed export: Node.js through its diagnostic logger (as `Forbidden` rather than `403`), Python as a logged warning or error, Go on standard error, and the Java agent in its own log.
 
-| Status | Meaning | Fix |
+| Symptom | Meaning | Fix |
 |---|---|---|
-| 403 | The key does not belong to this site, or the endpoint is another site's | Match `DD_SITE` and the key |
-| 413 | The request is larger than the intake accepts | Lower the batch size of the span, metric or log processor |
-| An error on metrics only, while traces pass | Cumulative temporality | Set delta temporality |
+| 403 on every signal | The key does not belong to this site, or the endpoint is another site's | Match `DD_SITE` and the key |
+| 400 or 403 on metrics or logs only, while traces pass | The metrics or logs intake rejects the shared header string | Split it into per-signal header variables, as [deployment.md](deployment.md) shows |
+| 413 | The request is larger than the intake accepts | Lower `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` or `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE` |
+| An error on metrics only, after the header check | Cumulative temporality | Set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` |
+| Connection refused or reset, or an HTTP/2 error, on Python | gRPC sent to an HTTP endpoint | Set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` |
+| Connection refused on the Collector or Datadog Agent route | The receiver is off or unreachable from the service | Check the receiver address, as [deployment.md](deployment.md) shows |
 
-No failure after the wait is level 3 evidence. On the Agent route, a connection error means the receiver is off or unreachable. Without a key or an Agent endpoint, no exporter starts, so stop at level 2 and name the step left for the user, such as passing `DD_API_KEY` with `docker run -e DD_API_KEY`.
+No failure after the wait, for each configured signal, is level 3 evidence. Without a key on the direct route, the exports get 403, so stop at level 2 and name the step left for the user, such as creating the header secret.
 
 ## Datadog check
 
@@ -61,17 +81,17 @@ if [ -n "$API_HOST" ] && [ -n "$DD_APP_KEY" ]; then
 fi
 ```
 
-A 200 with a non-empty `data` array is level 4. A new service can take a few minutes to appear, so query once a minute for up to 10 minutes after the smoke request; when nothing arrives, stop at level 3 and give the link. A 403 means the application key lacks `apm_read`.
+A 200 with a non-empty `data` array is level 4. A new service can take a few minutes to appear, so query once a minute for up to 10 minutes after the smoke request; when nothing arrives, stop at level 3 and give the link. A 403 means the application key lacks `apm_read`. On a route through an OpenTelemetry Collector, spans that reach the Collector but not Datadog point to its pipeline: check its logs for exporter errors.
 
 ## No-secrets check
 
 Run these before you report. Each prints a file name or a warning, never a key:
 
 ```sh
-git ls-files | grep -E '(^|/)\.env(\.local)?$'
+git ls-files | grep -E '(^|/)\.env(\.local)?$|otel-headers\.env$'
 [ -n "$DD_API_KEY" ] && printf '%s\n' "$DD_API_KEY" | git grep --untracked -l -F -f -
 [ -n "$DD_APP_KEY" ] && printf '%s\n' "$DD_APP_KEY" | git grep --untracked -l -F -f -
 git grep --untracked -l -E '(VITE|NEXT_PUBLIC|REACT_APP)_DD_API_KEY'
 ```
 
-Each command must list nothing: the first lists tracked env files, the next two list files that hold a key, and the last lists public frontend key variables. Also confirm that every file that sets a `dd-api-key` header runs only on the server.
+Each command must list nothing: the first lists tracked env and header files, the next two list files that hold a key, and the last lists public frontend key variables. Also confirm that every file that sets `OTEL_EXPORTER_OTLP_HEADERS` gets the key from a secret or from run-time expansion, and runs only on the server.

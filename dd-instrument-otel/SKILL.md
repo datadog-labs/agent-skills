@@ -1,57 +1,65 @@
 ---
 name: dd-instrument-otel
-description: Instruments a project's server-side services with OpenTelemetry SDKs that send traces, metrics and logs straight to Datadog's OTLP intake, with no Collector. Covers Node.js, Python (Django, Flask, FastAPI), Java and Go on hosts and containers; sets per-site endpoints, headers and delta temporality, and checks export. Use when asked to add or verify OpenTelemetry, OTel or OTLP export to Datadog. Not for serverless (dd-instrument-lambda), ddtrace APM (dd-apm) or browsers (dd-instrument-rum).
+description: Instruments a project's server-side services with OpenTelemetry SDKs configured only by standard OTEL_* environment variables, and attached at startup (Java agent, NODE_OPTIONS, Python auto-instrumentation) or at build time (otelc), so upstream and DDOT SDKs are interchangeable. Sends traces, metrics and logs to an OpenTelemetry Collector or Datadog Agent (recommended for production) or straight to Datadog's OTLP intake. Covers Node.js, Python (Django, Flask, FastAPI), Java and Go on hosts and containers, and checks export. Use when asked to add or verify OpenTelemetry, OTel or OTLP export to Datadog. Not for serverless (dd-instrument-lambda), Datadog SDK APM or Kubernetes with the OpenTelemetry Operator (dd-apm), or browsers (dd-instrument-rum).
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
-  tags: datadog,opentelemetry,otel,otlp,instrumentation,traces,metrics,logs,nodejs,python,java,go
+  tags: datadog,opentelemetry,otel,otlp,ddot,instrumentation,traces,metrics,logs,nodejs,python,java,go
   alwaysApply: "false"
 ---
 
-# Datadog OpenTelemetry (direct OTLP)
+# Datadog OpenTelemetry (OTel SDKs configured by environment variables)
 
-This skill adds OpenTelemetry (OTel) SDKs to an app's server-side services. Each service exports over HTTPS to Datadog's OTLP intake from its own process, with no Collector.
+This skill adds OpenTelemetry (OTel) SDKs to an app's server-side services. The code holds no telemetry configuration: every endpoint, header, protocol, temporality and identity setting is a standard `OTEL_*` environment variable owned by the deployment.
 
 ## How it works
 
-- **Export turns on with the endpoint and the key header.** Each signal posts OTLP over `http/protobuf` to `https://otlp.<DD_SITE>/v1/<signal>` with a `dd-api-key` header. A key or endpoint for another site gets 403, and gRPC is refused.
-- **Two settings make the data useful.** Traces need the `compute_stats=true` header, or Datadog computes no request, error or latency metrics for them. Metrics need delta temporality, because the intake rejects the cumulative default of most SDKs.
+- **The SDK is attached, not written.** Each service loads its SDK at startup (the Java agent in `JAVA_TOOL_OPTIONS`, a `--require` in `NODE_OPTIONS`, Python auto-instrumentation from the entry module) or at build time (`otelc` for Go). Application code only calls the OpenTelemetry API, if anything.
+- **Upstream and DDOT SDKs are interchangeable.** Both read the same `OTEL_*` variables. Moving to a DDOT SDK, Datadog's version of the OpenTelemetry SDK, changes the package, jar, image or build tool and adds a few `DD_*` activation variables; moving back reverses that. No application code changes. This skill installs the upstream SDK unless the user asks for DDOT SDKs; each runtime reference shows the swap.
+- **Production telemetry goes through an OpenTelemetry Collector.** The service sends OTLP to an OpenTelemetry Collector (the DDOT Collector, or the upstream OpenTelemetry Collector Contrib with the Datadog exporter and connector) or to a Datadog Agent with its OTLP receiver on. Only that component holds the Datadog API key, and it adds enrichment, sampling and APM trace metrics. The service sets one variable: `OTEL_EXPORTER_OTLP_ENDPOINT`.
+- **Direct export to the intake is the fallback** for development, tests and environments where no Collector can run. It takes two variables, `OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.<DD_SITE>` and `OTEL_EXPORTER_OTLP_HEADERS=dd-api-key=<key>,compute_stats=true`, and puts the key in each service. The intake accepts `http/protobuf` and `http/json`, not gRPC. A key or endpoint for another site gets 403.
+- **Two settings make the data useful.** Metrics need delta temporality (`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`). APM trace metrics (requests, errors, latency) come from `compute_stats=true` on the direct route, or from the Collector's Datadog connector or the Datadog Agent on the other routes; never from both.
 - **Identity comes from resource attributes.** `OTEL_SERVICE_NAME` becomes the `service` tag, and `OTEL_RESOURCE_ATTRIBUTES` carries `deployment.environment.name` and `service.version`, which become `env` and `version`.
-- **An existing Datadog path changes the plan.** When a Datadog Agent, Single Step Instrumentation (SSI) or a Datadog tracer already sends this data, a second, direct path duplicates spans, and SSI turns itself off in a process that loads an OTel SDK.
+- **An existing Datadog path changes the plan.** When a Datadog Agent, Single Step Instrumentation (SSI) or a Datadog SDK already sends this data, a second path duplicates spans, and SSI turns itself off in a process that loads an OTel SDK.
 - **Stability is judged per runtime and signal** from the [OTel status table](https://opentelemetry.io/docs/languages/#status-and-releases): traces and metrics are Stable in all four runtimes, and logs only in Java.
-- **Only `DD_API_KEY` reaches the app, and only server-side.** Browsers block the custom headers with a CORS preflight, and a key in browser code is public.
+- **The API key never reaches browser code.** Browsers block the custom headers with a CORS preflight, and a key in browser code is public.
 
 ## Set up
 
 Copy these steps into your reply and tick them off as you go.
 
 1. **Scope the services.** List every service: the repo root, or each folder with its own manifest (`package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`, `pom.xml`, `build.gradle`, `*.csproj`). Record each one's language, entry point and what starts it (Dockerfile, systemd, Compose, package scripts), and the deployment layers: Compose, Kubernetes or kustomize, and Helm. Every in-scope service ends instrumented or with a recorded skip reason; a sample is not a finished run.
-   - **Serverless or managed platform:** stop before any edit for a service that deploys to AWS Lambda (`serverless.yml`, a SAM `template.yaml`, a Lambda handler), Cloud Run, Azure Functions (`host.json`), App Service, Container Apps, ECS Fargate, Vercel (`vercel.json`), Netlify (`netlify.toml`) or Heroku (`heroku.yml`, `app.json`). Datadog documents a different OTLP setup there, and a batch exporter loses data when a function freezes. Point to [`dd-instrument-lambda`](https://github.com/datadog-labs/agent-skills/tree/main/dd-instrument-lambda), [`dd-instrument-cloud-run`](https://github.com/datadog-labs/agent-skills/tree/main/dd-instrument-cloud-run) or [`dd-instrument-azure-serverless`](https://github.com/datadog-labs/agent-skills/tree/main/dd-instrument-azure-serverless), and for Fargate and managed platforms to Datadog's [serverless](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/serverless/) and [managed platform](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/managed_platforms/) OTLP pages.
-   - **Browser-only app:** stop before any edit, because direct export needs a server-side runtime; browser telemetry belongs to RUM ([`dd-instrument-rum`](https://github.com/datadog-labs/agent-skills/tree/main/dd-instrument-rum)). With a backend too, instrument only the backend.
+   - **Serverless or managed platform:** stop before any edit for a service that deploys to AWS Lambda (`serverless.yml`, a SAM `template.yaml`, a Lambda handler), Cloud Run, Azure Functions (`host.json`), App Service, Container Apps, ECS Fargate, Vercel (`vercel.json`), Netlify (`netlify.toml`) or Heroku (`heroku.yml`, `app.json`). Point to [`dd-instrument-lambda`](https://github.com/datadog-labs/agent-skills/tree/main/dd-instrument-lambda), [`dd-instrument-cloud-run`](https://github.com/datadog-labs/agent-skills/tree/main/dd-instrument-cloud-run) or [`dd-instrument-azure-serverless`](https://github.com/datadog-labs/agent-skills/tree/main/dd-instrument-azure-serverless), and for Fargate and managed platforms to Datadog's [serverless](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/serverless/) and [managed platform](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/managed_platforms/) OTLP pages.
+   - **Kubernetes with the OpenTelemetry Operator** (an `Instrumentation` resource, `instrumentation.opentelemetry.io/*` annotations, or the user asks for the Operator or a cluster-wide setup): stop before any edit and point to the `k8s-otel` sub-skills of [`dd-apm`](https://github.com/datadog-labs/agent-skills/tree/main/dd-apm). They inject the SDK with the Operator, set up the OpenTelemetry Collectors and use the same `OTEL_*` configuration. Kubernetes workloads without the Operator stay in scope.
+   - **Browser-only app:** stop before any edit, because export needs a server-side runtime; browser telemetry belongs to RUM ([`dd-instrument-rum`](https://github.com/datadog-labs/agent-skills/tree/main/dd-instrument-rum)). With a backend too, instrument only the backend.
 
-2. **Check for an existing path.** Search for a Datadog Agent and whether its OTLP HTTP receiver is on, SSI settings, a Datadog tracer or `DD_AGENT_HOST` on a service, as "Through a Datadog Agent" in [references/deployment.md](references/deployment.md) lists, and in each service for `opentelemetry`, `io.opentelemetry`, `go.opentelemetry.io` and `OTEL_`.
-   - **A service that already sends through the Agent** (a tracer, SSI or `DD_AGENT_HOST`): add no direct path, because a second path duplicates its data. When the user explicitly wants OTLP as well, send it to the Agent's receiver.
-   - **An Agent with its OTLP HTTP receiver on, and a service with no tracer:** send that service's OTLP to the Agent, not to the intake. An Agent whose HTTP receiver is off does not stop direct export.
-   - **OTel that already exports to Datadog's intake:** change nothing for that service.
-   - **OTel that exports elsewhere,** such as to a Collector: keep its SDK, and repoint its export only after the user agrees, because repointing bypasses whatever the Collector does. When you cannot ask, record it as skipped.
+2. **Check for existing paths, and choose the destination** with "Choose the destination" in [references/deployment.md](references/deployment.md). Search for OpenTelemetry Collectors, a Datadog Agent and whether its OTLP HTTP receiver is on, SSI settings, a Datadog SDK or `DD_AGENT_HOST` on a service, and in each service for `opentelemetry`, `io.opentelemetry`, `go.opentelemetry.io`, `dd-trace`, `ddtrace` and `OTEL_`.
+   - **A service that already sends through the Datadog Agent** (a Datadog SDK, SSI or `DD_AGENT_HOST`): add no second path, because it duplicates its data. When the user wants OpenTelemetry instead, offer the DDOT SDK swap from its runtime reference, which reuses the same binary.
+   - **An OpenTelemetry Collector the services can reach:** send OTLP to it. When its pipeline does not export to Datadog, or does not compute APM trace metrics, record the change it needs for its owner; edit a Collector pipeline only when the user agrees.
+   - **A Datadog Agent with its OTLP HTTP receiver on, and a service with no Datadog SDK:** send that service's OTLP to the Datadog Agent.
+   - **Neither:** use the direct route, and recommend an OpenTelemetry Collector for production in `OPENTELEMETRY.md` and the summary, as "Through an OpenTelemetry Collector" in [references/deployment.md](references/deployment.md) describes. Add no Collector yourself unless the user asks.
+   - **OTel that already exports to Datadog:** keep its route. When its endpoint, headers, protocol or temporality are set in code, offer to move them to environment variables, because a value set in code overrides the variable.
+   - **OTel that exports elsewhere:** keep its SDK and destination, and repoint it only after the user agrees. When you cannot ask, record it as skipped.
 
-3. **Check credentials and the site** without printing the key: `[ -n "$DD_API_KEY" ] && echo set`, or `grep -c '^DD_API_KEY=' .env`, and `grep '^DD_SITE=' .env`. When either is missing, run [`dd-account-setup`](https://github.com/datadog-labs/agent-skills/tree/main/dd-account-setup), which writes `DD_API_KEY`, `DD_APP_KEY` and `DD_SITE` to a gitignored `.env`. When your run context supplies credentials, use those. `DD_APP_KEY` serves only the optional check in Verify, so never pass it to the app.
+3. **Check credentials and the site,** only for the direct route, without printing the key: `[ -n "$DD_API_KEY" ] && echo set`, or `grep -c '^DD_API_KEY=' .env`, and `grep '^DD_SITE=' .env`. When either is missing, run [`dd-account-setup`](https://github.com/datadog-labs/agent-skills/tree/main/dd-account-setup), which writes `DD_API_KEY`, `DD_APP_KEY` and `DD_SITE` to a gitignored `.env`. When your run context supplies credentials, use those. `DD_APP_KEY` serves only the optional check in Verify, so never pass it to the app.
 
-4. **Choose the signals, and ask once about non-Stable libraries.** Configure the signals the user asked for: traces, metrics and logs for a general request, or only the named ones. Before installing anything, list the non-Stable pairs in scope with their status, such as `Python logs: Development` or `Go logs: Release candidate`, and ask once per run: "Some OpenTelemetry libraries for this setup are experimental (not Stable), but we think they are reasonable to use for best-effort instrumentation. Include them?" Offer **Yes, include them** and **No, exclude them**, and apply the answer to every service. When no one can answer, as in a headless run, include them, so the run still covers those signals. Name each non-Stable library in `OPENTELEMETRY.md` and the summary. When the answer excludes every requested signal, as with "Python logs, Stable libraries only", stop with no edits and say why.
+4. **Choose the signals, and ask once about non-Stable libraries.** Configure the signals the user asked for: traces, metrics and logs for a general request, or only the named ones. Before installing anything, list the non-Stable pairs in scope with their status, such as `Python logs: Development` or `Go logs: Release candidate`, and ask once per run: "Some OpenTelemetry libraries for this setup are experimental (not Stable), but we think they are reasonable to use for best-effort instrumentation. Include them?" Offer **Yes, include them** and **No, exclude them**, and apply the answer to every service. When no one can answer, as in a headless run, include them. Name each non-Stable library in `OPENTELEMETRY.md` and the summary. When the answer excludes every requested signal, stop with no edits and say why. A signal left out gets `OTEL_<SIGNAL>_EXPORTER=none`.
 
-5. **Install and bootstrap each service** with [references/nodejs.md](references/nodejs.md), [references/python.md](references/python.md), [references/java.md](references/java.md) or [references/go.md](references/go.md). For another server runtime, such as .NET, Ruby or PHP, follow its OTel docs with the same endpoints, headers, temporality and stability rule, and skip a signal with no documented OTLP path. In every runtime:
-   - Keep the run, dev, test and deploy commands unchanged: add no wrapper script or new launcher, and load the bootstrap from the existing entry point or startup surface.
+5. **Install and attach the SDK in each service** with [references/nodejs.md](references/nodejs.md), [references/python.md](references/python.md), [references/java.md](references/java.md) or [references/go.md](references/go.md). For another server runtime, such as .NET, Ruby or PHP, use its zero-code or env-configured setup from the OTel docs with the same variables, and skip a signal with no documented OTLP path. In every runtime:
+   - Prefer the attach method each reference lists first: startup or build-time attachment, then a minimal bootstrap that only starts the SDK.
+   - Put no endpoint, header, protocol, temporality, sampler, exporter or resource value in code. Code that sets one overrides the environment variable and breaks the swap.
+   - Keep the run, dev, test and deploy commands unchanged: add no wrapper script or new launcher.
+   - Load exactly one SDK per process: never two Java agents, two `NODE_OPTIONS` hooks, or a Go binary built by two instrumentation tools.
    - Persist each package in the manifest the build installs from.
-   - Start no exporter when neither `DD_API_KEY` nor `OTEL_EXPORTER_OTLP_ENDPOINT` is set, so the app still starts cleanly. The bootstraps treat `OTEL_EXPORTER_OTLP_ENDPOINT` as the Agent route, so set it only there.
 
-6. **Configure export** with [references/deployment.md](references/deployment.md): one env edit per deployment layer, covering every in-scope service, and a Kubernetes Secret for the key. Configure no Collector or Collector pipeline. Put no key in committed files, browser code or public variables such as `VITE_DD_API_KEY`, `NEXT_PUBLIC_DD_API_KEY` or `REACT_APP_DD_API_KEY`.
+6. **Configure the environment** with [references/deployment.md](references/deployment.md): the shared variables, the destination variables of the route chosen in step 2, one env edit per deployment layer covering every in-scope service, and on the direct route the header string in a secret store. Put no key in committed files, browser code or public variables such as `VITE_DD_API_KEY`, `NEXT_PUBLIC_DD_API_KEY` or `REACT_APP_DD_API_KEY`.
 
-7. **Document coverage** in `OPENTELEMETRY.md` at the project root, not the README: files and dependencies changed, how the existing commands start telemetry, the signals and non-Stable libraries, the required variables and how to validate. Include these tables, without the second for a single-service repo:
+7. **Document coverage** in `OPENTELEMETRY.md` at the project root, not the README: files and dependencies changed, how each service attaches its SDK, the destination and, on the direct route, the recommendation to route production through an OpenTelemetry Collector, the signals and non-Stable libraries, the required variables, how to swap to the DDOT SDK or back, and how to validate. Include these tables, without the second for a single-service repo:
 
    ```markdown
    ## Services instrumented
-   | Service | Language | Entry point | Bootstrap / config location | Signals |
+   | Service | Language | SDK and attach method | Config location | Signals |
    |---|---|---|---|---|
 
    ## Services not instrumented
@@ -65,18 +73,19 @@ Copy these steps into your reply and tick them off as you go.
 
 Record the highest level you actually reached:
 
-1. **Configuration changed:** packages, bootstraps and env edits are in place.
+1. **Configuration changed:** packages, attach settings and env edits are in place.
 2. **The app ran:** the build passed and a smoke request got a response.
-3. **Export not rejected:** the run's output shows no export error after the wait. A 403 means a wrong key or site; a 413 means an oversized batch.
+3. **Export not rejected:** the run's output shows no export error for any configured signal after the wait. A 403 means a wrong key or site; a 413 means an oversized batch; a connection error means the Collector or Datadog Agent is unreachable.
 4. **Datadog shows spans:** `Datadog:search_datadog_spans`, or the API call in [references/verify.md](references/verify.md), finds `service:<service>` in the last 15 minutes.
 
-Name each level you could not check and the step left for the user, such as passing `DD_API_KEY` to the app at start.
+Name each level you could not check and the step left for the user, such as creating the header secret.
 
 The app host is `app.datadoghq.com` for `datadoghq.com`, `app.datadoghq.eu` for `datadoghq.eu`, `app.ddog-gov.com` for `ddog-gov.com`, and the site itself for the others, for example `us5.datadoghq.com`. End with this summary:
 
 ```text
-OpenTelemetry: configured | already configured | routed through the Datadog Agent | stopped (<reason>)
-Services: <n> instrumented, <n> skipped; signals: <traces, metrics, logs>; non-Stable: <each pair, such as Python logs (Development), and whether it was included or excluded, or none>
+OpenTelemetry: configured | already configured | stopped (<reason>)
+Destination: OpenTelemetry Collector | Datadog Agent | Datadog OTLP intake (for production, route through an OpenTelemetry Collector)
+Services: <n> instrumented, <n> skipped; SDK: upstream | DDOT; signals: <traces, metrics, logs>; non-Stable: <each pair and whether it was included, or none>
 Changed: <files, or none>
 Evidence: <highest level reached>; not checked: <levels and the step left>
 View: https://APP_HOST/apm/traces?query=service:<service>
@@ -84,14 +93,17 @@ View: https://APP_HOST/apm/traces?query=service:<service>
 
 ## Undo
 
-Revert this run's edits: packages and lockfile changes, bootstrap files and imports, env entries in each deployment layer, and `OPENTELEMETRY.md`. If the user created the Kubernetes Secret, give them the `kubectl delete secret` command. Leave earlier Datadog or OTel setup as it was.
+Revert this run's edits: packages and lockfile changes, attach settings (`JAVA_TOOL_OPTIONS`, `NODE_OPTIONS`, entry-module imports, build-tool changes), env entries in each deployment layer, and `OPENTELEMETRY.md`. If the user created a Kubernetes Secret or an environment file, give them the command to delete it. Leave earlier Datadog or OTel setup as it was.
 
 ## Gotchas
 
 | Mistake | Symptom | Fix |
 |---|---|---|
-| Cumulative metrics, the SDK default | No metrics arrive | Delta temporality, as each runtime reference sets it |
-| No `compute_stats=true` on traces | Spans arrive, but the service has no request, error or latency metrics | Add the header |
-| `dd-api-key=${DD_API_KEY}` in a Kubernetes `env` value or a Dockerfile `ENV` | The key is sent as literal text or as an empty value, so every request gets 403 | Expand it at run time, as `deployment.md` shows |
-| `env_file: .env` on an app service | `DD_APP_KEY` reaches the app | Pass only `DD_API_KEY` |
-| Bootstrap loaded after the app's modules | No HTTP or framework spans | Load it first, as each runtime reference shows |
+| An endpoint, header or temporality set in code | The environment variable is ignored, and swapping SDKs needs a code change | Remove it from code; set the variable |
+| Cumulative metrics, the SDK default | No metrics arrive | `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` |
+| Python without `OTEL_EXPORTER_OTLP_PROTOCOL` | `opentelemetry-distro` defaults to gRPC, which the intake refuses and port 4318 does not speak | `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` |
+| `compute_stats=true` on a route through a Collector with the Datadog connector, or with DDOT SDK span metrics | Request counts doubled | Keep `compute_stats=true` on the direct route only |
+| `dd-api-key=${DD_API_KEY}` in a Kubernetes `env` value, a Dockerfile `ENV` or a systemd `Environment=` | The key is sent as literal text or empty, so every request gets 403 | Store the whole header string in a secret, as `deployment.md` shows |
+| `env_file: .env` on an app service | `DD_APP_KEY` reaches the app | Pass only the header variable |
+| Two SDK loaders in one process | Duplicate spans, or one SDK silently inactive | Keep one attach method |
+| SDK attached after the app's modules load | No HTTP or framework spans | Attach at startup, as each runtime reference shows |
