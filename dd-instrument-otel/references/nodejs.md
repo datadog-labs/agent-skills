@@ -77,11 +77,11 @@ Only when step 4 of `SKILL.md` included logs, with `OTEL_LOGS_EXPORTER=otlp`. Th
 
 ## Swap to the DDOT SDK for Node.js
 
-Only on a route through an OpenTelemetry Collector or a Datadog Agent ([deployment.md](deployment.md), "DDOT SDK activation variables"):
+On any route ([deployment.md](deployment.md), "DDOT SDK activation variables"). The DDOT SDK for Node.js doesn't export pino or winston logs over OTLP, so when nothing tails the standard output, as on the direct route, a service that needs those logs keeps the upstream SDK.
 
 1. Replace `@opentelemetry/auto-instrumentations-node` with `dd-trace`, version 5.110.0 or later on the v5 line, or 6.0.0 or later. The 6.x line requires Node.js 22 or later; on an older runtime it does not load, and says so only with `DD_TRACE_DEBUG=true`.
 2. Replace the `NODE_OPTIONS` entry with `--require dd-trace/init`.
-3. Add the DDOT SDK activation variables, with `DD_LOGS_OTEL_ENABLED=false`. Keep the shared variables, and leave `OTEL_EXPORTER_OTLP_PROTOCOL` unset: the DDOT SDK for Node.js exports traces as `http/json` only.
+3. Add the DDOT SDK activation variables, with `DD_LOGS_OTEL_ENABLED` from "Logs with DDOT SDKs" in [deployment.md](deployment.md). Keep the shared variables, and leave `OTEL_EXPORTER_OTLP_PROTOCOL` unset: the DDOT SDK for Node.js exports traces as `http/json` only.
 4. When the app creates spans with the OpenTelemetry API, register the DDOT SDK's provider once at startup: `if (global._ddtrace) new (require('dd-trace').TracerProvider)().register();`. The guard keeps the line inert under the upstream SDK, which never sets `global._ddtrace`. This is a workaround until the SDK registers it by itself (OTEL-3490); comment it as such.
 
 To swap back, reverse the four steps.

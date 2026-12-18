@@ -122,7 +122,7 @@ Add `lp.Shutdown(ctx)` to the returned shutdown. Then send slog records to `otel
 
 ## Swap to the DDOT SDK for Go
 
-Only on a route through an OpenTelemetry Collector or a Datadog Agent ([deployment.md](deployment.md), "DDOT SDK activation variables"). The DDOT SDK for Go is built in with [Orchestrion](https://github.com/DataDog/orchestrion), so the swap changes the build tool:
+On any route ([deployment.md](deployment.md), "DDOT SDK activation variables"); direct export from the DDOT SDK for Go is untested. The DDOT SDK for Go is built in with [Orchestrion](https://github.com/DataDog/orchestrion), so the swap changes the build tool:
 
 1. Replace `otelc` with Orchestrion: `go get -tool github.com/DataDog/orchestrion`, then `go tool orchestrion pin`, and build with `go tool orchestrion go build`. Use `dd-trace-go` v2.12.0 or later, which needs Go 1.26 and reads the shared `OTEL_EXPORTER_OTLP_ENDPOINT`.
 2. `orchestrion pin` imports every integration (`github.com/DataDog/dd-trace-go/orchestrion/all/v2`) in `orchestrion.tool.go`. Import only the integrations the app needs, so a framework and `net/http` don't both create a server span, and check the file again after each `pin`.

@@ -79,14 +79,24 @@ OTEL_TRACES_EXPORTER=otlp                 # already in the shared variables
 DD_TRACE_OTEL_ENABLED=true
 DD_METRICS_OTEL_ENABLED=true
 DD_TRACE_OTEL_SEMANTICS_ENABLED=true
-DD_LOGS_OTEL_ENABLED=true                 # Java and Go; false for Python, Node.js and .NET, whose logs are collected from stdout
+DD_LOGS_OTEL_ENABLED=true                 # see "Logs with DDOT SDKs" below
 DD_LOGS_INJECTION=true
-OTEL_TRACES_SPAN_METRICS_ENABLED=false    # the Collector's Datadog connector or the Datadog Agent computes the APM trace metrics
+OTEL_TRACES_SPAN_METRICS_ENABLED=false    # compute_stats, the Collector's Datadog connector or the Datadog Agent computes the APM trace metrics
 # Optional: the Datadog Agent that enables add-ons such as Live Debugger, Profiler and Remote Configuration
 DD_AGENT_HOST=<datadog-agent-host>
 ```
 
-DDOT SDKs export to an OpenTelemetry Collector or a Datadog Agent. Datadog documents no direct export from DDOT SDKs to the OTLP intake, so use the upstream SDK on the direct route, or route through a Collector first. Each runtime reference lists the minimum DDOT SDK version.
+**Routes.** DDOT SDKs work on every route, with the same destination variables as the upstream SDKs. Direct export to the OTLP intake works with the shared header: traces, APM trace metrics from `compute_stats=true`, runtime metrics and logs reach Datadog. This was tested with `dd-java-agent` 1.70.0, `dd-trace` 6.31.0 for Node.js and `ddtrace` 4.17.3 for Python, but Datadog's DDOT SDK documentation only describes export to an OpenTelemetry Collector, so an OpenTelemetry Collector stays the production recommendation. Each runtime reference lists the minimum DDOT SDK version.
+
+**Without a Datadog Agent,** the DDOT SDKs log failed connections to `localhost:8126`, for their telemetry, diagnostics and Remote Configuration. They don't affect OTLP export: they mean the add-ons that need a Datadog Agent are off. Don't report them as export errors.
+
+**Logs with DDOT SDKs.** With `DD_LOGS_OTEL_ENABLED=true`, the DDOT SDKs for Java, Node.js and Go export only the logs the app writes with the OpenTelemetry Logs API, not `java.util.logging`, Logback, Log4j, pino or winston. The DDOT SDKs for Python and .NET also export the `logging` module and `ILogger`. So the value depends on whether something tails the standard output:
+
+| Language | Standard output tailed (an OpenTelemetry Collector or a Datadog Agent collects pod or container logs) | Nothing tails it (direct route, or a Collector that only receives OTLP) |
+|---|---|---|
+| Java, Go | `true` | `true`. Logging-library logs are not exported: keep the upstream SDK when the service needs them, or record logs as not configured |
+| Python, .NET | `false`, or each line reaches Datadog twice | `true` |
+| Node.js | `false`: `true` turns off log injection | `true` exports only OpenTelemetry Logs API logs: keep the upstream SDK when the service needs its pino or winston logs, or record logs as not configured |
 
 ## Host attributes
 

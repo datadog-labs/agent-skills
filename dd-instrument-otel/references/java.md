@@ -59,11 +59,12 @@ Application logs reach the SDK only through an appender, such as the OTel Logbac
 
 ## Swap to the DDOT SDK for Java
 
-Only on a route through an OpenTelemetry Collector or a Datadog Agent ([deployment.md](deployment.md), "DDOT SDK activation variables"):
+On any route ([deployment.md](deployment.md), "DDOT SDK activation variables"). On the direct route, or wherever nothing tails the standard output, a service that needs its Logback, Log4j or `java.util.logging` logs keeps the upstream Java agent (step 4).
 
 1. Fetch `dd-java-agent` 1.68.0 or later instead of the upstream jar: `https://repo1.maven.org/maven2/com/datadoghq/dd-java-agent/<version>/dd-java-agent-<version>.jar`, to the same path, so `JAVA_TOOL_OPTIONS` stays the same. Check that the JVM loads exactly one `-javaagent`.
 2. Add the DDOT SDK activation variables, with `DD_LOGS_OTEL_ENABLED=true`.
 3. Find every `-Ddd.*` system property in `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS`, start scripts and the image `ENTRYPOINT` or `CMD`. A system property overrides the environment variable of the same setting, so remove or align it.
-4. `dd-java-agent` does not export Logback, Log4j 2 or `java.util.logging` records over OTLP: collect those logs from the standard output.
+4. `dd-java-agent` does not export Logback, Log4j 2 or `java.util.logging` records over OTLP, only OpenTelemetry Logs API records: collect those logs from the standard output.
+5. `dd-java-agent` doesn't instrument every server the upstream Java agent does; for example, it creates no spans for the JDK's `com.sun.net.httpserver`. After the swap, check that the service's server spans still arrive.
 
 For the Spring Boot starter or the SDK with autoconfiguration, swapping means moving to the Java agent first. To swap back, reverse the steps.

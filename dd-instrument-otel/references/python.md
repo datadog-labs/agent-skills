@@ -50,11 +50,12 @@ Only records at or above the root logger's level are exported, and that level de
 
 ## Swap to the DDOT SDK for Python
 
-Only on a route through an OpenTelemetry Collector or a Datadog Agent ([deployment.md](deployment.md), "DDOT SDK activation variables"):
+On any route ([deployment.md](deployment.md), "DDOT SDK activation variables"):
 
 1. Replace `opentelemetry-distro`, `opentelemetry-exporter-otlp-proto-http` and the `opentelemetry-instrumentation-*` packages with `ddtrace[opentelemetry]`, version 4.17.0 or later. The extra installs the `opentelemetry-sdk` and OTLP exporter packages that its metrics and logs need. Keep `opentelemetry-api` when the app calls it.
+   - With `ddtrace` 4.17.x, also pin `opentelemetry-api<1.46`, `opentelemetry-sdk<1.46` and the `opentelemetry-exporter-otlp*` packages of the same line. The extra doesn't cap them, and `ddtrace` 4.17.3 imports `opentelemetry._logs._internal`, which `opentelemetry-api` 1.46 removed: the SDK then prints `OpenTelemetry Logs support is not available` and exports no logs. This is a workaround; comment the pin as such, and remove it once a `ddtrace` release supports 1.46.
 2. Replace the two `initialize` lines with `import ddtrace.auto`, at the same place.
-3. Add the DDOT SDK activation variables, with `DD_LOGS_OTEL_ENABLED=false`, and keep `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`: `ddtrace` 4.17.x exports metrics and logs over gRPC by default, and their export to an HTTP endpoint fails without an error.
+3. Add the DDOT SDK activation variables, with `DD_LOGS_OTEL_ENABLED` from "Logs with DDOT SDKs" in [deployment.md](deployment.md): `true` on the direct route, `false` when the standard output is tailed. Keep `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`: `ddtrace` 4.17.x exports metrics and logs over gRPC by default, and their export to an HTTP endpoint fails without an error.
 4. When the app calls only Datadog APIs, also `import opentelemetry.metrics` in the entry module: `ddtrace` 4.17.x sets up OTLP metrics and logs on the first import of `opentelemetry` (OTEL-3485).
 
 To swap back, reverse the four steps.
