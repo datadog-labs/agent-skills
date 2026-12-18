@@ -57,7 +57,7 @@ Search the captured output for exporter failures, for example `grep -inE 'export
 | 403 on every signal | The key does not belong to this site, or the endpoint is another site's | Match `DD_SITE` and the key |
 | 413 | The request is larger than the intake accepts | Lower `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` or `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE` |
 | An error on metrics only, after the header check | Cumulative temporality | Set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` |
-| Connection refused or reset, or an HTTP/2 error, on Python | gRPC sent to an HTTP endpoint | Set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` |
+| Connection refused or reset, or an HTTP/2 error, on Python; `gRPC status code 13` on the Java SDK with autoconfiguration | gRPC sent to an HTTP endpoint | Set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` |
 | Connection refused on the Collector or Datadog Agent route | The receiver is off or unreachable from the service | Check the receiver address, as [deployment.md](deployment.md) shows |
 
 DDOT SDKs without a Datadog Agent also log failed connections to `localhost:8126`, for their telemetry and Remote Configuration. Those are not OTLP export errors; ignore them here. No failure after the wait, for each configured signal, is level 3 evidence. Without a key on the direct route, the exports get 403, so stop at level 2 and name the step left for the user, such as creating the header secret.

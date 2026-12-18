@@ -101,7 +101,7 @@ Revert this run's edits: packages and lockfile changes, attach settings (`JAVA_T
 |---|---|---|
 | An endpoint, header or temporality set in code | The environment variable is ignored, and swapping SDKs needs a code change | Remove it from code; set the variable |
 | Cumulative metrics, the SDK default | No metrics arrive | `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` |
-| Python without `OTEL_EXPORTER_OTLP_PROTOCOL` | `opentelemetry-distro` defaults to gRPC, which the intake refuses and port 4318 does not speak | `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` |
+| Python, or the Java SDK with autoconfiguration, without `OTEL_EXPORTER_OTLP_PROTOCOL` | `opentelemetry-distro` and `opentelemetry-sdk-extension-autoconfigure` default to gRPC, which the intake refuses and port 4318 does not speak | `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` |
 | `compute_stats=true` on a route through a Collector with the Datadog connector, or with DDOT SDK span metrics | Request counts doubled | Keep `compute_stats=true` on the direct route only, and `OTEL_TRACES_SPAN_METRICS_ENABLED=false` on DDOT SDKs |
 | A DDOT SDK for Java or Node.js where nothing tails the standard output | No application logs: those SDKs export only OpenTelemetry Logs API records | Keep the upstream SDK when the service needs its logging-library logs |
 | `dd-api-key=${DD_API_KEY}` in a Kubernetes `env` value, a Dockerfile `ENV` or a systemd `Environment=` | The key is sent as literal text or empty, so every request gets 403 | Store the whole header string in a secret, as `deployment.md` shows |

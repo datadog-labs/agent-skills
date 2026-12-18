@@ -38,12 +38,12 @@ OTEL_METRICS_EXPORTER=otlp
 OTEL_LOGS_EXPORTER=otlp          # none when logs are out of scope (step 4 of SKILL.md)
 OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
 OTEL_PROPAGATORS=tracecontext,baggage
-# Python only: opentelemetry-distro defaults to grpc
+# Python and the Java SDK with autoconfiguration only: they default to grpc
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```
 
 - `OTEL_RESOURCE_ATTRIBUTES` takes `deployment.environment.name=<env>,service.version=<version>`. Use values the project already defines, such as the version in its manifest or an environment name in its deployment config. Never commit an angle-bracket placeholder as a live value, because it becomes a real tag. When the container already sets `OTEL_RESOURCE_ATTRIBUTES`, merge into it.
-- The Java agent, Node.js and Go SDKs already default to `http/protobuf`. Leave `OTEL_EXPORTER_OTLP_PROTOCOL` out for them: the DDOT SDK for Node.js exports traces as `http/json` only, and a shared protocol variable would conflict with it after a swap.
+- The Java agent, Node.js and Go SDKs already default to `http/protobuf`. The Java SDK with autoconfiguration (`opentelemetry-sdk-extension-autoconfigure`) does not: it defaults to `grpc`, and every export to the intake then fails with `gRPC status code 13`. Leave `OTEL_EXPORTER_OTLP_PROTOCOL` out for the others: the DDOT SDK for Node.js exports traces as `http/json` only, and a shared protocol variable would conflict with it after a swap.
 - To keep a local start quiet without a key or a reachable endpoint, set `OTEL_SDK_DISABLED=true` in that environment only, such as a developer `.env`.
 - Never pass `DD_APP_KEY` to a service: the app needs at most the API key, and an application key can read and change the organization's data.
 

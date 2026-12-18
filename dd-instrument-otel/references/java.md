@@ -53,6 +53,8 @@ public final class OtelSetup {
 }
 ```
 
+Set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` for this path: unlike the Java agent, the autoconfigure module defaults to `grpc`, which the Datadog intake refuses (`Failed to export … Server responded with gRPC status code 13`) and port 4318 does not speak.
+
 `initialize()` reads every `OTEL_*` variable, including `OTEL_RESOURCE_ATTRIBUTES` and `OTEL_SDK_DISABLED`, registers the global instance and adds a shutdown hook. Use no builder option that sets an exporter, endpoint or resource. Application code then gets its tracers and meters from `GlobalOpenTelemetry` or the OpenTelemetry API.
 
 Application logs reach the SDK only through an appender, such as the OTel Logback or Log4j appender (`io.opentelemetry.instrumentation:opentelemetry-logback-appender-1.0` or `opentelemetry-log4j-appender-2.17`), installed with `OpenTelemetryAppender.install(GlobalOpenTelemetry.get())`. Record logs as not configured when the app has none.
