@@ -25,7 +25,7 @@ Before the smoke test, confirm the env-only design held:
    ```
 
    A match in a file this run did not change is earlier setup: report it, and change it only as step 2 of `SKILL.md` allows.
-2. **One loader per service.** Each service has exactly one of: `JAVA_TOOL_OPTIONS` with one `-javaagent`; one `--require` of `@opentelemetry/auto-instrumentations-node/register` or `dd-trace/init`; one of `initialize()` or `import ddtrace.auto`; one of `otelc` or `orchestrion` in the Go build.
+2. **One loader per service.** Each service has exactly one of: `JAVA_TOOL_OPTIONS` with one `-javaagent`; one `--require` of `@opentelemetry/auto-instrumentations-node/register` or `dd-trace/init`; one of `initialize()` or `import ddtrace.auto`; one of `otelc` or `orchestrion` in the Go build; one `CORECLR_PROFILER`, with `DOTNET_STARTUP_HOOKS` set only for the upstream .NET automatic instrumentation.
 
 ## Smoke test
 
@@ -44,13 +44,13 @@ For a web server, run one bounded request and stop the server; never leave it ru
 3. **When the server is ready, request one local route** with the runtime's own HTTP client, because `curl` may be unavailable:
    - Node.js: `node -e "fetch('http://localhost:<port>/').then(r => console.log(r.status))"`
    - Python: `python -c "import urllib.request as u; print(u.urlopen('http://localhost:<port>/').status)"`
-   - Java or Go: `curl -s -o /dev/null -w '%{http_code}\n' http://localhost:<port>/`, or one of the lines above when Node.js or Python is installed.
+   - Java, Go or .NET: `curl -s -o /dev/null -w '%{http_code}\n' http://localhost:<port>/`, or one of the lines above when Node.js or Python is installed.
 4. **Wait about 10 seconds,** because the batch processors send every few seconds and a Python process stopped by `SIGTERM` can skip its final flush. Then stop the server with `kill -TERM <pid>`. For a Compose project, use `docker compose up -d`, the same request, `docker compose logs <service> > otel-smoke.log` and `docker compose down`.
 5. **Delete `otel-smoke.log`** when you are done.
 
 ## Export check
 
-Search the captured output for exporter failures, for example `grep -inE 'export|otlp' otel-smoke.log | grep -iE 'fail|error|40[0-9]|413|refused'`. Every SDK in this skill reports a failed export: Node.js through its diagnostic logger (as `Forbidden` rather than `403`), Python as a logged warning or error, Go on standard error, and the Java agent in its own log.
+Search the captured output for exporter failures, for example `grep -inE 'export|otlp' otel-smoke.log | grep -iE 'fail|error|40[0-9]|413|refused'`. Every SDK in this skill reports a failed export: Node.js through its diagnostic logger (as `Forbidden` rather than `403`), Python as a logged warning or error, Go on standard error, and the Java agent in its own log. The .NET automatic instrumentation and the .NET tracer write theirs to files, under `/var/log/opentelemetry/dotnet` and `/var/log/datadog/dotnet`: for the smoke test, set `OTEL_DOTNET_AUTO_LOGGER=console` on the upstream path, or read the files.
 
 | Symptom | Meaning | Fix |
 |---|---|---|

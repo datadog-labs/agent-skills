@@ -38,12 +38,12 @@ OTEL_METRICS_EXPORTER=otlp
 OTEL_LOGS_EXPORTER=otlp          # none when logs are out of scope (step 4 of SKILL.md)
 OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
 OTEL_PROPAGATORS=tracecontext,baggage
-# Python and the Java SDK with autoconfiguration only: they default to grpc
+# Python, the Java SDK with autoconfiguration and a hand-built .NET SDK only: they default to grpc
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```
 
 - `OTEL_RESOURCE_ATTRIBUTES` takes `deployment.environment.name=<env>,service.version=<version>`. Use values the project already defines, such as the version in its manifest or an environment name in its deployment config. Never commit an angle-bracket placeholder as a live value, because it becomes a real tag. When the container already sets `OTEL_RESOURCE_ATTRIBUTES`, merge into it.
-- The Java agent, the OpenTelemetry Spring Boot starter, Node.js and Go SDKs already default to `http/protobuf`. The Java SDK with autoconfiguration (`opentelemetry-sdk-extension-autoconfigure`) does not: it defaults to `grpc`, and every export to the intake then fails with `gRPC status code 13`. Leave `OTEL_EXPORTER_OTLP_PROTOCOL` out for the others: the DDOT SDK for Node.js exports traces as `http/json` only, and a shared protocol variable would conflict with it after a swap.
+- The Java agent, the OpenTelemetry Spring Boot starter, the .NET automatic instrumentation, Node.js and Go SDKs already default to `http/protobuf`. The Java SDK with autoconfiguration (`opentelemetry-sdk-extension-autoconfigure`) and the OpenTelemetry .NET SDK built in code do not: they default to `grpc`, and every export to the intake then fails with `gRPC status code 13`. Leave `OTEL_EXPORTER_OTLP_PROTOCOL` out for the others: the DDOT SDK for Node.js exports traces as `http/json` only, and a shared protocol variable would conflict with it after a swap.
 - To keep a local start quiet without a key or a reachable endpoint, set `OTEL_SDK_DISABLED=true` in that environment only, such as a developer `.env`.
 - Never pass `DD_APP_KEY` to a service: the app needs at most the API key, and an application key can read and change the organization's data.
 
@@ -104,7 +104,7 @@ DD_AGENT_HOST=<datadog-agent-host>
 |---|---|
 | Direct or OpenTelemetry Collector, Kubernetes | Add `k8s.node.name` from the downward API, as "Kubernetes and Helm" shows. Inside a pod the hostname is the pod name, so without it each pod shows up as a short-lived host. Datadog reads `k8s.node.name` before `host.name`. |
 | Direct or OpenTelemetry Collector, systemd | Add `host.name=%H` to `OTEL_RESOURCE_ATTRIBUTES` in the unit; systemd replaces `%H` with the host name. The Java agent and Node.js detect it by themselves. |
-| Datadog Agent, any environment | Send no host attributes: the Datadog Agent names the host itself, and a different `host.name`, `host.id` or `k8s.node.name` shows up as a second host. Leave `k8s.node.name` out, and turn off the SDK host detectors: `OTEL_JAVA_DISABLED_RESOURCE_PROVIDERS=io.opentelemetry.instrumentation.resources.HostResourceProvider,io.opentelemetry.instrumentation.resources.HostIdResourceProvider` for Java, `OTEL_NODE_RESOURCE_DETECTORS=env,process,serviceinstance` for Node.js. Python and Go add no host attributes by default. |
+| Datadog Agent, any environment | Send no host attributes: the Datadog Agent names the host itself, and a different `host.name`, `host.id` or `k8s.node.name` shows up as a second host. Leave `k8s.node.name` out, and turn off the SDK host detectors: `OTEL_JAVA_DISABLED_RESOURCE_PROVIDERS=io.opentelemetry.instrumentation.resources.HostResourceProvider,io.opentelemetry.instrumentation.resources.HostIdResourceProvider` for Java, `OTEL_NODE_RESOURCE_DETECTORS=env,process,serviceinstance` for Node.js, `OTEL_DOTNET_AUTO_HOST_RESOURCE_DETECTOR_ENABLED=false` for the .NET automatic instrumentation. Python and Go add no host attributes by default. |
 
 ## Docker Compose
 
