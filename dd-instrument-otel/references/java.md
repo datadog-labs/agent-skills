@@ -36,7 +36,7 @@ The jar path is the only Java-agent-specific setting, so the Dockerfile keeps th
 
 ## Spring Boot starter
 
-The OpenTelemetry Spring Boot starter reads the same `OTEL_*` variables. Keep its settings in the deployment's environment, not in `application.properties` or `application.yaml`: a property set there overrides the variable. Remove `otel.exporter.otlp.*` endpoint, header, protocol and temporality properties that the variables now provide, and any code that adds exporter headers. On the Datadog Agent route, set `OTEL_JAVA_DISABLED_RESOURCE_PROVIDERS` as "Host attributes" in [deployment.md](deployment.md) shows.
+The OpenTelemetry Spring Boot starter reads the same `OTEL_*` variables, and defaults to `http/protobuf`, so it needs no `OTEL_EXPORTER_OTLP_PROTOCOL`, unlike the SDK with autoconfiguration. It captures Logback records as OTLP logs by default. Keep its settings in the deployment's environment, not in `application.properties` or `application.yaml`: a property set there overrides the variable. Remove `otel.exporter.otlp.*` endpoint, header, protocol and temporality properties that the variables now provide, and any code that adds exporter headers. On the Datadog Agent route, set `OTEL_JAVA_DISABLED_RESOURCE_PROVIDERS` as "Host attributes" in [deployment.md](deployment.md) shows.
 
 ## SDK with autoconfiguration
 
