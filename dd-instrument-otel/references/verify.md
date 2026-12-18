@@ -55,7 +55,6 @@ Search the captured output for exporter failures, for example `grep -inE 'export
 | Symptom | Meaning | Fix |
 |---|---|---|
 | 403 on every signal | The key does not belong to this site, or the endpoint is another site's | Match `DD_SITE` and the key |
-| 400 or 403 on metrics or logs only, while traces pass | The metrics or logs intake rejects the shared header string | Split it into per-signal header variables, as [deployment.md](deployment.md) shows |
 | 413 | The request is larger than the intake accepts | Lower `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` or `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE` |
 | An error on metrics only, after the header check | Cumulative temporality | Set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` |
 | Connection refused or reset, or an HTTP/2 error, on Python | gRPC sent to an HTTP endpoint | Set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` |
