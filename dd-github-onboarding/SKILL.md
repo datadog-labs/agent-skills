@@ -134,7 +134,7 @@ After the user answered preflight's question with a yes (or a continue):
   > - Let you pick the GitHub org or account, and the repositories, to connect to the Datadog org **<org name>**.
   > - Then I wait in the background for the install to land and check what it unlocked; I never install for you or see any GitHub credential.
 - **Approve option:** `Approve and open the install screen`
-- **Cancel option:** `Don't open it; give me the link` → run `connect` without `--open` and give the user the `url` from its `authorize` progress object.
+- **Cancel option:** `Cancel without opening the browser` → stop; nothing was changed.
 
 Re-running `connect --open` later in this flow is covered by this approval.
 

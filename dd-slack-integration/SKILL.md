@@ -43,11 +43,11 @@ Copy and tick off:
 - [ ] 2. `accounts`: existing account? → stop / add a channel (go to 7) / new workspace
 - [ ] 3. Slack for Government? → yes: point to the UI and stop
 - [ ] 4. Enterprise Grid/Select and org owner? → ask about audit logs
-- [ ] 5. Approval to open the consent screen → `authorize --open` (or the link, headless)
+- [ ] 5. Approval to open the consent screen → `authorize --open` (headless: without `--open`)
 - [ ] 6. `wait` in the background until the account appears
 - [ ] 7. Ask for the channel, then `add-channel` → `listed: true`
 - [ ] 8. `test-notification` → exit 0
-- [ ] 9. (If chosen in 4) approval → `audit-logs --open` (or the link)
+- [ ] 9. (If chosen in 4) approval → `audit-logs --open`
 - [ ] 10. Final report
 
 ## Phase 0: Preflight
@@ -208,7 +208,7 @@ the audit-logs app is installed by the organization owner — see the public doc
   > - Let you pick the Slack workspace and allow Datadog to connect it to the Datadog org **<org name>**.
   > - Then I wait in the background for the connection to land; I never click Allow for you or see any Slack credential.
 - **Approve option:** `Approve and open the consent screen`
-- **Cancel option:** `Don't open it; give me the link` → run the headless path below (no `--open`) and give the user the URL.
+- **Cancel option:** `Cancel without opening the browser` → stop; nothing was changed.
 
 Re-running this step for a fresh URL (expired `state`, timed-out `wait`) is covered by this approval.
 
@@ -339,7 +339,7 @@ owner, and they chose to enable audit logs, then after the channel setup ask wit
   > - Ask you, as the Slack organization owner, to allow Datadog to read your org's audit logs (`auditlogs:read`).
   > - Then I report audit logs as requested; I cannot check from here that the grant landed.
 - **Approve option:** `Approve and open the audit-logs screen`
-- **Cancel option:** `Don't open it; give me the link` → run the command without `--open` and give the user the printed URL.
+- **Cancel option:** `Cancel without opening the browser` → stop; nothing was changed.
 
 On approval, run:
 

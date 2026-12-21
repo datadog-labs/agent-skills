@@ -105,8 +105,7 @@ Ask every question with `AskUserQuestion`, never as a line of chat. Keep this ch
      > - Show whether your contract already has a periodic cost export (you may need to sign in).
      > - Change nothing; I only ask you what the tab shows.
    - **Approve option:** `Approve and open the Periodic export page`
-   - **Cancel option:** `Don't open it; give me the link` → give the user
-     `https://console.nebius.com/<TENANT_ID>/billing/export/periodic` to open themselves, and go on to step 3.
+   - **Cancel option:** `Cancel without opening the browser` → stop; nothing was changed.
 
    On approval, run:
 

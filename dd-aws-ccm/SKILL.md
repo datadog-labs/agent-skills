@@ -165,7 +165,7 @@ python3 -I -B <skill>/scripts/aws_ccm.py existing-config --site <site> \
 Run `aws-setup.sh` directly (not through `aws_ccm.py`): it may open a browser sign-in the user needs
 to see. It opens one only when no credentials verify, so first run
 `aws sts get-caller-identity --query Account --output text` (with `--profile <NAME>` if the user named
-one). If it prints the account, run the script without asking. Otherwise **ask for approval** once:
+one). Pass the same `--profile <NAME>` to `aws-setup.sh`. If it prints the account, run the script without asking. Otherwise **ask for approval** once:
 
 - **Title:** `Approve AWS sign-in in your browser`
 - **Question:** *May I open the AWS sign-in page in your browser? It will: open the `aws login` page,

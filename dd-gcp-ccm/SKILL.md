@@ -255,7 +255,8 @@ browser. **Ask for approval** first (also when `run_gcp_setup` sends you here, o
 - **Title:** `Approve Google sign-in in your browser`
 - **Question:** *May I check your Google sign-in and the BigQuery API for `<export_project>`? It may open
   in your browser: - the Google sign-in, if gcloud is not signed in; - the BigQuery API page, where you
-  click **Enable**, if the API is off. It then waits for both; nothing in your projects changes.*
+  click **Enable**, if the API is off. It then enables the BigQuery Data Transfer API and creates its service agent if they are missing,
+  which changes the project's configuration.*
 - **Approve option:** `Approve and open what is needed` - **Cancel option:**
   `Cancel without opening the browser` (stop here; nothing was changed).
 
@@ -286,8 +287,7 @@ python3 -I -B <skill>/scripts/gcp_ccm.py billing-accounts
   `Approve opening the billing account page in your browser`, question *May I open Google Cloud's
   Create billing account page in your browser? It will: open the page where you create a billing
   account and link `<export_project>` to it; then wait for the new account to appear.* Options
-  `Approve and open the billing page` (run `billing-accounts --create`) / `Don't open it; give me the
-  link` (give `create_page`, run `billing-accounts --create --no-browser`).
+  `Approve and open the billing page` (run `billing-accounts --create`) / `Cancel without opening the browser` (stop; nothing was changed).
   If `created: true`, ask which one as above. If `created: false`, **ask**: **I created it** (run
   `billing-accounts` again), or **My organization already has one I can't see** (free text, the ID).
 - **An `error`** - let the user type the ID from https://console.cloud.google.com/billing.
@@ -344,8 +344,7 @@ Then **ask for approval** to open the page:
   browser? It will: open the page where you turn on Detailed usage cost as above; then ask you
   whether it is on - the agent reads nothing from the page.*
 - **Approve option:** `Approve and open the billing export page` (rerun the same `billing-export`
-  command with `--open`) - **Cancel option:** `Don't open it; give me the link` (the link is in step 1;
-  open nothing).
+  command with `--open`) - **Cancel option:** `Cancel without opening the browser` (stop; nothing was changed).
 
 Then **ask** before continuing: **Detailed usage cost is enabled** or **It already exports to another
 dataset** (free text, `<project>.<dataset>`).

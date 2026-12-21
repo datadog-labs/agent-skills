@@ -297,7 +297,7 @@ anyway. (`--json` gives `org`, `status` and `verdict`.)
   > - Ask you, signed in to GitHub as **<LOGIN>**, to let Datadog read Copilot usage metrics for the orgs you own.
   > - Then I wait in the background for the account to appear and check that metrics arrive; I never authorize for you or see any GitHub credential.
 - **Approve option:** `Approve and open the Authorize screen`
-- **Cancel option:** `Don't open it; give me the link` → run it without `--open` (Phase 0's **Browser**) and give the user the URL.
+- **Cancel option:** `Cancel without opening the browser` → stop; nothing was changed.
 
 Re-running `authorize --open` for a fresh URL later in this flow is covered by this approval.
 
