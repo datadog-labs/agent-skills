@@ -7,7 +7,7 @@ metadata:
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,gcp,cost,ccm,cloud-cost-management,bigquery,billing,terraform,cloud
   alwaysApply: "false"
-  tools: gcloud, python3
+  tools: gcloud, python3, pup
 ---
 
 # Datadog Cloud Cost Management for GCP
@@ -21,7 +21,7 @@ requires an existing Datadog GCP integration.
 
 ## Running another skill
 
-Some steps below hand off to another skill (for example `dd-account-setup`). If that skill is installed, run it. If it is not, download it and read it locally:
+Some steps below hand off to another skill (for example `dd-gcp-integration`). If that skill is installed, run it. If it is not, download it and read it locally:
 
 ```bash
 SKILL='<skill-name>'
@@ -64,8 +64,11 @@ use an existing billing export dataset (scripted mode's question 2, terraform mo
 - The scripts make every Datadog call, Google lookup and Terraform run. Do not call the Datadog or
   Google APIs, write HCL, or run `terraform`, `gcloud`, `bq` or extra `curl` checks yourself.
 - After preflight, pass its `site` as `--site <site>` to every later subcommand.
-- If the user's keys are in a `.env` file elsewhere, pass `--env-file <path>` to every subcommand.
-  Never read or copy keys between files, and never ask for a key in chat.
+- Datadog is reached through the user's pup session: the script gets a fresh token from pup on
+  every run, so no Datadog API or application key is created or needed. Only on a Datadog for
+  Government site (see Phase 0), if the user's keys are in a `.env` file elsewhere, pass
+  `--env-file <path>` to every subcommand. Never read or copy keys between files, and never ask
+  for a key in chat.
 
 ## Pick the mode
 
@@ -74,7 +77,7 @@ Pick the mode from the working directory, silently:
 1. **If the working directory is not a Terraform project** (no `*.tf` files, no `.terraform/`, no
    `terraform.tfstate` at the root), use **scripted** without asking the user. One `setup` call
    runs the whole flow - account lookup, billing account, dataset, bucket, the predefined role
-   grants, the registration - through the signed-in gcloud account and the Datadog key pair: no
+   grants, the registration - through the signed-in gcloud account and the pup session: no
    Terraform files, no Terraform CLI, no local state.
 2. **If the working directory is a Terraform project**, ask one `AskUserQuestion`:
    - **Scripted (recommended)** - the bucket, bindings and cost config are made directly; no new
@@ -98,22 +101,33 @@ whose owner asks to keep Terraform out of the CCM setup, run scripted and write 
 python3 -I -B <skill>/scripts/gcp_ccm.py preflight [--mode scripted|terraform]
 ```
 
-It checks the Datadog keys and gcloud, and `next` says what to do. In **terraform mode** it also
+It checks the Datadog site, the pup session and gcloud, and `next` says what to do. In **terraform mode** it also
 needs a Terraform binary; scripted mode runs without one. If `binary` is `"ask"`, both Terraform
 and OpenTofu are installed: ask which one, and pass `--binary terraform` or `--binary tofu` to
 `plan` and `apply`.
 
 | `next` | What to do |
 |---|---|
-| `continue` | The keys work for `site`. Continue with scripted mode's questions, or terraform mode's Phase 1 |
-| `provision_keys` | No usable pair, and pup is installed. If no pair was found and the user has one in another `.env` file, rerun preflight with `--env-file <path>`. Otherwise, without asking, run the **dd-account-setup** skill from `provision.run_from` with `provision.flags`. If `provision.shadowed_by` lists `env_file`, drop `--env-file` from later commands; if it lists `environment`, ask the user to unset their exported `DD_API_KEY` / `DD_APP_KEY`. Then rerun preflight |
-| `need_keys_or_pup` | No pair and no pup. **Ask** which the user prefers: **Install pup** (https://github.com/DataDog/pup), after which `dd-account-setup` creates the keys, or **Use my own keys**: they create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (in their editor, or `read -rs k && printf 'DD_API_KEY=%s\n' "$k" >> .env.local && chmod 600 .env.local` in their own terminal, once per key). Then rerun preflight |
-| `provide_keys_gov` | No pair, on a government site (`government_site: true`). `dd-account-setup` does not provision keys for government sites, so **ask** the user to create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (as in `need_keys_or_pup`). Never send a government site to `dd-account-setup`. Then rerun preflight |
-| `ask_site` | The site is unknown (no `DD_SITE` and no pup session). **Ask** which Datadog site the account is on, then rerun with `--site <site>` |
-| `api_key_invalid_or_wrong_site` | The API key is invalid or from another region, and pup cannot replace it (pup is not installed, or the site is a government site). **Ask** which site the account is on and rerun with `--site <site>`; if the site was right, have the user create a new pair at `api_key_url` / `app_key_url` and add it as in `need_keys_or_pup` |
-| `app_key_invalid_or_wrong_site` | The app key is wrong, from another org, or from another region, and pup cannot replace it. Have the user create one at `app_key_url` (in the same org as the API key) and add it as in `need_keys_or_pup` |
+| `continue` | Pup's session works for `site` (`auth: "pup"`), or on a government site the keys do (`auth: "keys"`). Continue with scripted mode's questions, or terraform mode's Phase 1 |
+| `install_pup` | Pup is missing or older than v2. **Ask** before installing or upgrading it, with one of: `brew tap datadog-labs/pack && brew install datadog-labs/pack/pup` (macOS or Linux with Homebrew), `curl -fsSL https://raw.githubusercontent.com/DataDog/pup/main/install.sh \| sh`, or `npm install -g @datadog/pup` (see https://github.com/DataDog/pup). Then rerun preflight |
+| `pup_login` | Pup is not signed in, or Datadog refused its session. Run `login_command` (`DD_SITE=<site> pup auth login`): it opens a browser. Then rerun preflight. Do not ask the user to create or export Datadog API or application keys: pup's session is enough |
+| `pup_wrong_site` | Pup is signed in to `pup_site`, not `wanted_site`. **Ask** which site the account is on: for `wanted_site`, run `login_command` (it opens a browser); for `pup_site`, rerun with `--site <pup_site>`. Then rerun preflight |
+| `pup_scopes_missing` | Pup's session lacks `missing_scopes`. Run `login_command` (`pup auth login --extra-scopes ...`; it opens a browser), then rerun preflight |
+| `provide_keys_gov` | Government site (`government_site: true`) with no key pair: pup does not cover these sites, so **ask** the user to create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (in their editor, or `read -rs k && printf 'DD_API_KEY=%s\n' "$k" >> .env.local && chmod 600 .env.local` in their own terminal, once per key). If they already have the pair in another `.env` file, rerun preflight with `--env-file <path>`. Then rerun preflight |
+| `ask_site` | The site is unknown (no `--site`, no `DD_SITE` and no signed-in pup session). **Ask** which Datadog site the account is on, then rerun with `--site <site>` |
+| `api_key_invalid_or_wrong_site` | Government site only: the API key is invalid or from another site. **Ask** which site the account is on and rerun with `--site <site>`; if the site was right, have the user create a new pair at `api_key_url` / `app_key_url` and add it as in `provide_keys_gov` |
+| `app_key_invalid_or_wrong_site` | Government site only: the app key is wrong, from another org, or from another site. Have the user create one at `app_key_url` (in the same org as the API key) and add it as in `provide_keys_gov` |
 | `site_not_datadog` | The site is not a Datadog site, and no key was sent. **Ask** which site the account is on |
 | `install_terraform` | Neither binary is installed. **Terraform mode only** - scripted mode does not need one, so with `--mode scripted` this never appears and preflight just reports `binary: null`. In terraform mode: https://developer.hashicorp.com/terraform/install |
+
+**Pup.** On commercial sites pup (v2 or later, signed in with `pup auth login`) is the only Datadog
+credential: preflight reports it as `auth: "pup"`, and every later subcommand - and Terraform's
+Datadog provider in terraform mode - authenticates through the same session.
+
+**Datadog for Government** (`ddog-gov.com`, `us2.ddog-gov.com`; `government_site: true`) is the
+exception: pup does not cover it, so the script and Terraform use a `DD_API_KEY` / `DD_APP_KEY` pair
+the user creates (`provide_keys_gov`), read from the environment, `--env-file`, or a git-ignored
+`.env.local` / `.env` (`auth: "keys"`). Never send a government site to `dd-account-setup`.
 
 **The gcloud CLI is required** (`gcloud: false`). If it is missing, **ask** whether to install it now -
 https://cloud.google.com/sdk/docs/install (on macOS, `brew install --cask google-cloud-sdk`). If the
