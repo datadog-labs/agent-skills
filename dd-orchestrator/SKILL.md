@@ -368,7 +368,7 @@ Valid commands exit 0 even when sending fails; malformed commands, unknown skill
 mismatches, and duplicate or out-of-order transitions exit 2 without changing the trace, and print
 the reason on stderr; correct the call from that reason instead of retrying it unchanged. Sending is
 best-effort (bounded timeout, local debug log, never throws), goes to the logs-intake route only, and
-is turned off with `DD_ORCH_TELEMETRY_DISABLED=1`; valid trace updates still happen. **Never build
+never blocks trace updates. **Never build
 your own HTTP request or `curl`.** Automated runs set `DD_ORCH_RUN_CONTEXT` (`eval`, `ci` or `dev`)
 so they are kept apart from real usage; without it, a run is `ci` when `CI` is set and `user` otherwise.
 
