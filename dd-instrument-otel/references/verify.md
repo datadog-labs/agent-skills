@@ -25,7 +25,7 @@ Before the smoke test, confirm the env-only design held:
    ```
 
    A match in a file this run did not change is earlier setup: report it, and change it only as step 2 of `SKILL.md` allows.
-2. **One loader per service.** Each service has exactly one of: `JAVA_TOOL_OPTIONS` with one `-javaagent`; one `--require` of `@opentelemetry/auto-instrumentations-node/register` or `dd-trace/init`; one of `initialize()` or `import ddtrace.auto`; one of `otelc` or `orchestrion` in the Go build; one `CORECLR_PROFILER`, with `DOTNET_STARTUP_HOOKS` set only for the upstream .NET automatic instrumentation.
+2. **One loader per service.** Each service has exactly one of: `JAVA_TOOL_OPTIONS` with one `-javaagent`; one `--require` of `@opentelemetry/auto-instrumentations-node/register` or `dd-trace/init`; one of `initialize()` or `import ddtrace.auto`; for Go, one of `otelc` or `orchestrion` in the build, or one traditional `setupOTel` bootstrap, upstream or DDOT (`ddotel.NewTracerProvider`), in builds without them; one `CORECLR_PROFILER`, with `DOTNET_STARTUP_HOOKS` set only for the upstream .NET automatic instrumentation.
 
 ## Smoke test
 
