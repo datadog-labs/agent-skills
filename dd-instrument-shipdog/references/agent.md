@@ -24,7 +24,7 @@ In every case below, keep the project's Agent host and port, and set everything 
 
 ## Cases
 
-In cases 2 and 3, the report's first line is the case's `Set up, not verified: …` line, word for word with the Agent's host and port filled in. Put any other reason, such as no Docker here, after it.
+In cases 2 and 3, the report's first line is the case's `Set up, not verified: …` line, with the Agent's real host and port. Put any other reason, such as no Docker here, after it.
 
 1. **Agent answers and is ready:** configure the app, then run and verify as usual (steps 3 and 4). No app logs means the Agent's log collection is off; report it as a follow-up.
 2. **Agent answers but is too old or lacks those endpoints:** configure the app anyway. If the repo defines the Agent, fix it there (case 3). Skip verification: a logpoint can't reach the app without Remote Configuration. Lead the report with `Set up, not verified: the Agent at <host>:<port> <is version X / has no Remote Configuration endpoint>.` and give the exact Agent change from the table, plus a restart. For no `/v0.7/config`, that's `DD_REMOTE_CONFIGURATION_ENABLED=true` (or `remote_configuration.enabled: true`) and an API key with the Remote Configuration capability.

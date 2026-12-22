@@ -12,9 +12,6 @@ the service's spans before reporting no spans.
 Authentication: `pup api` with the user's session when pup is signed in,
 otherwise `DD_API_KEY` + `DD_APP_KEY` against `api.<DD_SITE>`.
 
-Search covers every span for the last 15 minutes but only indexed spans beyond that, so
-without `--from` it checks the last 15 minutes and falls back to a day of indexed spans.
-
 Exit codes: 0 tagged, 2 spans arrive but lack Git metadata, 3 no spans in the
 window, 1 error. `--wait` polls until tagged or the timeout passes.
 """
@@ -173,11 +170,17 @@ def describe(r):
     return f"Not tagged: {where} spans arrive without {' and '.join(missing)}."
 
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse exits 2 by default, which here means untagged.
+        self.exit(1, f"error: {message}\n")
+
+
 def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--service", required=True)
     p.add_argument("--env")
-    p.add_argument("--from", dest="window", help="search window start (default: now-15m, then indexed spans for now-1d)")
+    p.add_argument("--from", dest="window", help="search window start (default: now-15m, then a day of indexed spans, since only indexed spans are searchable past 15 minutes)")
     p.add_argument("--site", default=os.environ.get("DD_SITE"), help="for the API-key fallback")
     p.add_argument("--pup", default="pup")
     p.add_argument("--wait", type=int, default=0, metavar="SECONDS", help="poll until tagged")

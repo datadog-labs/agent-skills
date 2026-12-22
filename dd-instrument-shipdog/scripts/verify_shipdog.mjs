@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const EXIT = { verified: 0, usage: 1, not_reporting: 2, org_mismatch: 3, blocked: 4, no_snapshot: 5, error: 6, oauth_required: 7 };
+export const EXIT = { verified: 0, usage: 1, not_reporting: 2, org_mismatch: 3, blocked: 4, no_snapshot: 5, error: 6, oauth_required: 7, untagged: 8 };
 const ENV_FILES = ['.env.local', '.env.development.local', '.env.development', '.env'];
 const SNAPSHOT_WAIT_S = 180;
 const APP_LOG_WAIT_S = 60;
@@ -13,6 +13,7 @@ const SPAN_WAIT_S = 180;
 // Finish inside the 10-minute timeout SKILL.md tells agents to give this command.
 const RUN_BUDGET_S = 540;
 const DISCOVER_TRIES = 4;
+const HTTP_TIMEOUT_MS = 60_000;
 // Logpoint creation has a 60s server deadline, so MCP calls need more than that.
 const MCP_TIMEOUT_MS = 90_000;
 export const clock = { sleep: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
@@ -23,6 +24,17 @@ export class VerifyError extends Error {
     this.code = code;
     this.status = status;
   }
+}
+
+function validateSpanSince(since) {
+  const time = Date.parse(since);
+  const date = since.slice(0, 10);
+  // Date.parse can roll invalid calendar dates into the next month.
+  if (!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(since) ||
+      !Number.isFinite(time) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
+    throw new VerifyError(EXIT.usage, '--since needs an ISO-8601 timestamp with a time zone (e.g. 2026-01-01T12:00:00Z)');
+  }
+  if (time > clock.now()) throw new VerifyError(EXIT.usage, '--since must not be in the future');
 }
 
 export function parseArgs(argv) {
@@ -41,7 +53,11 @@ export function parseArgs(argv) {
       out[key] = value;
     }
   }
-  if (!['verify', 'marker'].includes(out.command)) throw new VerifyError(EXIT.usage, `unknown command: ${out.command}`);
+  if (!['verify', 'marker', 'traces'].includes(out.command)) throw new VerifyError(EXIT.usage, `unknown command: ${out.command}`);
+  if (out.command === 'traces') {
+    if (!out.service || !out.env) throw new VerifyError(EXIT.usage, '--service and --env are required');
+    if (out.since !== undefined) validateSpanSince(out.since);
+  }
   if (out.command === 'verify') {
     if (!out.service || !out.file) throw new VerifyError(EXIT.usage, '--service and --file are required');
     if (!out.line === !out.method) throw new VerifyError(EXIT.usage, 'pass exactly one of --line or --method');
@@ -118,7 +134,7 @@ export function classifyToolError(text) {
     return new VerifyError(EXIT.oauth_required, 'Live Debugger refuses application key logins for this org: verify with the Datadog MCP tools (OAuth sign-in) or DD_ACCESS_TOKEN.');
   }
   // A named permission such as mcp_write must not be mistaken for a disabled org setting.
-  if (/\b(?:missing permissions?|lacks (?:mcp(?:read|write)|required) permissions?)\b/i.test(text)) {
+  if (/\b(?:missing permissions?|lacks (?:mcp_?(?:read|write)|required) permissions?)\b/i.test(text)) {
     return new VerifyError(EXIT.blocked, text.slice(0, 400));
   }
   for (const [re, reason] of BLOCKERS) if (re.test(text)) return new VerifyError(EXIT.blocked, reason);
@@ -141,11 +157,15 @@ export function pickEnvironment(discover, wanted) {
 
 const retryable = (e) => e instanceof VerifyError && (e.status === 429 || e.status >= 500);
 
-async function poll(seconds, query, creds) {
+async function poll(seconds, query, creds, deadline = Infinity) {
   for (let i = 0; i < Math.ceil(seconds / 5); i++) {
-    await clock.sleep(i ? 5_000 : 3_000);
+    const delayMs = i ? 5_000 : 3_000;
+    if (delayMs >= deadline - clock.now()) break;
+    await clock.sleep(delayMs);
+    const remainingMs = deadline - clock.now();
+    if (remainingMs <= 0) break;
     try {
-      const hits = await searchLogs(creds, query);
+      const hits = await searchLogs(creds, query, Math.min(HTTP_TIMEOUT_MS, remainingMs));
       if (hits.length) return hits[0];
     } catch (e) {
       if (!retryable(e)) throw e;
@@ -154,7 +174,7 @@ async function poll(seconds, query, creds) {
   return null;
 }
 
-async function http(url, init, what, timeoutMs = 60_000) {
+async function http(url, init, what, timeoutMs = HTTP_TIMEOUT_MS) {
   let res;
   try {
     res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
@@ -176,39 +196,47 @@ async function http(url, init, what, timeoutMs = 60_000) {
   return { body, headers: res.headers };
 }
 
-async function searchLogs(creds, query, from = 'now-15m') {
+async function searchLogs(creds, query, timeoutMs) {
   const { body } = await http(`https://api.${creds.site}/api/v2/logs/events/search`, {
     method: 'POST',
     headers: { ...creds.auth, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ filter: { query, from, to: 'now' }, page: { limit: 3 } }),
-  }, 'searching logs');
+    body: JSON.stringify({ filter: { query, from: 'now-15m', to: 'now' }, page: { limit: 3 } }),
+  }, 'searching logs', timeoutMs);
   return JSON.parse(body).data || [];
 }
 
-async function searchSpans(creds, query) {
+async function searchSpans(creds, query, from, timeoutMs) {
   const { body } = await http(`https://api.${creds.site}/api/v2/spans/events/search`, {
     method: 'POST',
     headers: { ...creds.auth, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ data: { type: 'search_request', attributes: { filter: { query, from: 'now-15m', to: 'now' }, page: { limit: 1 } } } }),
-  }, 'searching spans');
+    body: JSON.stringify({ data: { type: 'search_request', attributes: { filter: { query, from: from ?? 'now-15m', to: 'now' }, page: { limit: 1 } } } }),
+  }, 'searching spans', timeoutMs);
   return JSON.parse(body).data || [];
 }
 
 // Snapshots can carry git tags that spans lack, so spans are checked on their own.
 // No `@_top_level:1`: agentless spans don't carry it.
 // Spans become searchable a while after they're sent, so keep looking before calling them missing.
-async function spanGit(creds, service, env, commit, deadline) {
+async function spanGit(creds, service, env, commit, deadline, since) {
   const base = `service:"${service}" env:"${env}"`, sha = commit || '*';
+  const native = `(git.commit.sha:${sha} OR @git.commit.sha:${sha}) (git.repository_url:* OR @git.repository_url:*)`;
+  const otel = `@vcs.ref.head.revision:${sha} @vcs.repository.url.full:*`;
+  const requestBudget = () => Math.min(HTTP_TIMEOUT_MS, deadline - clock.now());
   let last = 'unknown';
   for (let i = 0; i < Math.ceil(SPAN_WAIT_S / 15); i++) {
     if (i) {
-      if (clock.now() + 15_000 > deadline) break;
+      if (clock.now() + 15_000 >= deadline) break;
       await clock.sleep(15_000);
     }
+    const taggedBudget = requestBudget();
+    if (taggedBudget <= 0) break;
     try {
-      if ((await searchSpans(creds, `${base} (git.commit.sha:${sha} OR @git.commit.sha:${sha}) (git.repository_url:* OR @git.repository_url:*)`)).length) return 'tagged';
-      last = (await searchSpans(creds, base)).length ? 'untagged' : 'no_spans';
+      if ((await searchSpans(creds, `${base} ((${native}) OR (${otel}))`, since, taggedBudget)).length) return 'tagged';
+      const fallbackBudget = requestBudget();
+      if (fallbackBudget <= 0) break;
+      last = (await searchSpans(creds, base, since, fallbackBudget)).length ? 'untagged' : 'no_spans';
     } catch (e) {
+      if (clock.now() >= deadline) break;
       if (!retryable(e)) return 'unknown';
     }
   }
@@ -280,13 +308,15 @@ export function disable() {
   return cleanup || Promise.resolve();
 }
 
-async function checkOrg(creds, waitSeconds, service) {
+async function checkOrg(creds, waitSeconds, service, needsLogs = true) {
   const marker = await sendMarker(creds, service);
   let found;
   try {
     found = await poll(waitSeconds, `"${marker}"`, creds);
   } catch (e) {
     if (e.status !== 403) throw e;
+    // Datadog refuses a key pair from two orgs, so a pair refused only log search lacks a logs permission; traces don't need one.
+    if (!needsLogs && creds.auth['DD-APPLICATION-KEY']) return { org: await orgName(creds), searchable: false };
     throw new VerifyError(EXIT.org_mismatch, `Log search refused the verifying credentials (HTTP 403): the application key isn't from the org of the API key in ${creds.keySource}, or it can't read logs.`);
   }
   if (found) return { org: await orgName(creds), searchable: true };
@@ -356,6 +386,25 @@ export function tagFacts(tags = []) {
   };
 }
 
+// Where Live Debugger can't run (Vercel Functions), traces tagged with the commit are the proof instead of a snapshot.
+async function traces(opts, creds, org, deadline) {
+  const spans = await spanGit(creds, opts.service, opts.env, opts.commit, deadline, opts.since);
+  const logDeadline = Math.min(deadline, clock.now() + APP_LOG_WAIT_S * 1000);
+  const appLog = await poll(APP_LOG_WAIT_S, `service:"${opts.service}" -source:(dd_debugger OR shipdog-verify)`, creds, logDeadline).catch(() => null);
+  const logs = appLog ? 'seen' : 'none';
+  log('traces', { span_git: spans, logs });
+  if (spans === 'tagged') {
+    console.log(`SHIPDOG_VERIFY status=traced service=${opts.service} env=${opts.env} org="${org}" commit=${opts.commit || '*'} logs=${logs} span_git=tagged`);
+    return EXIT.verified;
+  }
+  if (spans === 'untagged') throw new VerifyError(EXIT.untagged, `spans from ${opts.service} in env ${opts.env} arrived without ${opts.commit ? `commit ${opts.commit}` : 'a commit'} and repository URL: fix DD_GIT_COMMIT_SHA and DD_GIT_REPOSITORY_URL and rerun`);
+  if (spans === 'no_spans') {
+    const window = opts.since ? `since ${opts.since}` : 'in the last 15 minutes';
+    throw new VerifyError(EXIT.not_reporting, `no spans from ${opts.service} in env ${opts.env} ${window}: send it requests and recheck DD_SERVICE, DD_ENV, the key and the site`);
+  }
+  throw new VerifyError(EXIT.error, "these credentials can't search spans");
+}
+
 export async function main(argv = process.argv.slice(2), env = process.env, cwd = process.cwd()) {
   const deadline = clock.now() + RUN_BUDGET_S * 1000;
   let opts = {};
@@ -369,8 +418,9 @@ export async function main(argv = process.argv.slice(2), env = process.env, cwd 
       return EXIT.verified;
     }
     if (!creds.auth) throw new VerifyError(EXIT.usage, 'set DD_ACCESS_TOKEN, or DD_APP_KEY with DD_API_KEY, to verify');
-    const { org, searchable } = await checkOrg(creds, opts.orgWait, opts.service);
+    const { org, searchable } = await checkOrg(creds, opts.orgWait, opts.service, opts.command !== 'traces');
     log('org', { status: 'match', org, logs_searchable: searchable });
+    if (opts.command === 'traces') return await traces(opts, creds, org, deadline);
     const r = await verify(opts, creds, searchable);
     log('snapshot', { event_id: r.event, message: r.message.slice(0, 160), ...r.tags });
     // Snapshots and the org-check marker are logs too, so app logs are everything else from the service.
