@@ -131,6 +131,8 @@ resource "datadog_gcp_uc_config" "gcp_uc_config" {
 
 Emitted only when the Terraform directory has no `required_providers` block: Terraform allows one per
 module, so for a project that has one, render names any missing entry for the agent to add instead.
+The Datadog provider needs 4.31.0 or later, the first release that authenticates through pup; on a
+commercial site render also flags a project pin or lock file below it.
 
 ```hcl
 terraform {
@@ -139,7 +141,8 @@ terraform {
       source = "hashicorp/google"
     }
     datadog = {
-      source = "DataDog/datadog"
+      source  = "DataDog/datadog"
+      version = ">= 4.31.0"
     }
   }
 }
@@ -159,8 +162,10 @@ provider "google" {
 ## Section datadog: Datadog provider
 
 Emitted only when the directory has no `datadog` provider. The provider does not read `DD_SITE`, so
-`api_url` names the site; without it the provider defaults to US1. The keys stay out of the block: the
-provider reads `DD_API_KEY` / `DD_APP_KEY` from the environment `plan` and `apply` run Terraform in.
+`api_url` names the site; without it the provider defaults to US1. Credentials stay out of the block:
+on a commercial site the provider authenticates through the user's pup session (`plan` and `apply` set
+`DD_USE_PUP=true` and `DD_ORG_UUID` and remove any Datadog key variables from Terraform's environment);
+on a Datadog for Government site it reads the user's `DD_API_KEY` / `DD_APP_KEY` from that environment.
 
 ```hcl
 provider "datadog" {

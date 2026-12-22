@@ -29,7 +29,7 @@ The IAM policy is attached to the existing Datadog integration role.
 
 ## Running another skill
 
-Some steps below hand off to another skill (for example `dd-account-setup`). If that skill is installed, run it. If it is not, download it and read it locally:
+Some steps below hand off to another skill (for example `dd-aws-integration`). If that skill is installed, run it. If it is not, download it and read it locally:
 
 ```bash
 SKILL='<skill-name>'
@@ -69,13 +69,13 @@ to reuse one, tell them a new one is created and theirs is left as it is.
   and follows that command's `next` states. Running a chain of per-phase subcommands
   (`accounts` → `existing-config` → `bucket-name` → `create-stack` → ...) instead of `setup` is a
   named anti-pattern: those subcommands are recovery and reference paths, not the flow. The only
-  calls before `setup` are `preflight` (when the keys are not yet known to work) and `accounts`
+  calls before `setup` are `preflight` (when the Datadog sign-in is not yet known to work) and `accounts`
   (read-only, to populate the account question's options).
 - The script makes every Datadog call, AWS lookup and Terraform run. Do not call the Datadog API,
   write HCL, or run `terraform` or extra `curl` checks yourself.
 - After preflight, pass its `site` as `--site <site>` to every later subcommand.
-- If the user's keys are in a `.env` file elsewhere, pass `--env-file <path>` to every subcommand.
-  Never read or copy keys between files, and never ask for a key in chat.
+- Government sites only: if the user's keys are in a `.env` file elsewhere, pass `--env-file <path>`
+  to every subcommand. Never read or copy keys between files, and never ask for a key in chat.
 
 ## Phase 0: Preflight
 
@@ -83,23 +83,42 @@ to reuse one, tell them a new one is created and theirs is left as it is.
 python3 -I -B <skill>/scripts/aws_ccm.py preflight
 ```
 
-It checks the Datadog keys, and `next` says what to do. Terraform (or OpenTofu) is only needed
+It checks Datadog access, and `next` says what to do. Terraform (or OpenTofu) is only needed
 for terraform mode (`render`, `plan`, `apply`); `preflight` never stops on a missing binary, and
 the quickstart does not need one. If `binary` is `"ask"`, both Terraform and OpenTofu are
 installed: ask which one, and pass `--binary terraform` or `--binary tofu` to `plan` and
 `apply`. If `binary` is `null`, neither is installed: terraform mode is unavailable until the
 user installs one, but the quickstart is unaffected.
 
+**Pup.** On commercial sites the script authenticates to Datadog through the user's Pup session
+(v2 or later): it takes a fresh token from Pup on every run, and Terraform's Datadog provider signs
+in through Pup too. The session needs the `cloud_cost_management_read`, `cloud_cost_management_write`,
+`integrations_read` and `manage_integrations` permissions. Do not ask the user to create or export
+Datadog API or application keys on a commercial site: Pup's session is enough.
+
 | `next` | What to do |
 |---|---|
-| `continue` | The keys work for `site`. Go to Phase 1 |
-| `provision_keys` | No usable pair, and pup is installed. If no pair was found and the user has one in another `.env` file, rerun preflight with `--env-file <path>`. Otherwise, without asking, run the **dd-account-setup** skill from `provision.run_from` with `provision.flags`. If `provision.shadowed_by` lists `env_file`, drop `--env-file` from later commands; if it lists `environment`, ask the user to unset their exported `DD_API_KEY` / `DD_APP_KEY`. Then rerun preflight |
-| `need_keys_or_pup` | No pair and no pup. **Ask** which the user prefers: **Install pup** (https://github.com/DataDog/pup), after which `dd-account-setup` creates the keys, or **Use my own keys**: they create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (in their editor, or `read -rs k && printf 'DD_API_KEY=%s\n' "$k" >> .env.local && chmod 600 .env.local` in their own terminal, once per key). Then rerun preflight |
-| `provide_keys_gov` | No pair, on a government site (`government_site: true`). `dd-account-setup` does not provision keys for government sites, so **ask** the user to create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (as in `need_keys_or_pup`). Never send a government site to `dd-account-setup`. Then rerun preflight |
-| `ask_site` | The site is unknown (no `DD_SITE` and no pup session). **Ask** which Datadog site the account is on, then rerun with `--site <site>` |
-| `api_key_invalid_or_wrong_site` | The API key is invalid or from another region, and pup cannot replace it (pup is not installed, or the site is a government site). **Ask** which site the account is on and rerun with `--site <site>`; if the site was right, have the user create a new pair at `api_key_url` / `app_key_url` and add it as in `need_keys_or_pup` |
-| `app_key_invalid_or_wrong_site` | The app key is wrong, from another org, or from another region, and pup cannot replace it. Have the user create one at `app_key_url` (in the same org as the API key) and add it as in `need_keys_or_pup` |
-| `site_not_datadog` | The site is not a Datadog site, and no key was sent. **Ask** which site the account is on |
+| `continue` | Datadog access works for `site` (`auth` is `pup`, or `keys` on a government site). Go to Phase 1 |
+| `install_pup` | Pup is missing or older than v2. **Ask** before installing or upgrading it, with one of: `brew tap datadog-labs/pack && brew install datadog-labs/pack/pup` (macOS or Linux with Homebrew), `curl -fsSL https://raw.githubusercontent.com/DataDog/pup/main/install.sh \| sh`, or `npm install -g @datadog/pup` (see https://github.com/DataDog/pup). Then rerun preflight |
+| `pup_login` | Pup is not signed in, or Datadog refused its session. Run `login_command` (`pup auth login`; it opens a browser). Then rerun preflight |
+| `pup_wrong_site` | Pup is signed in to `pup.site`, not `site`. **Ask** which site the account is on; to use `site`, run `login_command` (`DD_SITE=<site> pup auth login`; it opens a browser), or rerun with `--site <pup.site>`. Then rerun preflight |
+| `pup_scopes_missing` | The Pup session lacks `missing_scopes`. Run `login_command` (`pup auth login --extra-scopes ...`; it opens a browser). Then rerun preflight |
+| `ask_site` | The site is unknown (no `DD_SITE` and no Pup session). **Ask** which Datadog site the account is on, then rerun with `--site <site>` |
+| `site_not_datadog` | The site is not a Datadog site, and nothing was sent. **Ask** which site the account is on |
+| `provide_keys_gov` | Government site, no key pair (see below) |
+| `api_key_invalid_or_wrong_site` | Government site: the API key is invalid or from another region. **Ask** which site the account is on and rerun with `--site <site>`; if the site was right, have the user create a new pair at `api_key_url` / `app_key_url` and add it as below |
+| `app_key_invalid_or_wrong_site` | Government site: the app key is wrong, from another org, or from another region. Have the user create one at `app_key_url` (in the same org as the API key) and add it as below |
+
+A preflight `error` that says it is not a sign-in problem (a timeout or Datadog outage) means retry
+shortly; do not ask the user to sign in again.
+
+**Datadog for Government** (`ddog-gov.com`, `us2.ddog-gov.com`; `government_site: true`) is not
+covered by Pup, so the script uses a `DD_API_KEY` / `DD_APP_KEY` pair there. On `provide_keys_gov`,
+**ask** the user to create an API key at `api_key_url` and an application key at `app_key_url`, and
+add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (in their editor, or
+`read -rs k && printf 'DD_API_KEY=%s\n' "$k" >> .env.local && chmod 600 .env.local` in their own
+terminal, once per key), or pass `--env-file <path>` if they keep the pair elsewhere. Then rerun
+preflight.
 
 **The AWS CLI is required** (`aws_cli: false`). If it is missing, **ask** whether to install it now -
 on macOS `brew install awscli`, otherwise
@@ -154,8 +173,8 @@ python3 -I -B <skill>/scripts/aws_ccm.py existing-config --site <site> \
   (1) **CCM is already set up - verify and finish** (go to Phase 4), (2) **Set up a different AWS
   account** (back to the account question), or (3) **Add a new AWS account** (`dd-aws-integration`,
   then this phase again).
-- **`state: "unknown_cur2_forbidden"`** - the CUR 2.0 read returned 403: the app key may lack
-  permission, or CUR 2.0 may not be enabled for the org. **Ask**: fix the key's permissions and rerun
+- **`state: "unknown_cur2_forbidden"`** - the CUR 2.0 read returned 403: the Datadog user may lack
+  permission, or CUR 2.0 may not be enabled for the org. **Ask**: fix the user's permissions and rerun
   `existing-config`, or continue with **Legacy CUR**. Offer Legacy CUR only when `legacy` is empty
   and the user confirms in Cloud Cost Management settings that no CUR 2.0 export is registered for
   the account. If they continue, the report type is `legacy` and Phase 2 skips the format question.
@@ -234,7 +253,7 @@ another name or the default. Relay `export_name_note` if it is present.
 
 Collect every answer (the account, the report format and its toggles, any user-chosen bucket /
 region / prefix / report name), then run ONE command. `setup` runs the whole flow itself - the
-key and site resolution, the identity check, the account lookup, the `existing-config` duplicate
+Datadog sign-in and site resolution, the identity check, the account lookup, the `existing-config` duplicate
 gate, resource collection when the account needs it, the bucket and report naming (the script
 names them; a user-chosen name rides in as a flag), the pinned `aws_cloud_cost` stack, and the
 Datadog registration - and returns a `next` state to follow:
@@ -250,7 +269,7 @@ python3 -I -B <skill>/scripts/aws_ccm.py setup \
 
 `--confirmed-no-cur2` applies to `--report-type legacy` only: after a 403 it lets `setup` continue
 once the user confirmed that no CUR 2.0 export is registered for the account. With
-`--report-type cur2`, a 403 always stops `setup`, and the stop has two exits: restore the app key's
+`--report-type cur2`, a 403 always stops `setup`, and the stop has two exits: restore the Datadog user's
 permission to read the account's CCM config and re-run `setup` with `--report-type cur2`, or - when
 the org has no CUR 2.0 access to restore - confirm in Cloud Cost Management settings that no CUR 2.0
 export is registered, then re-run `setup --report-type legacy --confirmed-no-cur2`.
@@ -258,13 +277,13 @@ export is registered, then re-run `setup --report-type legacy --confirmed-no-cur
 | `next` | What to do |
 |---|---|
 | `verify` | Done - the stack is complete and the report is registered; run the verify step below |
-| `preflight` | The keys/site are not settled; run `preflight` (its table decides what happens), then re-run `setup` |
+| `preflight` | The Datadog sign-in/site is not settled; run `preflight` (its table decides what happens), then re-run `setup` |
 | `ask_report_type` | The format was not passed; re-run with `--report-type cur2` (the default - see Phase 2). Only fall back to `--report-type legacy` on the user's explicit request or after the Phase 4 `cur2_not_enabled` path |
 | `aws_credentials` | The AWS credentials do not verify for the account; run `scripts/aws-setup.sh --account <id>` as in *AWS credentials* (approval first) and re-run `setup` with the profile it printed |
 | `not_integrated` | The account is not integrated; run the `dd-aws-integration` skill, then re-run `setup` |
 | `access_keys_auth` | The integration uses access keys; the user must migrate it to an IAM role first |
 | `already_configured` | A report is already registered for the account - never add a second one; run `verify` |
-| `unknown_cur2_forbidden` | The CUR 2.0 config read returned 403, so an existing CUR 2.0 report cannot be ruled out. With `--report-type legacy`, **ask** the user to confirm in Cloud Cost Management settings that no CUR 2.0 export is registered for the account, then re-run `setup` with `--confirmed-no-cur2` (the confirmation bypass is legacy-only). With `--report-type cur2`, **ask**: (1) restore the app key's permission to read the account's CCM config, then re-run `setup` with `--report-type cur2` - or (2) if the org has no CUR 2.0 access to restore, confirm in Cloud Cost Management settings that no CUR 2.0 export is registered, then re-run `setup --report-type legacy --confirmed-no-cur2` |
+| `unknown_cur2_forbidden` | The CUR 2.0 config read returned 403, so an existing CUR 2.0 report cannot be ruled out. With `--report-type legacy`, **ask** the user to confirm in Cloud Cost Management settings that no CUR 2.0 export is registered for the account, then re-run `setup` with `--confirmed-no-cur2` (the confirmation bypass is legacy-only). With `--report-type cur2`, **ask**: (1) restore the Datadog user's permission to read the account's CCM config, then re-run `setup` with `--report-type cur2` - or (2) if the org has no CUR 2.0 access to restore, confirm in Cloud Cost Management settings that no CUR 2.0 export is registered, then re-run `setup --report-type legacy --confirmed-no-cur2` |
 | `set_in_terraform` | A local `.tf` manages the integration: set `extended_collection = true` in that resource's `resources_config`, then run `terraform plan` and `terraform apply` in the integration project; once `accounts` confirms the setting is live, re-run `setup` |
 | `terraform_apply_required` | A local `.tf` manages the integration and `extended_collection` is still false; run `terraform plan` and `terraform apply` in the integration project, wait until `accounts` confirms the setting is live, then re-run `setup` |
 | `bucket_name_taken` | The user-chosen `--bucket-name` already exists; every run creates a new bucket - ask for another name and re-run. The default never stops: it is suffixed `-2`, `-3`, ... until free |

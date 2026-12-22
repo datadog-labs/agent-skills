@@ -25,7 +25,7 @@ to set up later.
 
 ## Running another skill
 
-Some steps below hand off to another skill (for example `dd-account-setup`). If that skill is installed, run it. If it is not, download it and read it locally:
+Some steps below hand off to another skill (for example `dd-oci-integration`). If that skill is installed, run it. If it is not, download it and read it locally:
 
 ```bash
 SKILL='<skill-name>'
@@ -60,8 +60,9 @@ before `enable`.
 - The script makes every Datadog call. Do not call the Datadog API or run extra `curl` checks
   yourself.
 - After preflight, pass its `site` as `--site <site>` to every later subcommand.
-- If the user's keys are in a `.env` file elsewhere, pass `--env-file <path>` to every subcommand.
-  Never read or copy keys between files, and never ask for a key in chat.
+- Datadog for Government sites only: if the user's keys are in a `.env` file elsewhere, pass
+  `--env-file <path>` to every subcommand. Never read or copy keys between files, and never ask for
+  a key in chat.
 
 ## Phase 0: Preflight
 
@@ -69,18 +70,32 @@ before `enable`.
 python3 -I -B <skill>/scripts/oci_ccm.py preflight
 ```
 
-It checks the Datadog keys, and `next` says what to do.
+It checks the Datadog site and how the script signs in to Datadog, and `next` says what to do.
+
+**Pup.** On commercial Datadog sites the script calls Datadog through the user's pup session (v2 or
+later, signed in for `site`), getting a fresh token from pup on every run. The session needs the
+`integrations_read` and `manage_integrations` permissions. Do not ask the user to create or export
+Datadog API or application keys: pup's session is enough.
 
 | `next` | What to do |
 |---|---|
-| `continue` | The keys work for `site`. Go to Phase 1 |
-| `provision_keys` | No usable pair, and pup is installed. If no pair was found and the user has one in another `.env` file, rerun preflight with `--env-file <path>`. Otherwise, without asking, run the **dd-account-setup** skill from `provision.run_from` with `provision.flags`. If `provision.shadowed_by` lists `env_file`, drop `--env-file` from later commands; if it lists `environment`, tell the user to unset their exported `DD_API_KEY` / `DD_APP_KEY`. Then rerun preflight |
-| `need_keys_or_pup` | No pair and no pup. **Ask** with `AskUserQuestion` which the user prefers: **Install pup** (https://github.com/DataDog/pup), after which `dd-account-setup` creates the keys, or **Use my own keys**: they create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (in their editor, or `read -rs k && printf 'DD_API_KEY=%s\n' "$k" >> .env.local && chmod 600 .env.local` in their own terminal, once per key). Then rerun preflight |
-| `provide_keys_gov` | No pair, on a government site (`government_site: true`). `dd-account-setup` does not provision keys for government sites, so **tell** the user to create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (as in `need_keys_or_pup`). Never send a government site to `dd-account-setup`. Then rerun preflight |
+| `continue` | Datadog answers for `site` (`auth` says how: `pup`, or `keys` on a government site). Go to Phase 1 |
+| `install_pup` | `pup` is missing or older than v2. **Ask** with `AskUserQuestion` before installing or upgrading it, with one of: `brew tap datadog-labs/pack && brew install datadog-labs/pack/pup` (macOS or Linux with Homebrew), `curl -fsSL https://raw.githubusercontent.com/DataDog/pup/main/install.sh \| sh`, or `npm install -g @datadog/pup` (see https://github.com/DataDog/pup). Then rerun preflight |
+| `pup_login` | pup has no working session for `site`. Run `login_command` (`DD_SITE=<site> pup auth login`): it opens a browser for the user to sign in. Then rerun preflight |
+| `pup_scopes_missing` | pup's session lacks `missing_scopes`. Run `login_command` (`pup auth login --extra-scopes ...`; it opens a browser), then rerun preflight |
+| `pup_wrong_site` | pup's session is for `pup_site`, not `site`. **Ask** with `AskUserQuestion` which site the account is on; for `site`, run `login_command` (`DD_SITE=<site> pup auth login`; it opens a browser), otherwise rerun with `--site <pup_site>` |
 | `ask_site` | The site is unknown (no `DD_SITE` and no pup session). **Ask** with `AskUserQuestion` which Datadog site the account is on, then rerun with `--site <site>` |
-| `api_key_invalid_or_wrong_site` | The API key is invalid or from another region, and pup cannot replace it (pup is not installed, or the site is a government site). **Ask** with `AskUserQuestion` which site the account is on and rerun with `--site <site>`; if the site was right, have the user create a new pair at `api_key_url` / `app_key_url` and add it as in `need_keys_or_pup` |
-| `app_key_invalid_or_wrong_site` | The app key is wrong, from another org, or from another region, and pup cannot replace it. Have the user create one at `app_key_url` (in the same org as the API key) and add it as in `need_keys_or_pup` |
-| `site_not_datadog` | The site is not a Datadog site, and no key was sent. **Ask** with `AskUserQuestion` which site the account is on |
+| `site_not_datadog` | The site is not a Datadog site, and nothing was sent. **Ask** with `AskUserQuestion` which site the account is on |
+
+**Datadog for Government** (`government_site: true`, `ddog-gov.com` or `us2.ddog-gov.com`): pup does
+not cover these sites, so the script uses a `DD_API_KEY` / `DD_APP_KEY` pair from the environment,
+`--env-file`, or a git-ignored `.env.local` / `.env` instead.
+
+| `next` (government site) | What to do |
+|---|---|
+| `provide_keys_gov` | No pair found. **Tell** the user to create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (in their editor, or `read -rs k && printf 'DD_API_KEY=%s\n' "$k" >> .env.local && chmod 600 .env.local` in their own terminal, once per key). If the pair is in another `.env` file, rerun preflight with `--env-file <path>`. Never send a government site to `dd-account-setup`. Then rerun preflight |
+| `api_key_invalid_or_wrong_site` | The API key is invalid or from another region. **Ask** with `AskUserQuestion` which site the account is on and rerun with `--site <site>`; if the site was right, have the user create a new pair at `api_key_url` / `app_key_url` and add it as in `provide_keys_gov` |
+| `app_key_invalid_or_wrong_site` | The app key is wrong, from another org, or from another region. Have the user create one at `app_key_url` (in the same org as the API key) and add it as in `provide_keys_gov` |
 
 
 ## Phase 1: Select the OCI tenancy

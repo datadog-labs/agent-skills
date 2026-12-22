@@ -29,7 +29,7 @@ leave the integration for the user to set up later.
 
 ## Running another skill
 
-Some steps below hand off to another skill (for example `dd-account-setup`). If that skill is installed, run it. If it is not, download it and read it locally:
+Some steps below hand off to another skill (for example `dd-azure-integration`). If that skill is installed, run it. If it is not, download it and read it locally:
 
 ```bash
 SKILL='<skill-name>'
@@ -78,8 +78,8 @@ theirs is left as it is.
 - The scripts make every Datadog call, Azure call and Terraform run. Do not call the Datadog or Azure
   APIs, write HCL, or run `terraform`, `az` or extra `curl` checks yourself.
 - After preflight, pass its `site` as `--site <site>` to every later subcommand.
-- If the user's keys are in a `.env` file elsewhere, pass `--env-file <path>` to every subcommand.
-  Never read or copy keys between files, and never ask for a key in chat.
+- Government sites only: if the user's keys are in a `.env` file elsewhere, pass `--env-file <path>`
+  to every subcommand. Never read or copy keys between files, and never ask for a key in chat.
 
 ## Phase 0: Preflight
 
@@ -87,20 +87,28 @@ theirs is left as it is.
 python3 -I -B <skill>/scripts/azure_ccm.py preflight [--mode {az|terraform}]
 ```
 
-It checks the Datadog keys (and, in terraform mode, the Terraform binary), and `next` says what to
-do. If `binary` is `"ask"` in terraform mode, both Terraform and OpenTofu are installed: ask which
-one, and pass `--binary terraform` or `--binary tofu` to the later plan and apply.
+It checks Datadog auth (and, in terraform mode, the Terraform binary), and `next` says what to do.
+If `binary` is `"ask"` in terraform mode, both Terraform and OpenTofu are installed: ask which one,
+and pass `--binary terraform` or `--binary tofu` to the later plan and apply.
+
+**Pup.** On commercial sites the script authenticates to Datadog through the user's pup session
+(`auth: "pup"`): pup v2 or later, signed in for `site`, with the `cloud_cost_management_read`,
+`cloud_cost_management_write`, `integrations_read` and `manage_integrations` permissions. It takes a
+fresh token from pup on every run, and Terraform's Datadog provider signs in through pup too. Do not
+ask the user to create or export Datadog API or application keys: pup's session is enough.
 
 | `next` | What to do |
 |---|---|
-| `continue` | The keys work for `site`. Go to Phase 1 |
-| `provision_keys` | No usable pair, and pup is installed. If no pair was found and the user has one in another `.env` file, rerun preflight with `--env-file <path>`. Otherwise, without asking, run the **dd-account-setup** skill from `provision.run_from` with `provision.flags`. If `provision.shadowed_by` lists `env_file`, drop `--env-file` from later commands; if it lists `environment`, ask the user to unset their exported `DD_API_KEY` / `DD_APP_KEY`. Then rerun preflight |
-| `need_keys_or_pup` | No pair and no pup. **Ask** which the user prefers: **Install pup** (https://github.com/DataDog/pup), after which `dd-account-setup` creates the keys, or **Use my own keys**: they create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (in their editor, or `read -rs k && printf 'DD_API_KEY=%s\n' "$k" >> .env.local && chmod 600 .env.local` in their own terminal, once per key). Then rerun preflight |
-| `provide_keys_gov` | No pair, on a government site (`government_site: true`). `dd-account-setup` does not provision keys for government sites, so **ask** the user to create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (as in `need_keys_or_pup`). Never send a government site to `dd-account-setup`. Then rerun preflight |
+| `continue` | Datadog auth works for `site` (`auth` is `pup`, or `keys` on a government site). Go to Phase 1 |
+| `install_pup` | pup is missing or older than v2. **Ask** before installing or upgrading it, with one of: `brew tap datadog-labs/pack && brew install datadog-labs/pack/pup` (macOS or Linux with Homebrew), `curl -fsSL https://raw.githubusercontent.com/DataDog/pup/main/install.sh \| sh`, or `npm install -g @datadog/pup` (see https://github.com/DataDog/pup). Then rerun preflight |
+| `pup_login` | pup is not signed in for `site`, or Datadog rejected its session. Run `login_command` (`DD_SITE=<site> pup auth login`): it opens a browser. Then rerun preflight |
+| `pup_wrong_site` | pup's session (`pup_site`) is for another site than `site`. **Ask** which site the account is on: rerun with `--site <site>`, or, after a yes, run `login_command` (it opens a browser). Then rerun preflight |
+| `pup_scopes_missing` | The pup session lacks `missing_scopes`. Run `login_command` (`pup auth login --extra-scopes ...`; it opens a browser). Then rerun preflight |
+| `provide_keys_gov` | Government site (`government_site: true`), where pup does not apply, and no key pair was found. If the user has the pair in another `.env` file, rerun preflight with `--env-file <path>`. Otherwise **ask** the user to create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (in their editor, or `read -rs k && printf 'DD_API_KEY=%s\n' "$k" >> .env.local && chmod 600 .env.local` in their own terminal, once per key). Then rerun preflight |
 | `ask_site` | The site is unknown (no `DD_SITE` and no pup session). **Ask** which Datadog site the account is on, then rerun with `--site <site>` |
-| `api_key_invalid_or_wrong_site` | The API key is invalid or from another region, and pup cannot replace it (pup is not installed, or the site is a government site). **Ask** which site the account is on and rerun with `--site <site>`; if the site was right, have the user create a new pair at `api_key_url` / `app_key_url` and add it as in `need_keys_or_pup` |
-| `app_key_invalid_or_wrong_site` | The app key is wrong, from another org, or from another region, and pup cannot replace it. Have the user create one at `app_key_url` (in the same org as the API key) and add it as in `need_keys_or_pup` |
-| `site_not_datadog` | The site is not a Datadog site, and no key was sent. **Ask** which site the account is on |
+| `api_key_invalid_or_wrong_site` | Government site only: the API key is invalid or from another region. **Ask** which site the account is on and rerun with `--site <site>`; if the site was right, have the user create a new pair at `api_key_url` / `app_key_url` and add it as in `provide_keys_gov` |
+| `app_key_invalid_or_wrong_site` | Government site only: the app key is wrong, from another org, or from another region. Have the user create one at `app_key_url` (in the same org as the API key) and add it as in `provide_keys_gov` |
+| `site_not_datadog` | The site is not a Datadog site, and nothing was sent. **Ask** which site the account is on |
 | `install_terraform` | Terraform mode only (it requires the terraform or tofu binary): https://developer.hashicorp.com/terraform/install |
 
 **The az CLI is required** in both modes (`az: false`). If it is missing, **ask** whether to install
@@ -309,15 +317,15 @@ returned - they already point at the org's own Datadog site, so use them as they
   resource-group scopes), and `az rest --method put` / `az rest --method post` on
   `Microsoft.CostManagement/exports` (creation with Datadog's required settings, the configuration
   check, and the run). It registers the exports with the same call the Terraform provider makes,
-  using the key pair:
+  with the run's Datadog auth (the pup session's token, or the key pair on a government site):
 
   `POST /api/v2/cost/azure_uc_config` with body `{"data": {"type": "azure_uc_config_post_request",
   "attributes": {"account_id": "<tenant>", "client_id": "<client id>", "scope":
   "/subscriptions/<subscription id>", "actual_bill_config": {"export_name", "export_path",
   "storage_account", "storage_container"}, "amortized_bill_config": {...}}}, "meta":
-  {"setup_method": "agentic"}}` - the endpoint accepts API + application key auth.
+  {"setup_method": "agentic"}}`.
 - `setup` reports progress to the `agentic_ccm` workflow endpoint the Datadog UI's **Set up with AI
-  agent** panel polls; it is best-effort and keyed on the user the key pair belongs to. When the
+  agent** panel polls; it is best-effort and keyed on the signed-in Datadog user. When the
   flow started from that panel, its "Waiting for setup to complete" indicator turns green on
   `setup_complete`; otherwise the reports are just telemetry.
 - Never apply a Terraform plan the user has not approved through the question box. The step 1

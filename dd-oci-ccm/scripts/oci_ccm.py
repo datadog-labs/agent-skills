@@ -9,15 +9,19 @@ OCI needs no infrastructure for CCM: cost collection is a flag on the existing t
 
 Subcommands, in the order SKILL.md runs them:
 
-  preflight   pup session and site, Datadog keys
+  preflight   Datadog site and authentication: the pup session (its version, sign-in, scopes and site),
+              or on a Datadog for Government site the DD_API_KEY / DD_APP_KEY pair
   tenancies   OCI tenancies integrated with Datadog, each with whether it can have CCM
   enable      Turn on cost and resource collection for one tenancy (only after the user said yes)
   verify      Read the tenancy back and check that cost collection is on
   complete    Best-effort completion callback for the Datadog UI
 
-Datadog is called with a DD_API_KEY / DD_APP_KEY pair from the environment, --env-file, or a
-git-ignored .env.local / .env. pup is optional: when the pair is missing or invalid,
-dd-account-setup creates one through pup. No key is ever printed or put on a command line.
+On commercial Datadog sites, Datadog is called through the user's pup session: each run gets a fresh
+OAuth access token from `pup auth token` and sends it as `Authorization: Bearer`. No key pair is
+needed or created. Datadog for Government sites (ddog-gov.com, us2.ddog-gov.com), which pup does
+not cover, keep using a DD_API_KEY / DD_APP_KEY pair from the environment, --env-file, or a
+git-ignored .env.local / .env. No token or key is ever printed, written to a file, or put on a
+command line.
 
 Exit codes: 0 done (the JSON says what was found), 1 error (`{"error": ...}` on stdout).
 """
@@ -31,7 +35,6 @@ import re
 import shutil
 import subprocess
 import sys
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -46,9 +49,9 @@ DATADOG_SITES = {
     "ddog-gov.com", "us2.ddog-gov.com",
 }
 GOV_SITES = {"ddog-gov.com", "us2.ddog-gov.com"}
-KEY_NAMES = ("DD_API_KEY", "DD_APP_KEY")
+KEY_NAMES = ("DD_API_KEY", "DD_APP_KEY")  # Datadog for Government sites only
 ENV_FILES = (".env.local", ".env")
-# Where dd-oci-integration's Terraform may live; its keys are read from there too.
+# Where dd-oci-integration's Terraform may live; its keys (government sites) are read from there too.
 INTEGRATION_DIRS = ("dd-oci-integration",)
 
 TENANCIES_PATH = "/api/v2/integration/oci/tenancies"
@@ -57,9 +60,13 @@ CALLBACK_PATH = "/api/unstable/integration/oci/workflow/agentic_ccm"
 # Manager Stack, which have config_version 2 or higher; the API silently keeps it off otherwise.
 MIN_CONFIG_VERSION = 2
 
+# pup session scopes the calls below need: listing and reading tenancies, and the enable PATCH.
+PUP_SCOPES = ("integrations_read", "manage_integrations")
+PUP_MIN_MAJOR = 2
+
 TENANCY_OCID_RE = re.compile(r"^ocid1\.tenancy\.[a-z0-9-]+\.[a-z0-9-]*\.[a-z0-9]+$")
 
-ENV_FILE: Path | None = None  # set from --env-file: a file elsewhere that already holds the pair
+ENV_FILE: Path | None = None  # set from --env-file (government sites): a file that already holds the pair
 
 
 class CcmError(Exception):
@@ -84,35 +91,78 @@ def app_base(site: str) -> str:
     }.get(site, f"https://{site}")
 
 
-def pup_status() -> dict[str, Any]:
-    """pup's session, when pup is installed: only its site is used, and only to suggest one."""
+def pup_env(site: str | None) -> dict[str, str]:
+    """The environment for a pup call: pup keeps one session per site and picks it from DD_SITE.
+    DD_ORG (a named pup org session) passes through as it is."""
+    env = dict(os.environ)
+    if site:
+        env["DD_SITE"] = site
+    return env
+
+
+def pup_status(site: str | None = None) -> dict[str, Any]:
+    """pup's session for `site` (its default session without one), when pup is installed."""
     pup = shutil.which("pup")
     if not pup:
         return {}
     try:
-        proc = subprocess.run([pup, "auth", "status"], capture_output=True, text=True, timeout=30)
+        proc = subprocess.run([pup, "auth", "status", "--no-envelope", "--output", "json"],
+                              capture_output=True, text=True, timeout=30, env=pup_env(site))
     except (OSError, subprocess.TimeoutExpired):
         return {}
     text = proc.stdout or ""
     try:
-        return json.loads(text[text.index("{"):]) if "{" in text else {}
+        parsed = json.loads(text[text.index("{"):]) if "{" in text else {}
     except ValueError:
         return {}
+    return parsed if isinstance(parsed, dict) else {}
 
 
-def account_setup_script() -> Path | None:
-    """dd-account-setup's script, which creates both keys through pup, when that skill is installed."""
-    path = SKILL_DIR.parent / "dd-account-setup" / "scripts" / "account-setup.sh"
-    return path if path.is_file() else None
+def pup_version() -> tuple[int, ...] | None:
+    pup = shutil.which("pup")
+    if not pup:
+        return None
+    try:
+        proc = subprocess.run([pup, "--version"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    match = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", proc.stdout or "")
+    if proc.returncode or not match:
+        return None
+    return tuple(int(part) for part in match.groups() if part is not None)
+
+
+def pup_token(site: str) -> str | None:
+    """A fresh OAuth access token from pup's session for `site` (pup refreshes it as needed), or None
+    when pup has none to give. It stays in this process: never printed, written, or put in argv.
+    A pup that cannot be run at all is a CcmError, not a sign-in problem."""
+    pup = shutil.which("pup")
+    if not pup:
+        return None
+    try:
+        proc = subprocess.run([pup, "auth", "token", "--no-envelope"], capture_output=True, text=True,
+                              timeout=30, env=pup_env(site))
+    except (OSError, subprocess.TimeoutExpired):
+        raise CcmError("`pup auth token` did not answer; this is not a sign-in problem - retry shortly")
+    text = (proc.stdout or "").strip()
+    if proc.returncode or not text:
+        return None
+    if text.startswith("{"):
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            return None
+        token = parsed.get("access_token") if isinstance(parsed, dict) else None
+        return token.strip() if isinstance(token, str) and token.strip() else None
+    return text
 
 
 # ---------------------------------------------------------------------------- keys and site
 
 
 def env_sources() -> list[Path]:
-    """Where the pair is read from, after the shell environment: --env-file, then the working
-    directory's .env.local and .env (where dd-account-setup puts keys for the onboarding skills),
-    then dd-oci-integration's directory."""
+    """Where the pair (government sites) is read from, after the shell environment: --env-file,
+    then the working directory's .env.local and .env, then dd-oci-integration's directory."""
     sources = [ENV_FILE] if ENV_FILE else []
     for directory in (Path.cwd(), *(Path.cwd() / name for name in INTEGRATION_DIRS)):
         sources += [directory / filename for filename in ENV_FILES]
@@ -136,7 +186,7 @@ def load_env() -> dict[str, str]:
     """DD_SITE / DD_API_KEY / DD_APP_KEY from the environment, else the first file that has each.
 
     Files are read in place, never copied; the keys only reach this process's requests and are
-    never printed. dd-account-setup writes all three to .env.local."""
+    never printed. The keys are used on government sites only."""
     names = ("DD_SITE",) + KEY_NAMES
     values = {name: os.environ.get(name, "") for name in names}
     for path in env_sources():
@@ -183,17 +233,25 @@ def request(site: str, method: str, path: str, headers: dict[str, str], body: An
 
 
 class Datadog:
-    """The Datadog API, called with the user's key pair."""
+    """The Datadog API: through a fresh pup token on commercial sites, the key pair on government sites."""
 
     def __init__(self, args: argparse.Namespace):
         env = load_env()
         site, _ = resolve_site(args, env)
         if not site or site not in DATADOG_SITES:
             raise CcmError("no Datadog site; run `preflight` first")
-        if not all(name in env for name in KEY_NAMES):
-            raise CcmError("DD_API_KEY / DD_APP_KEY are not set; run `preflight` first")
         self.site = site
-        self._headers = {"DD-API-KEY": env["DD_API_KEY"], "DD-APPLICATION-KEY": env["DD_APP_KEY"]}
+        if site in GOV_SITES:
+            if not all(name in env for name in KEY_NAMES):
+                raise CcmError("DD_API_KEY / DD_APP_KEY are not set; run `preflight` first")
+            self.auth = "keys"
+            self._headers = {"DD-API-KEY": env["DD_API_KEY"], "DD-APPLICATION-KEY": env["DD_APP_KEY"]}
+            return
+        token = pup_token(site)
+        if not token:
+            raise CcmError(f"pup has no session for {site}; run `preflight` first")
+        self.auth = "pup"
+        self._headers = {"Authorization": f"Bearer {token}"}
 
     def call(self, method: str, path: str, body: Any = None) -> tuple[int, Any]:
         status, parsed = request(self.site, method, path, self._headers, body)
@@ -212,67 +270,89 @@ def require(value: str | None, pattern: re.Pattern, what: str) -> str:
 
 
 def cmd_preflight(args: argparse.Namespace) -> int:
-    """Needs a DD_API_KEY / DD_APP_KEY pair, or pup to create one."""
+    """Commercial sites: a pup session (v2+, signed in for the site, with the scopes). Government
+    sites: a DD_API_KEY / DD_APP_KEY pair."""
     env = load_env()
-    pup = pup_status()
     site, site_source = resolve_site(args, env)
-    result: dict[str, Any] = {
-        "pup": {"installed": bool(shutil.which("pup")), "authenticated": bool(pup.get("authenticated")),
-                "site": pup.get("site")},
-        "site": site,
-        "site_source": site_source,
-        "keys": {name: ("set" if name in env else "unset") for name in KEY_NAMES},
-        "key_sources": key_sources(),
-        "env_file": str(ENV_FILE) if ENV_FILE else None,
-    }
-    setup = account_setup_script()
-
-    def provision(fresh: bool) -> dict[str, Any]:
-        # New keys land in the working directory's .env.local, where the onboarding skills read
-        # them; they are never copied there from another file.
-        target = Path.cwd() / ENV_FILES[0]
-        flags = ((["--site", site] if site else []) + ["--env-file", str(target),
-                 "--key-name", f"datadog-ccm-oci-{time.strftime('%Y%m%d-%H%M%S')}"]
-                 + (["--fresh"] if fresh else []))
-        return {"skill": "dd-account-setup", "flags": flags, "run_from": str(Path.cwd()),
-                "env_file": str(target), "script": str(setup) if setup else None,
-                "replaces_existing_keys": fresh}
+    installed = bool(shutil.which("pup"))
+    result: dict[str, Any] = {"site": site, "site_source": site_source}
 
     def done(next_step: str) -> int:
         result["next"] = next_step
         if site in DATADOG_SITES:
             result["app_base"] = app_base(site)
-            result["app_key_url"] = f"{app_base(site)}/organization-settings/application-keys"
-            result["api_key_url"] = f"{app_base(site)}/organization-settings/api-keys"
+            if site in GOV_SITES:
+                result["app_key_url"] = f"{app_base(site)}/organization-settings/application-keys"
+                result["api_key_url"] = f"{app_base(site)}/organization-settings/api-keys"
         emit(result)
         return 0
 
     if site and site not in DATADOG_SITES:
         return done("site_not_datadog")
+    if not site:
+        result["pup"] = {"installed": installed}
+        return done("ask_site")
 
-    has_pair = all(name in env for name in KEY_NAMES)
     gov = site in GOV_SITES
     result["government_site"] = gov
-    # No usable pair: pup is the way to create one. Without pup, or on a government site (where
-    # dd-account-setup does not provision keys), the user supplies it - at api_key_url / app_key_url,
-    # which need the site, so the site is settled first.
-    if not has_pair and not site:
-        return done("ask_site")
-    if not has_pair and gov:
-        return done("provide_keys_gov")
-    if not has_pair and not result["pup"]["installed"]:
-        return done("need_keys_or_pup")
-    if not has_pair:
-        result["provision"] = provision(fresh=False)
-        return done("provision_keys")
+    if gov:
+        return preflight_keys(site, env, result, done)
 
-    if not site:
-        return done("ask_site")
+    # ------------------------------------------------------------------ commercial: pup
+    version = pup_version() if installed else None
+    result["pup"] = {"installed": installed,
+                     "version": ".".join(map(str, version)) if version else None}
+    if not installed or version is None or version[0] < PUP_MIN_MAJOR:
+        return done("install_pup")
+    status = pup_status(site)
+    result["pup"]["authenticated"] = bool(status.get("authenticated"))
+    result["pup"]["site"] = status.get("site")
+    login = f"DD_SITE={site} pup auth login"
+    if not status.get("authenticated"):
+        result["login_command"] = login
+        return done("pup_login")
+    session_site = str(status.get("site") or "").strip().lower()
+    if session_site and session_site != site:
+        result["pup_site"] = session_site
+        result["login_command"] = login
+        return done("pup_wrong_site")
+    if status.get("token_type", "bearer") == "bearer":
+        scopes = {item for item in status.get("scopes") or [] if isinstance(item, str)}
+        missing = [scope for scope in PUP_SCOPES if scope not in scopes]
+        if missing:
+            result["missing_scopes"] = missing
+            result["login_command"] = f"{login} --extra-scopes {','.join(PUP_SCOPES)}"
+            return done("pup_scopes_missing")
+    token = pup_token(site)
+    if not token:
+        result["login_command"] = login
+        return done("pup_login")
+    user, _ = request(site, "GET", "/api/v2/current_user", {"Authorization": f"Bearer {token}"}, timeout=20)
+    result["current_user_status"] = user
+    if user == 200:
+        result["auth"] = "pup"
+        return done("continue")
+    if user in (401, 403):
+        result["login_command"] = login
+        return done("pup_login")
+    # A timeout, rate limit or outage says nothing about the session: never send the user to sign in again.
+    raise CcmError(f"could not check the pup session (current_user HTTP {user}); this is not a sign-in "
+                   "problem - retry preflight shortly")
+
+
+def preflight_keys(site: str, env: dict[str, str], result: dict[str, Any], done: Any) -> int:
+    """Datadog for Government: pup does not cover it, so the user's own key pair is checked."""
+    result["keys"] = {name: ("set" if name in env else "unset") for name in KEY_NAMES}
+    result["key_sources"] = key_sources()
+    result["env_file"] = str(ENV_FILE) if ENV_FILE else None
+    if not all(name in env for name in KEY_NAMES):
+        return done("provide_keys_gov")
     validate, _ = request(site, "GET", "/api/v1/validate", {"DD-API-KEY": env["DD_API_KEY"]}, timeout=20)
     user, _ = request(site, "GET", "/api/v2/current_user",
                       {"DD-API-KEY": env["DD_API_KEY"], "DD-APPLICATION-KEY": env["DD_APP_KEY"]}, timeout=20)
     result["validate_status"], result["current_user_status"] = validate, user
     if validate == 200 and user == 200:
+        result["auth"] = "keys"
         return done("continue")
     # Only an authentication answer says the keys are bad; a timeout, rate limit or outage does not,
     # and must never lead to replacing them.
@@ -280,17 +360,6 @@ def cmd_preflight(args: argparse.Namespace) -> int:
         raise CcmError(f"could not check the keys (validate HTTP {validate}, current_user HTTP {user}); "
                        "this is not an invalid key - retry preflight shortly, and do not replace the keys")
     result["invalid"] = "api_key" if validate != 200 else "app_key"
-    if result["pup"]["installed"] and not gov:
-        # The pair found does not work: create a new one through pup, without asking. It lands in
-        # the working directory's .env.local, so any source read before that file would still win
-        # and has to be set aside first.
-        result["provision"] = provision(fresh=True)
-        sources = result["key_sources"]
-        result["provision"]["shadowed_by"] = sorted({
-            "environment" if source == "environment" else "env_file"
-            for source in sources.values()
-            if source == "environment" or (ENV_FILE and source == str(ENV_FILE))})
-        return done("provision_keys")
     return done("api_key_invalid_or_wrong_site" if validate != 200 else "app_key_invalid_or_wrong_site")
 
 
@@ -434,15 +503,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Set up Datadog Cloud Cost Management for OCI.")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--site", help="the Datadog site (default: DD_SITE, then pup's session)")
-    common.add_argument("--env-file", help="a .env file elsewhere that already holds DD_API_KEY / DD_APP_KEY; "
-                        "read in place, never copied")
+    common.add_argument("--env-file", help="Datadog for Government sites only: a .env file elsewhere that "
+                        "already holds DD_API_KEY / DD_APP_KEY; read in place, never copied. Commercial "
+                        "sites authenticate through pup")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("preflight", parents=[common])
-    sub.add_parser("tenancies", parents=[common])
+    sub.add_parser("preflight", parents=[common],
+                   help="check the site and Datadog authentication (pup, or keys on government sites)")
+    sub.add_parser("tenancies", parents=[common], help="list the OCI tenancies integrated with Datadog")
     for name in ("enable", "verify"):
-        p = sub.add_parser(name, parents=[common])
+        p = sub.add_parser(name, parents=[common], help={
+            "enable": "turn on cost and resource collection for one tenancy",
+            "verify": "check that cost collection is on for one tenancy"}[name])
         p.add_argument("--tenancy", required=True, help="the tenancy OCID (its `id` from `tenancies`)")
-    sub.add_parser("complete", parents=[common])
+    sub.add_parser("complete", parents=[common], help="best-effort completion callback for the Datadog UI")
     return parser.parse_args(argv)
 
 

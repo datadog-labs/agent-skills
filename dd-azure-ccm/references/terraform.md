@@ -196,7 +196,8 @@ terraform {
       source = "hashicorp/azuread"
     }
     datadog = {
-      source = "DataDog/datadog"
+      source  = "DataDog/datadog"
+      version = ">= 4.31.0"
     }
   }
 }
@@ -226,8 +227,10 @@ provider "azuread" {
 
 ## Section datadog: Datadog provider
 
-The provider does not read `DD_SITE`; without `api_url` it defaults to US1. The keys stay out of the
-block: the provider reads `DD_API_KEY` / `DD_APP_KEY` from the environment.
+The provider does not read `DD_SITE`; without `api_url` it defaults to US1. Credentials stay out of
+the block. On commercial sites the provider (>= 4.31.0) authenticates through the user's pup session:
+the script sets `DD_USE_PUP=true` and `DD_ORG_UUID` and removes any Datadog keys from Terraform's
+environment. On government sites it reads the `DD_API_KEY` / `DD_APP_KEY` pair from the environment.
 
 ```hcl
 provider "datadog" {
