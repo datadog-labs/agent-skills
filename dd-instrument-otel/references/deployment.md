@@ -118,7 +118,7 @@ x-otel: &otel
   OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: delta
   OTEL_PROPAGATORS: tracecontext,baggage
   # Direct route; through a Collector, use http://otel-collector:4318 and drop the header line
-  OTEL_EXPORTER_OTLP_ENDPOINT: https://otlp.datadoghq.com
+  OTEL_EXPORTER_OTLP_ENDPOINT: https://otlp.${DD_SITE:-datadoghq.com}
   OTEL_EXPORTER_OTLP_HEADERS: dd-api-key=${DD_API_KEY:-},compute_stats=true
 
 services:
@@ -129,7 +129,7 @@ services:
       OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=local,service.version=1.4.0
 ```
 
-Compose fills `${DD_API_KEY}` from the shell or from the project's `.env`, which `dd-account-setup` writes, so the key never enters the Compose file. Without a key, the app still starts and its exports get 403. Do not add `env_file: .env` to an app service, because that file also holds `DD_APP_KEY`.
+Compose fills `${DD_API_KEY}` and `${DD_SITE}` from the shell or from the project's `.env`, which `dd-account-setup` writes, so the key never enters the Compose file. Without a key, the app still starts and its exports get 403. Do not add `env_file: .env` to an app service, because that file also holds `DD_APP_KEY`.
 
 ## Kubernetes and Helm
 
@@ -146,7 +146,7 @@ env:
   - name: OTEL_RESOURCE_ATTRIBUTES   # after the variables it references
     value: deployment.environment.name=prod,service.version=1.4.0,k8s.node.name=$(NODE_NAME)
   - name: OTEL_EXPORTER_OTLP_ENDPOINT
-    value: https://otlp.datadoghq.com
+    value: https://otlp.<DD_SITE>   # such as https://otlp.datadoghq.eu
   - name: OTEL_EXPORTER_OTLP_HEADERS   # direct route only
     valueFrom:
       secretKeyRef:
@@ -196,7 +196,7 @@ The non-secret variables are literal values, so a Dockerfile `ENV` line or a sys
 - an `otlp` receiver with the `http` protocol, on an address the services can reach, such as `0.0.0.0:4318`;
 - the `datadog` exporter, or `otlphttp` to `https://otlp.<DD_SITE>`, in the traces, metrics and logs pipelines;
 - the `datadog` connector in the traces pipeline, before any sampling, which computes the APM trace metrics;
-- a `cumulativetodelta` processor in the metrics pipeline only when it exports with `otlphttp` and receives cumulative metrics.
+- a `cumulative_to_delta` processor (formerly `cumulativetodelta`) in the metrics pipeline only when it exports with `otlphttp` and receives cumulative metrics. OpenTelemetry Collector Contrib releases before v0.157.0 know only `cumulativetodelta`, and later ones accept both names, so an existing entry keeps its name, and a new one uses `cumulativetodelta` when the Collector is older or its version is unknown.
 
 **Recommend one** when none exists. Outside Kubernetes, the order of preference is a DDOT Collector service of the environment (for example a Compose service), then the [DDOT Collector bundled in the Datadog Agent](https://docs.datadoghq.com/opentelemetry/setup/ddot_collector/), then [OTLP ingest in the Datadog Agent](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest_in_the_agent/). The upstream OpenTelemetry Collector Contrib with the [Datadog exporter](https://docs.datadoghq.com/opentelemetry/setup/collector_exporter/) runs the same configuration. ["Run the OpenTelemetry Collector outside Kubernetes"](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#run-the-opentelemetry-collector-outside-kubernetes) lists the configuration rules. On Kubernetes, point to the `k8s-otel` sub-skills of `dd-apm`. Moving a service from the direct route to a Collector later changes two variables: the endpoint, and the header removed.
 
