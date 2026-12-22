@@ -3640,6 +3640,41 @@
       "lifecycle": null,
       "enabled": true,
       "visibility": "public"
+    },
+    {
+      "key": "dd-azure-openai-onboarding@s2",
+      "id": "dd-azure-openai-onboarding",
+      "kind": "lifecycle",
+      "product": null,
+      "action": "connect-azure-openai",
+      "platform": [],
+      "cloud": [],
+      "scope": [],
+      "when": "day-2-on-demand",
+      "requires": [
+        {
+          "category": "foundation"
+        }
+      ],
+      "suggests": [],
+      "after": [],
+      "delivers": [],
+      "unsupported_products": [],
+      "trigger_products": [],
+      "invokes": [],
+      "composes": [],
+      "caveat": "",
+      "source": {
+        "repo": "agent-skills",
+        "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-azure-openai-onboarding/SKILL.md",
+        "path_type": "file"
+      },
+      "status": "canonical",
+      "duplicate_of": null,
+      "issues": [],
+      "lifecycle": null,
+      "enabled": true,
+      "visibility": "public"
     }
   ]
 }
