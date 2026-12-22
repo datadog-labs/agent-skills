@@ -47,6 +47,7 @@ The main skills are listed here. The [Install](#install) section lists every ski
 | **dd-openai-onboarding** | Connect OpenAI to Datadog — org-wide API usage metrics and costs in Cloud Cost Management |
 | **dd-openai-codex-onboarding** | Connect an OpenAI Codex workspace to Datadog — usage, turn-level and code-attribution metrics, and Codex in AI Impact |
 | **dd-openai-usage-and-cost** | Connect an OpenAI organization to Datadog — its API usage metrics and costs in Cloud Cost Management |
+| **dd-azure-openai-onboarding** | Connect an Azure OpenAI deployment to Datadog — run LLM-as-a-judge evaluations with your own Azure model in Agent Observability |
 | **dd-chatgpt-enterprise-onboarding** | Connect a ChatGPT Enterprise workspace to Datadog — usage and estimated costs in Agent Console and Cloud Cost Management |
 | **dd-cld-compliance-log-onboarding** | Connect an Anthropic organization's audit activity to Datadog — Claude compliance logs in Log Explorer and Cloud SIEM |
 | **dd-pagerduty-onboarding** | Connect PagerDuty to Datadog — monitors trigger and resolve incidents on PagerDuty services |
@@ -147,6 +148,7 @@ npx skills add datadog-labs/agent-skills \
   --skill dd-aws-storage-management \
   --skill dd-azure-ccm \
   --skill dd-azure-integration \
+  --skill dd-azure-openai-onboarding \
   --skill dd-azure-log-forwarding \
   --skill upgrade-browser-sdk-v5 \
   --skill upgrade-browser-sdk-v6 \

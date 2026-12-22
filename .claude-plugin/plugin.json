@@ -57,6 +57,7 @@
     "./dd-azure-ccm/",
     "./dd-azure-integration/",
     "./dd-azure-log-forwarding/",
+    "./dd-azure-openai-onboarding/",
     "./dd-browser-sdk/",
     "./dd-browser-sdk/setup-sourcemaps/",
     "./dd-browser-sdk/upgrade-v5/",
