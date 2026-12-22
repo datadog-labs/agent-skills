@@ -20,11 +20,11 @@ Every service is configured with the standard [OpenTelemetry SDK environment var
 
 | Destination | When | What the service sets | Who holds the API key |
 |---|---|---|---|
-| OpenTelemetry Collector: the DDOT Collector, or the upstream OpenTelemetry Collector Contrib with the Datadog exporter | One exists and the services can reach it. **Recommended for production.** | `OTEL_EXPORTER_OTLP_ENDPOINT=http://<collector>:4318` | The OpenTelemetry Collector |
+| OpenTelemetry Collector: the DDOT Collector, which Datadog recommends, or an upstream OpenTelemetry Collector, such as OpenTelemetry Collector Contrib | One exists and the services can reach it. **Recommended for production.** | `OTEL_EXPORTER_OTLP_ENDPOINT=http://<collector>:4318` | The OpenTelemetry Collector |
 | Datadog Agent with its OTLP HTTP receiver on | One exists, and no OpenTelemetry Collector does | `OTEL_EXPORTER_OTLP_ENDPOINT=http://<datadog-agent>:4318` | The Datadog Agent |
-| Datadog OTLP intake | Development, tests, or no OpenTelemetry Collector or Datadog Agent can run | `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`, below | Each service |
+| Datadog OTLP intake | The user prefers it, or no OpenTelemetry Collector or Datadog Agent is practical yet, as in a trial or a first setup. Not on the `ddog-gov.com` sites, which have no OTLP intake | `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`, below | Each service |
 
-Datadog [recommends](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/) an OpenTelemetry Collector or a Datadog Agent in production, for metadata enrichment, signal processing and centralized sampling. Use the direct route only when neither can run, and say so in `OPENTELEMETRY.md`.
+Datadog [recommends](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/) an OpenTelemetry Collector or a Datadog Agent in production, for metadata enrichment, signal processing and centralized sampling. They aren't required: the direct route works when the user prefers it or neither can run. Record the choice in `OPENTELEMETRY.md`.
 
 ## Shared variables
 
@@ -64,7 +64,7 @@ OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.<DD_SITE>
 OTEL_EXPORTER_OTLP_HEADERS=dd-api-key=<KEY>,compute_stats=true
 ```
 
-- `<DD_SITE>` is one of `datadoghq.com`, `us3.datadoghq.com`, `us5.datadoghq.com`, `datadoghq.eu`, `ap1.datadoghq.com`, `ap2.datadoghq.com`, `uk1.datadoghq.com`, `ddog-gov.com` or `us2.ddog-gov.com`.
+- `<DD_SITE>` is one of `datadoghq.com`, `us3.datadoghq.com`, `us5.datadoghq.com`, `datadoghq.eu`, `ap1.datadoghq.com`, `ap2.datadoghq.com` or `uk1.datadoghq.com`. The `ddog-gov.com` and `us2.ddog-gov.com` sites have no OTLP intake: send through a DDOT Collector, or an upstream OpenTelemetry Collector with the Datadog exporter and connector, or a Datadog Agent.
 - `compute_stats=true` makes the traces intake compute the APM trace metrics. The metrics and logs intakes accept it too and ignore it, so one header string serves all three signals, and the deployment holds a single secret. Per-signal variables, such as `OTEL_EXPORTER_OTLP_TRACES_HEADERS`, are needed only when the signals go to different destinations.
 - `OTEL_EXPORTER_OTLP_HEADERS` is one literal string: the layer must deliver it whole, with the key already inside. Each layer below shows how. The value is a secret even though most of it is not.
 - The largest request is 15 MiB uncompressed for traces and 5.1 MiB for metrics and logs. A 413 means a batch is too large: lower `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` or `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE`.
@@ -194,11 +194,16 @@ The non-secret variables are literal values, so a Dockerfile `ENV` line or a sys
 **Check its pipeline** before routing services to it, and record what is missing as a change for its owner:
 
 - an `otlp` receiver with the `http` protocol, on an address the services can reach, such as `0.0.0.0:4318`;
-- the `datadog` exporter, or `otlphttp` to `https://otlp.<DD_SITE>`, in the traces, metrics and logs pipelines;
-- the `datadog` connector in the traces pipeline, before any sampling, which computes the APM trace metrics;
-- a `cumulative_to_delta` processor (formerly `cumulativetodelta`) in the metrics pipeline only when it exports with `otlphttp` and receives cumulative metrics. OpenTelemetry Collector Contrib releases before v0.157.0 know only `cumulativetodelta`, and later ones accept both names, so an existing entry keeps its name, and a new one uses `cumulativetodelta` when the Collector is older or its version is unknown.
+- an export to Datadog in the traces, metrics and logs pipelines, with the APM trace metrics computed before any sampling, as a pair that matches:
+  - **DDOT Collector:** the `datadog` exporter, and the `datadog` connector in the traces pipeline ([C-01, C-02](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#c-01-export-to-datadog-with-the-datadog-exporter));
+  - **upstream OpenTelemetry Collector:** the `otlp_http` exporter (formerly `otlphttp`) to `https://otlp.<DD_SITE>`, with the `dd-api-key` and `dd-otel-metric-config` headers, and the `span_metrics` connector (formerly `spanmetrics`) ([C-15, C-16](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#c-15-export-to-datadogs-otlp-intake-with-the-otlp-http-exporter)). The `datadog` connector produces no APM trace metrics through `otlp_http`. On the `ddog-gov.com` sites, which have no OTLP intake, use the DDOT Collector's pair;
+- a `cumulative_to_delta` processor (formerly `cumulativetodelta`) in the metrics pipelines that receive cumulative metrics ([C-06](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#c-06-convert-cumulative-metrics-to-delta)).
 
-**Recommend one** when none exists. Outside Kubernetes, the order of preference is a DDOT Collector service of the environment (for example a Compose service), then the [DDOT Collector bundled in the Datadog Agent](https://docs.datadoghq.com/opentelemetry/setup/ddot_collector/), then [OTLP ingest in the Datadog Agent](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest_in_the_agent/). The upstream OpenTelemetry Collector Contrib with the [Datadog exporter](https://docs.datadoghq.com/opentelemetry/setup/collector_exporter/) runs the same configuration. ["Run the OpenTelemetry Collector outside Kubernetes"](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#run-the-opentelemetry-collector-outside-kubernetes) lists the configuration rules. On Kubernetes, point to the `k8s-otel` sub-skills of `dd-apm`. Moving a service from the direct route to a Collector later changes two variables: the endpoint, and the header removed.
+The new component names need OpenTelemetry Collector Contrib v0.144.0 for `otlp_http`, v0.151.0 for `span_metrics` and v0.157.0 for `cumulative_to_delta`; later releases accept both names. An existing entry keeps its name, and a new one uses the former name when the Collector is older or its version is unknown.
+
+**Recommend one** when none exists. Outside Kubernetes, the order of preference is a DDOT Collector service of the environment (for example a Compose service), then the [DDOT Collector bundled in the Datadog Agent](https://docs.datadoghq.com/opentelemetry/setup/ddot_collector/), then [OTLP ingest in the Datadog Agent](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest_in_the_agent/). When the user or a policy chooses upstream, an upstream OpenTelemetry Collector, such as OpenTelemetry Collector Contrib, takes the DDOT Collector's place with the same receivers and processors, and exports with `otlp_http` and `span_metrics` instead. ["Run the OpenTelemetry Collector outside Kubernetes"](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#run-the-opentelemetry-collector-outside-kubernetes) lists the configuration rules. On Kubernetes, point to the `k8s-otel` sub-skills of `dd-apm`. Moving a service from the direct route to a Collector later changes two variables: the endpoint, and the header removed.
+
+**Also recommend a Datadog Agent** next to the OpenTelemetry setup, once and without pressure, whatever the route ([Datadog Agent when no workload needs it](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#choose-ddot-or-upstream-opentelemetry-for-each-component)). Traces, metrics and logs flow without it; it adds Datadog features without a new installation, such as integrations, Universal Service Monitoring, and the DDOT SDK features that use it, and some of them add to the Datadog bill. When an upstream-only policy covers the OpenTelemetry Collector, ask whether it also excludes the Datadog Agent before recommending one. When the user declines, don't repeat it. Never send the same signal through both an OpenTelemetry Collector and a Datadog Agent.
 
 ## Through a Datadog Agent
 
@@ -211,7 +216,7 @@ The non-secret variables are literal values, so a Dockerfile `ENV` line or a sys
 | Datadog Operator | `features.otlp.receiver.protocols.http.enabled: true` in the `DatadogAgent` |
 | Manual DaemonSet | the same variable on the `agent` and `trace-agent` containers, with `containerPort: 4318` and `hostPort: 4318` on the `agent` container |
 
-Logs through the Datadog Agent also need `DD_LOGS_ENABLED=true` and `DD_OTLP_CONFIG_LOGS_ENABLED=true`, or `datadog.logs.enabled` and `datadog.otlp.logs.enabled` in Helm. Turning the receiver on is a Datadog Agent change, so make it only when the user agrees.
+Logs through the Datadog Agent also need Datadog Agent 7.48.0 or later, `DD_LOGS_ENABLED=true` and `DD_OTLP_CONFIG_LOGS_ENABLED=true`, or `datadog.logs.enabled` and `datadog.otlp.logs.enabled` in Helm. Turning the receiver on is a Datadog Agent change, so make it only when the user agrees.
 
 **Route the service to it** with `OTEL_EXPORTER_OTLP_ENDPOINT`, no header, and the host rules of "Host attributes":
 
