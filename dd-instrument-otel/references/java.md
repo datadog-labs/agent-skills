@@ -2,17 +2,25 @@
 
 ## Contents
 
-- Choose the attach method
+- Choose the SDK
+- Choose the upstream attach method
 - Upstream OpenTelemetry SDK Java agent
 - Spring Boot starter
 - SDK with autoconfiguration
-- Swap to the DDOT SDK for Java
+- DDOT SDK for Java (recommended)
 
-Java traces, metrics and logs are all Stable, so no opt-in question applies to Java. Every method below reads its whole configuration from the variables in [deployment.md](deployment.md).
+Upstream Java traces, metrics and logs are all Stable, so no opt-in question applies to Java. Every method below reads its whole configuration from the variables in [deployment.md](deployment.md).
 
-## Choose the attach method
+## Choose the SDK
 
-1. **Upstream OpenTelemetry SDK Java agent** (preferred): it instruments common frameworks, HTTP clients and logging libraries with no code change. It needs Java 8 or later and a JVM that accepts a `-javaagent` option.
+Step 2 of `SKILL.md` makes this choice, in this order:
+
+1. **DDOT SDK for Java (recommended by Datadog, in Preview):** follow "DDOT SDK for Java (recommended)" at the end of this file. It's written as the difference from the upstream setup. On a service with no SDK yet, install the DDOT SDK directly and skip what removes or replaces the upstream one.
+2. **Upstream OpenTelemetry SDK:** when the user or a policy chooses it, or the service already runs it. Unless they say otherwise, the other sections describe this setup.
+
+## Choose the upstream attach method
+
+1. **Upstream OpenTelemetry SDK Java agent** (the default for the upstream SDK): it instruments common frameworks, HTTP clients and logging libraries with no code change. It needs Java 8 or later and a JVM that accepts a `-javaagent` option.
 2. **An app that already uses the OpenTelemetry Spring Boot starter** keeps it; see "Spring Boot starter".
 3. **SDK with autoconfiguration:** only when the JVM cannot take a `-javaagent` option, or when the app already builds its own SDK. It produces only the spans of the app and of the instrumentation libraries it wires itself.
 
@@ -59,7 +67,7 @@ Set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` for this path: unlike the upstre
 
 Application logs reach the SDK only through an appender, such as the OTel Logback or Log4j appender (`io.opentelemetry.instrumentation:opentelemetry-logback-appender-1.0` or `opentelemetry-log4j-appender-2.17`), installed with `OpenTelemetryAppender.install(GlobalOpenTelemetry.get())`. Record logs as not configured when the app has none.
 
-## Swap to the DDOT SDK for Java
+## DDOT SDK for Java (recommended)
 
 On any route ([deployment.md](deployment.md), "DDOT SDK activation variables"). On the direct route, or wherever nothing tails the standard output, a service that needs its Logback, Log4j or `java.util.logging` logs keeps the upstream OpenTelemetry Java agent (step 4).
 

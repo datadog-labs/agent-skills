@@ -2,16 +2,24 @@
 
 ## Contents
 
-- Choose the attach method
+- Choose the SDK
+- Choose the upstream attach method
 - Upstream OpenTelemetry .NET automatic instrumentation
 - App that already builds its SDK
-- Swap to the DDOT SDK for .NET
+- DDOT SDK for .NET (recommended)
 
-.NET traces, metrics and logs are all Stable, so no opt-in question applies to .NET. Every method below reads its whole configuration from the variables in [deployment.md](deployment.md).
+Upstream .NET traces, metrics and logs are all Stable, so no opt-in question applies to .NET. Every method below reads its whole configuration from the variables in [deployment.md](deployment.md).
 
-## Choose the attach method
+## Choose the SDK
 
-1. **Upstream OpenTelemetry .NET automatic instrumentation** (preferred): a CLR profiler and a startup hook, attached by environment variables, instrument ASP.NET Core, `HttpClient`, SQL clients, gRPC and `ILogger` with no code change and no change to the start command. It works with the supported .NET releases and .NET Framework 4.6.2 or later, on x64 and arm64; arm64 is experimental upstream.
+Step 2 of `SKILL.md` makes this choice, in this order:
+
+1. **DDOT SDK for .NET (recommended by Datadog, in Preview):** follow "DDOT SDK for .NET (recommended)" at the end of this file. It's written as the difference from the upstream setup. On a service with no SDK yet, install the DDOT SDK directly and skip what removes or replaces the upstream one.
+2. **Upstream OpenTelemetry SDK:** when the user or a policy chooses it, or the service already runs it. Unless they say otherwise, the other sections describe this setup.
+
+## Choose the upstream attach method
+
+1. **Upstream OpenTelemetry .NET automatic instrumentation** (the default for the upstream SDK): a CLR profiler and a startup hook, attached by environment variables, instrument ASP.NET Core, `HttpClient`, SQL clients, gRPC and `ILogger` with no code change and no change to the start command. It works with the supported .NET releases and .NET Framework 4.6.2 or later, on x64 and arm64; arm64 is experimental upstream.
 2. **An app that already builds its SDK** with `OpenTelemetry.Extensions.Hosting` keeps it; see "App that already builds its SDK".
 
 The upstream project also ships the `OpenTelemetry.AutoInstrumentation` NuGet package, for self-contained apps and dependency conflicts. It launches the app through a generated `instrument.sh <app>`, which changes the start command: use it only when method 1 can't install, and say why in `OPENTELEMETRY.md`.
@@ -54,7 +62,7 @@ Keep `OpenTelemetry.Extensions.Hosting` and the instrumentation packages. Find e
 
 To swap such an app to the DDOT SDK, move it to the automatic instrumentation first, then follow the swap below.
 
-## Swap to the DDOT SDK for .NET
+## DDOT SDK for .NET (recommended)
 
 On any route ([deployment.md](deployment.md), "DDOT SDK activation variables"). Tested with the .NET tracer 3.60.0 on .NET 10, straight to the Datadog intake: the spans of the app's `ActivitySource`, its `Meter` metrics, the runtime metrics and its `ILogger` logs with trace IDs all reached Datadog, with no source list.
 

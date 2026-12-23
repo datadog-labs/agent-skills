@@ -2,13 +2,21 @@
 
 ## Contents
 
+- Choose the SDK
 - Pick the release line
 - Packages
 - Attach the SDK
 - Logs
-- Swap to the DDOT SDK for Node.js
+- DDOT SDK for Node.js (recommended)
 
 Browser code never exports to Datadog; see step 1 of `SKILL.md`. The SDK reads its whole configuration from the variables in [deployment.md](deployment.md).
+
+## Choose the SDK
+
+Step 2 of `SKILL.md` makes this choice, in this order:
+
+1. **DDOT SDK for Node.js (recommended by Datadog, in Preview):** follow "DDOT SDK for Node.js (recommended)" at the end of this file. It's written as the difference from the upstream setup. On a service with no SDK yet, install the DDOT SDK directly and skip what removes or replaces the upstream one.
+2. **Upstream OpenTelemetry SDK:** when the user or a policy chooses it, or the service already runs it. Unless they say otherwise, the other sections describe this setup.
 
 ## Pick the release line
 
@@ -75,7 +83,7 @@ When the app loads `.env` with `dotenv`, the variables it loads arrive after the
 
 Only when step 4 of `SKILL.md` included logs, with `OTEL_LOGS_EXPORTER=otlp`. The auto-instrumentations forward records from `pino` and `bunyan`. `winston` also needs `@opentelemetry/winston-transport`. `console.log` output is not captured, so an app that logs only to the console sends no logs; record that in `OPENTELEMETRY.md`.
 
-## Swap to the DDOT SDK for Node.js
+## DDOT SDK for Node.js (recommended)
 
 On any route ([deployment.md](deployment.md), "DDOT SDK activation variables"). The DDOT SDK for Node.js doesn't export pino or winston logs over OTLP, so when nothing tails the standard output, as on the direct route, a service that needs those logs keeps the upstream SDK.
 

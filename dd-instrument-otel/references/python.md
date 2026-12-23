@@ -2,12 +2,20 @@
 
 ## Contents
 
+- Choose the SDK
 - Packages
 - Attach the SDK
 - Logs
-- Swap to the DDOT SDK for Python
+- DDOT SDK for Python (recommended)
 
 The SDK reads its whole configuration from the variables in [deployment.md](deployment.md). Python needs `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`: `opentelemetry-distro` defaults to gRPC, which the Datadog intake refuses and port 4318 does not speak.
+
+## Choose the SDK
+
+Step 2 of `SKILL.md` makes this choice, in this order:
+
+1. **DDOT SDK for Python (recommended by Datadog, in Preview):** follow "DDOT SDK for Python (recommended)" at the end of this file. It's written as the difference from the upstream setup. On a service with no SDK yet, install the DDOT SDK directly and skip what removes or replaces the upstream one.
+2. **Upstream OpenTelemetry SDK:** when the user or a policy chooses it, or the service already runs it. Unless they say otherwise, the other sections describe this setup.
 
 ## Packages
 
@@ -48,7 +56,7 @@ Only when step 4 of `SKILL.md` included logs. With `opentelemetry-instrumentatio
 
 Only records at or above the root logger's level are exported, and that level defaults to `WARNING`, so INFO logs need the app's own `logging.basicConfig(level=...)` or `dictConfig` to run. Python logs are not yet Stable; name them in `OPENTELEMETRY.md`.
 
-## Swap to the DDOT SDK for Python
+## DDOT SDK for Python (recommended)
 
 On any route ([deployment.md](deployment.md), "DDOT SDK activation variables"):
 
