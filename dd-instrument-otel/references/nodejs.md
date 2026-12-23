@@ -66,7 +66,7 @@ Instrumentation patches modules as they load, so the SDK starts before the app's
 Useful variables, all optional:
 
 - `OTEL_NODE_ENABLED_INSTRUMENTATIONS` or `OTEL_NODE_DISABLED_INSTRUMENTATIONS`, comma-separated names without the `@opentelemetry/instrumentation-` prefix, such as `http,express,pg`, to cut noisy spans.
-- `OTEL_NODE_RESOURCE_DETECTORS`, to leave out the host detector on the Datadog Agent route ([deployment.md](deployment.md), "Host attributes").
+- `OTEL_NODE_RESOURCE_DETECTORS`, to leave out the host detector in a container or on the Datadog Agent route ([deployment.md](deployment.md), "Host attributes").
 - `OTEL_LOG_LEVEL=info`: Node.js prints export errors only when it is set; Verify sets it.
 
 When the app loads `.env` with `dotenv`, the variables it loads arrive after the SDK started. Set the `OTEL_*` variables in the deployment layer, not in a `.env` that only the app reads.
@@ -81,7 +81,7 @@ On any route ([deployment.md](deployment.md), "DDOT SDK activation variables"). 
 
 1. Replace `@opentelemetry/auto-instrumentations-node` with `dd-trace`, version 5.110.0 or later on the v5 line, or 6.0.0 or later. The 6.x line requires Node.js 22 or later; on an older runtime it does not load, and says so only with `DD_TRACE_DEBUG=true`.
 2. Replace the `NODE_OPTIONS` entry with `--require dd-trace/init`.
-3. Add the DDOT SDK activation variables, with `DD_LOGS_OTEL_ENABLED` from "Logs with DDOT SDKs" in [deployment.md](deployment.md). Keep the shared variables, and leave `OTEL_EXPORTER_OTLP_PROTOCOL` unset: the DDOT SDK for Node.js exports traces as `http/json` only.
+3. Add the DDOT SDK activation variables, with `DD_LOGS_OTEL_ENABLED` from "Logs with DDOT SDKs" in [deployment.md](deployment.md). Keep the shared variables, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` included. `DD_RUNTIME_METRICS_ENABLED=true` sends the `nodejs.*` and `v8js.*` runtime metrics over OTLP.
 4. When the app creates spans with the OpenTelemetry API, register the DDOT SDK's provider once at startup: `if (global._ddtrace) new (require('dd-trace').TracerProvider)().register();`. The guard keeps the line inert under the upstream SDK, which never sets `global._ddtrace`. This is a workaround until the SDK registers it by itself (OTEL-3490); comment it as such.
 
 To swap back, reverse the four steps.

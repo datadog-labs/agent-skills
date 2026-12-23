@@ -18,7 +18,7 @@ Offer both setups to the user once, before installing anything, and recommend co
 1. **Compile-time instrumentation (recommended):** a build tool adds the SDK and the library instrumentation when the binary is built, with no code change. It's now the common way to instrument Go: [`otelc`](https://github.com/open-telemetry/opentelemetry-go-compile-instrumentation) for the upstream SDK, and [Orchestrion](https://github.com/DataDog/orchestrion) for the DDOT SDK ("Swap to the DDOT SDK for Go"). It needs Go 1.26 or later, and the app's HTTP server, clients and database drivers in the [supported libraries](https://github.com/open-telemetry/opentelemetry-go-compile-contrib#supported-instrumentations).
 2. **Traditional SDK setup:** a small `otel.go` starts the SDK from the `OTEL_*` variables, with no setting in code, and the app wraps its handlers and clients with the OpenTelemetry instrumentation libraries, such as `otelhttp`. Moving between the upstream SDK and the DDOT SDK replaces that bootstrap code ("Swap to the DDOT SDK for Go"). It fits any supported Go version, an app that already registers its own `TracerProvider`, libraries that the compile-time tools don't cover, and teams that want the instrumentation visible in the code and the build command unchanged.
 
-When no one can answer, as in a headless run, use compile-time instrumentation when it fits, and the traditional SDK setup otherwise. Record the choice and its reason in `OPENTELEMETRY.md`.
+When no one can answer, as in a headless run, use compile-time instrumentation when it fits, with Orchestrion for the DDOT SDK or `otelc` for the upstream SDK, and the traditional SDK setup otherwise. Record the choice and its reason in `OPENTELEMETRY.md`.
 
 ## Go version
 
@@ -133,11 +133,11 @@ On any route, with the variables of [deployment.md](deployment.md), "DDOT SDK ac
 
 ### From compile-time instrumentation, with Orchestrion
 
-Direct export to the Datadog intake was tested with Orchestrion v1.15.0 and `dd-trace-go` v2.12.0: server spans with the OpenTelemetry semantic conventions and the `compute_stats` trace metrics arrive.
+Direct export to the Datadog intake was tested with Orchestrion v1.15.0 and `dd-trace-go` v2.12.0: server spans with the OpenTelemetry semantic conventions and the APM RED metrics from `compute_stats` arrive.
 
 1. Replace `otelc` with [Orchestrion](https://github.com/DataDog/orchestrion): `go get -tool github.com/DataDog/orchestrion`, then `go tool orchestrion pin`, and build with `go tool orchestrion go build`.
 2. `orchestrion pin` imports every integration (`github.com/DataDog/dd-trace-go/orchestrion/all/v2`) in `orchestrion.tool.go`. Import only the integrations the app needs, next to `github.com/DataDog/dd-trace-go/v2/orchestrion`, `github.com/DataDog/dd-trace-go/v2/ddtrace/tracer` and `github.com/DataDog/orchestrion`, for example `github.com/DataDog/dd-trace-go/contrib/net/http/v2`, so a framework and `net/http` don't both create a server span, and check the file again after each `pin`.
-3. Before `dd-trace-go` v2.13.0, spans and attributes that the app creates with the OpenTelemetry API do not reach Datadog under Orchestrion ([orchestrion#936](https://github.com/DataDog/orchestrion/issues/936)); confirmed with v2.12.0. Check the release in use when the app relies on API spans.
+3. With `dd-trace-go` v2.12.0, spans and attributes that the app creates with the OpenTelemetry API do not reach Datadog under Orchestrion ([orchestrion#936](https://github.com/DataDog/orchestrion/issues/936)). Check whether the release in use fixes it when the app relies on API spans.
 4. **Runtime metrics need an import.** `dd-trace-go` sends the Go runtime metrics over OTLP only when the app links its OTLP metrics package; otherwise they go to DogStatsD, with no warning, even with `DD_RUNTIME_METRICS_ENABLED=true`, and are lost without a Datadog Agent. Add a blank import in package `main`, commented as a workaround for [dd-trace-go#6132](https://github.com/DataDog/dd-trace-go/issues/6132):
 
    ```go
@@ -183,7 +183,7 @@ func setupOTel(ctx context.Context) (func(context.Context) error, error) {
 }
 ```
 
-Wire it into `main` the same way as the upstream bootstrap. Tested straight to the Datadog intake with `dd-trace-go` v2.12.0 and the `otelhttp` and `otelslog` libraries, configured only by the variables: `otelhttp` server spans with the OpenTelemetry semantic conventions, parented to the incoming `traceparent`; spans and attributes that the app creates with the OpenTelemetry API, which the Orchestrion route drops before v2.13.0; `compute_stats` trace metrics that match the requests; the app's `Meter` counters and the `go.*` runtime metrics; and `log/slog` records sent through `otelslog`, with their trace and span IDs.
+Wire it into `main` the same way as the upstream bootstrap. Tested straight to the Datadog intake with `dd-trace-go` v2.12.0 and the `otelhttp` and `otelslog` libraries, configured only by the variables: `otelhttp` server spans with the OpenTelemetry semantic conventions, parented to the incoming `traceparent`; spans and attributes that the app creates with the OpenTelemetry API, which the Orchestrion route drops with this version; APM RED metrics from `compute_stats` that match the requests; the app's `Meter` counters and the `go.*` runtime metrics; and `log/slog` records sent through `otelslog`, with their trace and span IDs.
 
 **Keep both SDKs in one source,** when the user wants to switch without editing code: put the upstream bootstrap in `otel.go` with `//go:build !ddot` and this one in `otel_ddot.go` with `//go:build ddot`, then build the DDOT SDK with `go build -tags ddot`. One binary then never links two SDKs. Don't choose between them with an `OTEL_*` variable, because both SDKs read them.
 

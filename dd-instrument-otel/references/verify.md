@@ -25,7 +25,7 @@ Before the smoke test, confirm the env-only design held:
    ```
 
    A match in a file this run did not change is earlier setup: report it, and change it only as step 2 of `SKILL.md` allows.
-2. **One loader per service.** Each service has exactly one of: `JAVA_TOOL_OPTIONS` with one `-javaagent`; one `--require` of `@opentelemetry/auto-instrumentations-node/register` or `dd-trace/init`; one of `initialize()` or `import ddtrace.auto`; for Go, one of `otelc` or `orchestrion` in the build, or one traditional `setupOTel` bootstrap, upstream or DDOT (`ddotel.NewTracerProvider`), in builds without them; one `CORECLR_PROFILER`, with `DOTNET_STARTUP_HOOKS` set only for the upstream .NET automatic instrumentation.
+2. **One loader per service.** Each service has exactly one of: `JAVA_TOOL_OPTIONS` with one `-javaagent`; one `--require` of `@opentelemetry/auto-instrumentations-node/register` or `dd-trace/init`; one of `initialize()` or `import ddtrace.auto`; for Go, one of `otelc` or `orchestrion` in the build, or one traditional `setupOTel` bootstrap, DDOT (`ddotel.NewTracerProvider`) or upstream, in builds without them; one `CORECLR_PROFILER`, with `DOTNET_STARTUP_HOOKS` set only for the upstream .NET automatic instrumentation.
 
 ## Smoke test
 
@@ -50,7 +50,7 @@ For a web server, run one bounded request and stop the server; never leave it ru
 
 ## Export check
 
-Search the captured output for exporter failures, for example `grep -inE 'export|otlp' otel-smoke.log | grep -iE 'fail|error|40[0-9]|413|refused'`. Every SDK in this skill reports a failed export: Node.js through its diagnostic logger (as `Forbidden` rather than `403`), Python as a logged warning or error, Go on standard error, and the Java agent in its own log. The .NET automatic instrumentation and the .NET tracer write theirs to files, under `/var/log/opentelemetry/dotnet` and `/var/log/datadog/dotnet`: for the smoke test, set `OTEL_DOTNET_AUTO_LOGGER=console` on the upstream path, or read the files.
+Search the captured output for exporter failures, for example `grep -inE 'export|otlp' otel-smoke.log | grep -iE 'fail|error|40[0-9]|413|refused'`. Every SDK in this skill reports a failed export: Node.js through its diagnostic logger (as `Forbidden` rather than `403`), Python as a logged warning or error, Go on standard error, and Java agents in their own log. The .NET automatic instrumentation and the .NET tracer write theirs to files, under `/var/log/opentelemetry/dotnet` and `/var/log/datadog/dotnet`: for the smoke test, set `OTEL_DOTNET_AUTO_LOGGER=console` on the upstream path, or read the files.
 
 | Symptom | Meaning | Fix |
 |---|---|---|
@@ -58,9 +58,9 @@ Search the captured output for exporter failures, for example `grep -inE 'export
 | 413 | The request is larger than the intake accepts | Lower `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` or `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE` |
 | An error on metrics only, after the header check | Cumulative temporality | Set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` |
 | Connection refused or reset, or an HTTP/2 error, on Python; `gRPC status code 13` on the Java SDK with autoconfiguration | gRPC sent to an HTTP endpoint | Set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` |
-| Connection refused on the Collector or Datadog Agent route | The receiver is off or unreachable from the service | Check the receiver address, as [deployment.md](deployment.md) shows |
+| Connection refused on the OpenTelemetry Collector or Datadog Agent route | The receiver is off or unreachable from the service | Check the receiver address, as [deployment.md](deployment.md) shows |
 
-DDOT SDKs without a Datadog Agent also log failed connections to `localhost:8126`, for their telemetry and Remote Configuration. Those are not OTLP export errors; ignore them here. No failure after the wait, for each configured signal, is level 3 evidence. Without a key on the direct route, the exports get 403, so stop at level 2 and name the step left for the user, such as creating the header secret.
+DDOT SDKs without a Datadog Agent also log failed connections to `localhost:8126`, for their telemetry and Remote Configuration. Those are not OTLP export errors; ignore them here. No failure after the wait, for each configured signal, is level 3 evidence. Without a key on the direct route, the exports get 403, so stop at level 2 and name the step left for the user, such as creating the API key secret.
 
 ## Datadog check
 
@@ -80,7 +80,7 @@ if [ -n "$API_HOST" ] && [ -n "$DD_APP_KEY" ]; then
 fi
 ```
 
-A 200 with a non-empty `data` array is level 4. A new service can take a few minutes to appear, so query once a minute for up to 10 minutes after the smoke request; when nothing arrives, stop at level 3 and give the link. A 403 means the application key lacks `apm_read`. On a route through an OpenTelemetry Collector, spans that reach the Collector but not Datadog point to its pipeline: check its logs for exporter errors.
+A 200 with a non-empty `data` array is level 4. A new service can take a few minutes to appear, so query once a minute for up to 10 minutes after the smoke request; when nothing arrives, stop at level 3 and give the link. A 403 means the application key lacks `apm_read`. On a route through an OpenTelemetry Collector, spans that reach it but not Datadog point to its pipeline: check its logs for exporter errors.
 
 ## No-secrets check
 
