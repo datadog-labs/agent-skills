@@ -1,9 +1,10 @@
 # Go
 
-Open this in step 5 for a Go service outside AWS Lambda. The tracer is `dd-trace-go`, compiled into the binary. Supported frameworks: `net/http`, `gin`, `gorilla/mux`, `grpc`, `echo`, `chi`, `graphql-go`, `gqlgen`.
+Open this in step 5 for a Go service outside AWS Lambda, and in step 2 to check for trace export over OTLP. The tracer is `dd-trace-go`, compiled into the binary. Supported frameworks: `net/http`, `gin`, `gorilla/mux`, `grpc`, `echo`, `chi`, `graphql-go`, `gqlgen`.
 
 ## Contents
 
+- Trace export over OTLP
 - Choose the instrumentation path
 - Orchestrion (APM off, no Bazel)
 - APM already on
@@ -12,6 +13,19 @@ Open this in step 5 for a Go service outside AWS Lambda. The tracer is `dd-trace
 - Toolchain version
 - Runtime libraries with cgo off
 - In a container image
+
+## Trace export over OTLP
+
+When the tracer exports traces over OTLP, AAP data doesn't reach Datadog yet (OTEL-3411). Look for these variables in the container `env`, the image, and the `spec.env` of the `Instrumentation` resource that an `instrumentation.opentelemetry.io/inject-sdk` annotation selects. The tracer exports over OTLP with either:
+
+- `OTEL_TRACES_EXPORTER=otlp` and no `DD_TRACE_AGENT_PROTOCOL_VERSION`.
+- `DD_TRACE_OTEL_SEMANTICS_ENABLED=true`, from dd-trace-go v2.12.0. It forces OTLP export, even over an explicit `DD_TRACE_AGENT_PROTOCOL_VERSION`. v2.11.x doesn't force it.
+
+In both cases, stop before editing and report AAP as `blocked (OTEL-3411)`. Don't switch the trace export back to the Datadog protocol to work around it.
+
+With `DD_TRACE_OTEL_SEMANTICS_ENABLED=true`, the tracer is a DDOT SDK. Without it, OTLP export is an undesired partial configuration, and the tracer isn't a DDOT SDK. Then also recommend, without changing it yourself, completing the activation set to move the service to the DDOT SDK, or removing the partial settings to keep it on the Datadog SDK.
+
+This stop is temporary: [issue #301](https://github.com/datadog-labs/agent-skills/issues/301) tracks limiting it to dd-trace-go versions below v2.13.0.
 
 ## Choose the instrumentation path
 
