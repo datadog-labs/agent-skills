@@ -25,7 +25,7 @@ Before the smoke test, confirm the env-only design held:
    ```
 
    A match in a file this run did not change is earlier setup: report it, and change it only as step 2 of `SKILL.md` allows.
-2. **One loader per service.** Each service has exactly one of: `JAVA_TOOL_OPTIONS` with one `-javaagent`; one `--require` of `@opentelemetry/auto-instrumentations-node/register` or `dd-trace/init`; one of `initialize()` or `import ddtrace.auto`; for Go, one of `otelc` or `orchestrion` in the build, or one traditional `setupOTel` bootstrap, DDOT (`ddotel.NewTracerProvider`) or upstream, in builds without them; one `CORECLR_PROFILER`, with `DOTNET_STARTUP_HOOKS` set only for the upstream .NET automatic instrumentation.
+2. **One loader per service.** Each service has exactly one of: one `-javaagent`, in `JAVA_TOOL_OPTIONS` or in the start command of the image; one `--require` of `@opentelemetry/auto-instrumentations-node/register` or `dd-trace/init`; one of `initialize()`, `import ddtrace.auto` or the `ddtrace-run` command; for Go, one of `otelc` or `orchestrion` in the build, or one traditional `setupOTel` bootstrap, DDOT (`ddotel.NewTracerProvider`) or upstream, in builds without them; one `CORECLR_PROFILER`, with `DOTNET_STARTUP_HOOKS` set only for the upstream .NET automatic instrumentation.
 
 ## Smoke test
 
@@ -81,6 +81,8 @@ fi
 ```
 
 A 200 with a non-empty `data` array is level 4. A new service can take a few minutes to appear, so query once a minute for up to 10 minutes after the smoke request; when nothing arrives, stop at level 3 and give the link. A 403 means the application key lacks `apm_read`. On a route through an OpenTelemetry Collector, spans that reach it but not Datadog point to its pipeline: check its logs for exporter errors.
+
+**Request counts.** When a service moved from a Datadog SDK, or a service on a Datadog SDK calls it, compare `trace.<operation name>.hits` with the requests in an access log over the same few minutes, at normal traffic and at the peak. Wait two minutes after the window, because the last metrics arrive late. A lower count points to the sampling of the service that starts the traces ("Moving from a Datadog SDK to a DDOT SDK" in [deployment.md](deployment.md)). Metrics that keep arriving under the old operation names point to an SDK that still computes its own.
 
 ## No-secrets check
 

@@ -121,6 +121,15 @@ When no one can answer, keep the DDOT SDK and record those logs as not configure
 The binary stays the same, but the data changes. Tell the user before the swap, move one service first, and compare it before and after ([S-13](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#s-13-migrate-workloads-from-the-datadog-sdks)):
 
 - **Trace volume and cost can grow.** The sampling rates that the Datadog Agent computes, about 10 traces per second per Datadog Agent, no longer apply. Without sampling settings, a DDOT SDK keeps every trace. Record `datadog.estimated_usage.apm.ingested_spans` for the service first. To reduce the volume, sample in the OpenTelemetry Collector after the connector that computes the RED metrics. On the direct route, set `DD_TRACE_SAMPLE_RATE`, then check the RED metrics against a known number of requests, because this combination is untested.
+- **Request counts can be too low while another service keeps a Datadog SDK.** When that service starts the traces, such as an `nginx` proxy with the Datadog module, the Datadog Agent gives it a sampling rate. The services behind it follow its decision and don't export the dropped traces, so the OpenTelemetry Collector never counts those requests. In a test, a third of them were missing. Set both variables on the service that starts the traces, and tell the user that it raises the ingested volume:
+
+  ```sh
+  DD_TRACE_SAMPLE_RATE=1
+  DD_TRACE_RATE_LIMIT=100000   # traces per second; a sample rate turns on this limit, 100 by default
+  ```
+
+  Without the second one, a load test at up to 347 requests per second counted 2,041 of 4,735 requests; with it, all of them.
+- **Python: turn off the client-side stats.** When a Datadog Agent is reachable, `ddtrace` 4.18.0 also sends it APM RED metrics under the old names, such as `trace.flask.request.hits`, even with `OTEL_TRACES_SPAN_METRICS_ENABLED=false`. Set `DD_TRACE_STATS_COMPUTATION_ENABLED=false`.
 - **Monitors, SLOs and dashboards can stop matching.** In Python, Node.js, .NET and Go, some Datadog APM operation names and their RED metrics change, for example `trace.flask.request.hits` becomes `trace.http.server.request.hits`. In every language, HTTP tags follow the OpenTelemetry semantic conventions, HTTP client spans and server spans without a route get the method only as their Datadog APM resource, such as `GET`, and runtime metrics take OpenTelemetry names, such as `jvm.memory.used`. List what uses the old names, and update it first.
 - **The service identity must not change.** Give `OTEL_SERVICE_NAME`, `service.version` and `deployment.environment.name` the values of `DD_SERVICE`, `DD_VERSION` and `DD_ENV`, and keep those variables with the same values, because they can take precedence. When `DD_SERVICE` isn't set, use the service name that Datadog shows today.
 - **The Datadog features need their settings.** Keep `DD_AGENT_HOST` and the variables of the features in use, such as `DD_PROFILING_ENABLED`.
@@ -149,7 +158,7 @@ DDOT SDKs set no `host.name` in containers, so they don't need these. Then name 
 
 ## Docker Compose
 
-Edit the `environment:` of each in-scope service in each Compose file the project runs. When all services use the map form, one `x-otel` extension field with a YAML anchor holds the shared entries:
+Edit the `environment:` of each in-scope service in each Compose file the project runs. One `x-otel` extension field with a YAML anchor holds the shared entries. It needs the map form (`KEY: value`), because YAML can't merge into the list form (`- KEY=value`). For a service that uses the list form, convert its `environment:` to a map, quote the values `"true"`, `"false"` and numbers, and tell the user that these lines only change form. To leave the lists as they are, repeat the entries in each service instead:
 
 ```yaml
 x-otel: &otel
@@ -333,6 +342,26 @@ The non-secret variables are literal values, so a Dockerfile `ENV` line or a sys
 Export to Datadog's OTLP intake with `otlp_http` needs OpenTelemetry Collector Contrib v0.154.0 or later ([C-15](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#c-15-export-to-datadogs-otlp-intake-with-the-otlp-http-exporter)). The new component names appeared in v0.144.0 for `otlp_http`, v0.151.0 for `span_metrics` and v0.157.0 for `cumulative_to_delta`; later releases accept both names. An existing entry keeps its name, and a new one uses the former name when the OpenTelemetry Collector is older or its version is unknown.
 
 **Recommend one** when none exists. Outside Kubernetes, the order of preference is a DDOT Collector service of the environment (for example a Compose service that runs `datadog/ddot-collector`; it's in Preview), then the [DDOT Collector bundled in the Datadog Agent](https://docs.datadoghq.com/opentelemetry/setup/ddot_collector/), then [OTLP ingest in the Datadog Agent](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest_in_the_agent/). When the user or a policy chooses upstream, an upstream OpenTelemetry Collector, such as OpenTelemetry Collector Contrib, takes the DDOT Collector's place with the same receivers and processors, and exports with `otlp_http` and `span_metrics` instead. ["Run the OpenTelemetry Collector outside Kubernetes"](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#run-the-opentelemetry-collector-outside-kubernetes) lists the configuration rules. On Kubernetes, point to `dd-apm`, as "With the OpenTelemetry Operator (recommended)" describes. Moving a service from the direct route to an OpenTelemetry Collector later changes two variables: the endpoint, and the header removed.
+
+**Add a DDOT Collector** outside Kubernetes only when the user asks for one or agrees to it. Start its `config.yaml` from ["Containers outside Kubernetes"](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#containers-outside-kubernetes) of the guide, and pin the image. This Compose service was tested with `datadog/ddot-collector:7.86.0`:
+
+```yaml
+services:
+  ddot-collector:
+    image: datadog/ddot-collector:7.86.0   # check for a newer release
+    command: ["--config=/etc/otelcol/config.yaml"]
+    restart: always
+    environment:
+      DD_API_KEY: ${DD_API_KEY}
+      DD_SITE: ${DD_SITE:-datadoghq.com}
+      DD_ENV: ${DD_ENV:-local}
+      DD_HOSTNAME: ${DD_HOSTNAME:-my-host}   # the same value as the Datadog Agent of this host, when there is one
+      DD_OTELCOLLECTOR_CONVERTER_FEATURES: pprof,zpages   # the configuration declares cumulative_to_delta itself
+    volumes:
+      - ./ddot-collector/config.yaml:/etc/otelcol/config.yaml:ro
+```
+
+Send the services to `http://ddot-collector:4318`, and add it to their `depends_on`. Attach it to the network of the services when the project names its networks. Check that `docker compose config -q` passes, and that `docker compose logs ddot-collector` shows no exporter error.
 
 **Also recommend a Datadog Agent** next to the OpenTelemetry setup, once and without pressure, whatever the route ([Datadog Agent when no workload needs it](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#choose-ddot-or-upstream-opentelemetry-for-each-component)). Traces, metrics and logs flow without it; it adds Datadog features without a new installation, such as integrations, Universal Service Monitoring, and the DDOT SDK features that use it, and some of them add to the Datadog bill. When an upstream-only policy covers the OpenTelemetry Collector, ask whether it also excludes the Datadog Agent before recommending one. When the user declines, don't repeat it. Never send the same signal through both an OpenTelemetry Collector and a Datadog Agent.
 
