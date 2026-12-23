@@ -343,12 +343,12 @@ Export to Datadog's OTLP intake with `otlp_http` needs OpenTelemetry Collector C
 
 **Recommend one** when none exists. Outside Kubernetes, the order of preference is a DDOT Collector service of the environment (for example a Compose service that runs `datadog/ddot-collector`; it's in Preview), then the [DDOT Collector bundled in the Datadog Agent](https://docs.datadoghq.com/opentelemetry/setup/ddot_collector/), then [OTLP ingest in the Datadog Agent](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest_in_the_agent/). When the user or a policy chooses upstream, an upstream OpenTelemetry Collector, such as OpenTelemetry Collector Contrib, takes the DDOT Collector's place with the same receivers and processors, and exports with `otlp_http` and `span_metrics` instead. ["Run the OpenTelemetry Collector outside Kubernetes"](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#run-the-opentelemetry-collector-outside-kubernetes) lists the configuration rules. On Kubernetes, point to `dd-apm`, as "With the OpenTelemetry Operator (recommended)" describes. Moving a service from the direct route to an OpenTelemetry Collector later changes two variables: the endpoint, and the header removed.
 
-**Add a DDOT Collector** outside Kubernetes only when the user asks for one or agrees to it. Start its `config.yaml` from ["Containers outside Kubernetes"](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#containers-outside-kubernetes) of the guide, and pin the image. This Compose service was tested with `datadog/ddot-collector:7.86.0`:
+**Add a DDOT Collector** outside Kubernetes only when the user asks for one or agrees to it. Start its `config.yaml` from ["Containers outside Kubernetes"](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#containers-outside-kubernetes) of the guide, and pin the image. This Compose service was tested with `datadog/ddot-collector:7.87.0`:
 
 ```yaml
 services:
   ddot-collector:
-    image: datadog/ddot-collector:7.86.0   # check for a newer release
+    image: datadog/ddot-collector:7.87.0   # check for a newer release
     command: ["--config=/etc/otelcol/config.yaml"]
     restart: always
     environment:
