@@ -99,15 +99,11 @@ def _pup_request(
         raise _TransientError("Pup returned a non-JSON response.") from error
 
 
-def _tag_value(value: str) -> str:
-    # Approximates Datadog tag normalization for the account_display_name tag
-    # the integration-interfaces crawlers put on the data they collect.
-    normalized = re.sub(r"[^a-z0-9_\-./:]", "_", value.lower())
-    return re.sub(r"_+", "_", normalized).strip("_")
-
-
-def _logs_query(account_name: str) -> str:
-    return f'{LOGS_QUERY} account_display_name:"{_tag_value(account_name)}"'
+def _logs_query(account_id: str) -> str:
+    # The crawler tags these logs with account_id and account_name, not the
+    # account_display_name tag other integrations use. The ID is exact, so it
+    # needs no tag normalization.
+    return f"{LOGS_QUERY} account_id:{account_id}"
 
 
 def _datadog_site(*, timeout: float) -> str | None:
@@ -128,17 +124,17 @@ def _app_host(site: str) -> str:
     return site if site.count(".") >= 2 else f"app.{site}"
 
 
-def _links(site: str, account_name: str) -> dict[str, str]:
+def _links(site: str, account_id: str) -> dict[str, str]:
     host = _app_host(site)
     return {
         "logs": f"https://{host}/logs?" + urllib.parse.urlencode(
-            {"query": _logs_query(account_name)}
+            {"query": _logs_query(account_id)}
         )
     }
 
 
 def _logs_seen(
-    account_name: str,
+    account_id: str,
     *,
     timeout: float,
 ) -> list[str]:
@@ -147,7 +143,7 @@ def _logs_seen(
         "/api/v2/logs/events/search",
         payload={
             "filter": {
-                "query": _logs_query(account_name),
+                "query": _logs_query(account_id),
                 "from": "now-1h",
                 "to": "now",
             },
@@ -204,9 +200,10 @@ def verify(
             recoverable=False,
         )
 
+    account_id = str(account["id"])
     # The account's only dataflow is always on, so logs are the one check.
     checks: dict[str, dict[str, Any]] = {
-        "logs": {"seen": False, "query": _logs_query(account_name)},
+        "logs": {"seen": False, "query": _logs_query(account_id)},
     }
 
     attempts = 0
@@ -217,7 +214,7 @@ def verify(
             if check["seen"]:
                 continue
             try:
-                sample = _logs_seen(account_name, timeout=remaining())
+                sample = _logs_seen(account_id, timeout=remaining())
             except _TransientError as error:
                 last_error = str(error)
                 continue
@@ -257,7 +254,7 @@ def verify(
         "message": message,
     }
     if arrived and site:
-        result["links"] = _links(site, account_name)
+        result["links"] = _links(site, account_id)
     if pending and last_error:
         result["last_error"] = last_error
     return result
