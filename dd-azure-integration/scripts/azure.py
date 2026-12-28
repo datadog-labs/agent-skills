@@ -1859,9 +1859,11 @@ def post_workflow_selections(site, creds, workflow_type, workflow_id, selections
 
 def run_quickstart_pyz(url_template, site, creds, workflow_id, capture=False):
     """Download the pyz at the pinned commit, require its hardcoded SHA-256, and run it under the
-    user's az session with the four env vars its __main__ reads. Streams stdout/stderr live.
-    With capture=True, also buffers merged stdout+stderr and returns (returncode, text) instead
-    of returncode - needed by LFO's adopt-on-conflict path to detect the pyz's exact refusal."""
+    user's az session with the four env vars its __main__ reads. Its stdout is discarded: it is
+    a loading spinner redrawn five times a second, which floods captured output. Errors and log
+    lines go to stderr, which is streamed live. With capture=True, also buffers stderr and returns
+    (returncode, text) instead of returncode - needed by LFO's adopt-on-conflict path to detect
+    the pyz's exact refusal."""
     url = url_template % QUICKSTART_PYZ_REF
     name = Path(url).name
     expected_sha256 = QUICKSTART_PYZ_SHA256.get(name)
@@ -1881,16 +1883,16 @@ def run_quickstart_pyz(url_template, site, creds, workflow_id, capture=False):
         })
         command = [sys.executable, "-I", str(pyz)]
         if not capture:
-            proc = subprocess.run(command, env=env)
+            proc = subprocess.run(command, env=env, stdout=subprocess.DEVNULL)
             return proc.returncode
         proc = subprocess.Popen(
-            command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
             bufsize=1, universal_newlines=True,
         )
         buffered = []
-        for line in proc.stdout:
-            sys.stdout.write(line)
-            sys.stdout.flush()
+        for line in proc.stderr:
+            sys.stderr.write(line)
+            sys.stderr.flush()
             buffered.append(line)
         return proc.wait(), "".join(buffered)
 
