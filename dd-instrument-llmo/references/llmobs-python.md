@@ -26,7 +26,7 @@ The tracer must load before any LLM library. Otherwise it cannot patch the LLM c
 
 ### Tracer already started
 
-If Phase 1d found that `ddtrace-run` or `import ddtrace.auto` already starts the tracer (for APM, for example), keep that start unchanged and add no `LLMObs.enable(...)`. With that start, the variables in the next section are what turn LLM Observability on: add the missing ones to what the start path loads, then the key. An existing APM setup usually means a Datadog Agent exists, so check goal 4 below before you set agentless mode.
+If Phase 1d found that `ddtrace-run` or `import ddtrace.auto` already starts the tracer (for APM, for example), keep that start unchanged and add no `LLMObs.enable(...)`. With that start, the variables in the next section are what turn LLM Observability on: add the missing ones to what the start path loads, correct a `DD_LLMOBS_ENABLED` that is set to `false` or `0` (`common-credentials.md`), then add the key. An existing APM setup usually means a Datadog Agent exists, so check goal 4 below before you set agentless mode.
 
 ### Preferred: `ddtrace-run` in the start command
 

@@ -44,6 +44,20 @@ printf '%s\n' 'DD_LLMOBS_ENABLED=1' 'DD_LLMOBS_ML_APP=<app name>' >> <env file>
 
 The first line adds a newline when the file does not end with one. Without it, the first appended line joins the file's last line.
 
+A name that is already set can still turn LLM Observability off: with `DD_LLMOBS_ENABLED=false` or `0`, the preload does not start it and `LLMObs.enable()` returns without starting it. This variable is not a secret, so check its value:
+
+```sh
+grep -nE '^(export )?DD_LLMOBS_ENABLED=' <env file>
+```
+
+If it is not `1` or `true`, change only that line, and tell the user that you turned it on:
+
+```sh
+sed -i.bak -E 's/^(export )?DD_LLMOBS_ENABLED=.*/\1DD_LLMOBS_ENABLED=1/' <env file> && rm <env file>.bak
+```
+
+Correct the same setting where a Dockerfile, Compose file or deploy manifest sets it, because the service's environment usually wins over the env file.
+
 ## Write the key
 
 Use the first source that applies:
