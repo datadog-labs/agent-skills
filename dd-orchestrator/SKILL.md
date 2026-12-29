@@ -307,7 +307,8 @@ the detected context before the confirm gate. If their target is outside a skill
 example a MySQL or Aurora database for an RDS PostgreSQL skill, or a serverless service for the
 profiler), do not dispatch that skill or any prerequisite that only it needs; list the product
 under "Not automated" instead, drop those nodes from the Plan table, and record them in `$TRACE` as
-Step 7 describes.
+Step 7 describes. When the caveat rules out only some of the requested products that the skill sets
+up, keep the skill for the others, and list only the products it rules out under "Not automated".
 
 ### SUMMARY block — Step 8 (terminal output)
 
