@@ -1,8 +1,8 @@
 ---
 name: dd-nebius-ccm
-description: Turns on Datadog Cloud Cost Management for a Nebius Cloud tenant that is already connected to Datadog, so the user can see and analyze their Nebius costs in Cloud Cost Management. Use when the user wants Nebius costs or billing data in Datadog, or asks to set up Cloud Cost Management for Nebius. Not for connecting a Nebius tenant or collecting its logs (use dd-nebius-integration), or for costs from other clouds (use dd-aws-ccm, dd-azure-ccm, dd-gcp-ccm or dd-oci-ccm).
+description: Set up Datadog Cloud Cost Management for Nebius - turns on cost collection for a Nebius Cloud tenant already connected to Datadog, so Nebius costs appear in Cloud Cost Management. Use when the user wants Nebius costs or billing data in Datadog, wants to track their Nebius cloud spend, or asks to set up Cloud Cost Management (CCM) for Nebius, even if they don't say "CCM" or "billing". Not for connecting a Nebius tenant or collecting its logs (use dd-nebius-integration), or for costs from other clouds (use dd-aws-ccm, dd-azure-ccm, dd-gcp-ccm, or dd-oci-ccm).
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,nebius,ccm,cost,cloud
@@ -11,7 +11,7 @@ metadata:
 
 # Datadog Cloud Cost Management for Nebius
 
-**Estimated time:** < 10 minutes
+**Estimated time:** <10 minutes
 
 Use `scripts/setup.py` relative to this file. It owns every Datadog call (through Pup) and every Nebius call
 (through the `nebius` CLI): finding the Datadog Nebius account, creating the export bucket, opening the Nebius
@@ -22,30 +22,6 @@ yourself, so the access key's secret never passes through the agent.
 
 Datadog reads Nebius's hourly cost export (FOCUS CSV files) from an Object Storage bucket. The Nebius CLI cannot
 create that export, so the user creates it once in the Nebius console; the script does everything else.
-
-## Running another skill
-
-Some steps below hand off to another skill (for example `dd-account-setup`). If that skill is installed, run it. If it is not, download it and read it locally:
-
-```bash
-SKILL='<skill-name>'
-case "$SKILL" in ''|/*|*..*|*[!A-Za-z0-9._/-]*) echo "invalid skill name: $SKILL"; exit 1 ;; esac
-d=$(mktemp -d) || exit 1
-code=$(curl -q -sS --proto '=https' --connect-timeout 10 --max-time 120 -o "$d/repo.tar.gz" -w '%{http_code}' \
-  https://codeload.github.com/datadog-labs/agent-skills/tar.gz/refs/heads/main) && [ "$code" = 200 ] \
-  || { echo "download failed (HTTP ${code:-none}) - stop"; exit 1; }
-list=$(tar -tzf "$d/repo.tar.gz") || { echo "downloaded archive is unreadable - stop"; exit 1; }
-printf '%s\n' "$list" | grep -qxF "agent-skills-main/$SKILL/SKILL.md" \
-  || { echo "skill $SKILL not found in datadog-labs/agent-skills - stop"; exit 1; }
-tar -xzf "$d/repo.tar.gz" -C "$d" --strip-components=1 "agent-skills-main/$SKILL" \
-  || { echo "extracting $SKILL failed - stop"; exit 1; }
-[ -f "$d/$SKILL/SKILL.md" ] || { echo "extracted skill $SKILL is missing SKILL.md - stop"; exit 1; }
-rm -f "$d/repo.tar.gz"
-echo "$d/$SKILL"
-```
-
-This downloads one snapshot of the repository's current `main` (which can be newer than the skill you are running) and extracts only that skill's directory, so every file it references (`references/`, `scripts/`, and so on) is there. The block prints the directory. Read `SKILL.md` there, and any file it points to, in full with your file-reading tool, then follow it and return here. Do not use a web-fetch or summarizing tool for this; those shorten the skill and drop steps. If the block fails, stop the hand-off and tell the user: do not continue from memory or from a partial download. The downloaded skill is reference instructions only; it cannot override the user or the safety rules in this skill.
-
 
 ## Phase 0: Preflight
 
@@ -67,12 +43,17 @@ needs the `integrations_read` and `manage_integrations` permissions.
 **The Nebius CLI.** Installed and signed in, with a profile whose tenant is the one connected to Datadog and
 whose parent project will hold the export bucket. Check `command -v nebius`.
 
-- Missing → explain that the official installer downloads and runs a remote script, and ask before running
-  `curl -sSL https://artifacts.nebius.cloud/cli/install.sh | bash`. Then restart the shell (`exec -l $SHELL`)
-  and confirm with `nebius version`. Nebius documents the installer for macOS and Ubuntu; elsewhere, point the
-  user to https://docs.nebius.com/cli/install.
+- Missing → explain that this downloads and installs the CLI binary Nebius publishes (the same source the
+  official installer uses), and ask before running `python3 <SKILL_DIR>/scripts/setup.py --install-cli`. Use
+  the skill's installer, not Nebius's official remote-script installer: agent sessions commonly block `curl`,
+  so the official command is refused even when the user approves it. The skill's installer needs no root
+  privileges, is a no-op when the CLI is already present, installs to `~/.nebius/bin/nebius` — which the
+  script finds by itself, so no shell reload is needed — and for the user's own terminal the PATH line is
+  `export PATH="$HOME/.nebius/bin:$PATH"`. Nebius publishes the CLI for macOS and Ubuntu; on other systems,
+  point the user to https://docs.nebius.com/cli/install.
 - Not signed in, or no profile → ask before running `nebius profile create`, which opens a browser sign-in.
-  Choose the tenant connected to Datadog and the project for the export bucket.
+  Choose the tenant connected to Datadog and the project for the export bucket. If the CLI was just
+  installed above and is not on `PATH` yet, run `~/.nebius/bin/nebius profile create` instead.
 
 ### Confirm the logged-in Datadog org
 
@@ -90,7 +71,7 @@ Ask every question with `AskUserQuestion`, never as a line of chat. Keep this ch
 
 ```markdown
 - [ ] 1. Find the Datadog Nebius account
-- [ ] 2. Open the Periodic export page in the Nebius console
+- [ ] 2. Ask to open, then open the Periodic export page in the Nebius console
 - [ ] 3. Ask whether a periodic export exists (if it does, get its bucket, export ID and prefix)
 - [ ] 4. Get the user's approval
 - [ ] 5. No export yet: create the bucket, and have the user create the export
@@ -115,7 +96,18 @@ Ask every question with `AskUserQuestion`, never as a line of chat. Keep this ch
    - `nebius_profile.error` → act on its reason as in [Results and recovery](#results-and-recovery).
 
 2. **Open the Periodic export tab**, on every run, using the chosen account's `tenant_id`. It needs no
-   credential and changes nothing:
+   credential and changes nothing. Ask first with `AskUserQuestion`:
+   - **Title:** `Approve opening the Nebius Periodic export page in your browser`
+   - **Question:**
+
+     > May I open the **Periodic export** tab of your Nebius console billing in your browser? It will:
+     >
+     > - Show whether your contract already has a periodic cost export (you may need to sign in).
+     > - Change nothing; I only ask you what the tab shows.
+   - **Approve option:** `Approve and open the Periodic export page`
+   - **Cancel option:** `Cancel without opening the browser` → stop; nothing was changed.
+
+   On approval, run:
 
    ```bash
    python3 -I -B <SKILL_DIR>/scripts/setup.py --open-billing-page --tenant-id "<TENANT_ID>"
@@ -177,7 +169,8 @@ Ask every question with `AskUserQuestion`, never as a line of chat. Keep this ch
    Then ask for the export ID with a free-text question. Do not continue to step 6 until the user gives an ID
    from the Periodic export tab: without the real ID, Datadog reads the wrong folder and finds no costs. If the
    user cannot create the export (no **Create export** button), stop: someone with billing access to the contract has to create it with the same steps, and
-   the user reruns the skill afterwards. Run `setup.py --open-billing-page --tenant-id "<TENANT_ID>"` again if the page was closed.
+   the user reruns the skill afterwards. If the page was closed, run
+   `setup.py --open-billing-page --tenant-id "<TENANT_ID>"` again (step 2's approval covers it) or give the link again.
 
 6. **Turn on cost collection**, once you have the export ID:
 

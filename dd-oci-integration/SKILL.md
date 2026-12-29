@@ -12,7 +12,7 @@ metadata:
 
 # Datadog OCI Integration
 
-**Estimated time:** < 20 minutes
+**Estimated time:** <20 minutes
 
 You are helping a user set up the Datadog OCI integration. The default path is the **QuickStart**: the
 same pinned `datadog-integration` stack the Datadog UI's tile deploys ("Add New Tenancy" → "Create OCI
@@ -136,6 +136,20 @@ it is missing: `brew install oci-cli` on macOS; on Linux, Oracle's install scrip
 downloads and runs Oracle's own script and ask before running it. Only a headless host that offers no terminal
 makes `profile-setup.py` exit; it then tells the user to run it in their own terminal, where nothing
 done so far is lost.
+
+`profile-setup.py` opens the browser as soon as it starts, so ask once before running it, with
+`AskUserQuestion`:
+
+- **Title:** `Approve opening the OCI Console API keys page in your browser`
+- **Question:**
+
+  > May I open the **API keys** page of your OCI Console profile in your browser? It will:
+  >
+  > - Let you add the public key I generate on this machine (the private key never leaves it).
+  > - Have you paste the config snippet the Console shows into a separate terminal window, then write
+  >   `~/.oci/config` and check the profile. No secret passes through this conversation.
+- **Approve option:** `Approve and open the API keys page`
+- **Cancel option:** `Cancel without opening the browser` → stop without running the script; nothing was changed.
 
 The picked profile's name goes to every later command as `--profile` (the `setup` refusal that names a
 missing or incomplete profile is this phase resurfacing - fix it here, not by skipping the check).

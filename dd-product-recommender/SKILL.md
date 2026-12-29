@@ -169,6 +169,7 @@ detected. If the whole repo turns up little or nothing instrumentable, note that
    | Source Map Uploads | a JS frontend with a bundler/minifier |
    | Real User Monitoring (RUM) / Error Tracking (mobile) | a mobile app |
    | LLM Observability | an LLM/AI library in use |
+   | AI Guard | an LLM/AI library in use |
    | Database Monitoring | a database |
    | Serverless Monitoring | serverless (Lambda/Vercel/Cloud Run/Azure Functions) |
    | Network Device Monitoring | SNMP / physical network devices |
@@ -343,6 +344,11 @@ Azure (`azure-*`, `provider "azurerm"`). The cloud **integration** (metrics/logs
 foundational; **Cloud Cost Management** and **Cloud Security Management (CSPM/CIEM)** are situational
 (recommend on cost / security intent).
 
+Neoclouds **CoreWeave** (CKS, `coreweave` kubeconfig/context) and **Nebius** (Managed Kubernetes,
+`nebius` CLI) run Kubernetes clusters with GPU node pools → Infrastructure Monitoring + Log Management
+(foundational); **GPU Monitoring** is situational, recommended only when GPU workloads are signaled
+(`nvidia.com/gpu` resource requests, CUDA, `nvidia-smi`, GPU node pools).
+
 ### IaC → IaC Security / Code Security (Situational, security-gated)
 Officially scans **Terraform** (`*.tf`), **CloudFormation** (`template.yaml` w/ `AWS::`), **Kubernetes
 manifests**, **Helm** (renders to K8s). CDK/Pulumi synthesize to CFN/TF → scan the synthesized output.
@@ -351,10 +357,14 @@ manifests**, **Helm** (renders to K8s). CDK/Pulumi synthesize to CFN/TF → scan
 GitHub Actions (`.github/workflows/`) · GitLab CI (`.gitlab-ci.yml`) · Jenkins (`Jenkinsfile`) ·
 CircleCI (`.circleci/`) · Buildkite · Azure Pipelines. Cloud CIs use Agentless mode.
 
-### Test frameworks → Test Optimization (Situational)
+### Test frameworks → Test Optimization (Situational); Code Coverage (Situational)
 pytest · jest (jest-circus) · mocha · vitest · junit/testng/spock · playwright (links to RUM) ·
 **cypress (manual instrumentation only)** · rspec/minitest · **go test (via Orchestrion)** ·
 .NET xUnit/NUnit/MSTest · Swift XCTest.
+
+**Code Coverage** is recommended with Test Optimization when the repo already uploads coverage reports:
+a CI step or script producing `lcov`, Cobertura, JaCoCo, `coverage.out` (Go), Clover, OpenCover or
+SimpleCov output. It complements Test Optimization and does not replace it.
 
 ### LLM / AI libraries → LLM Observability (Foundational for an LLM app — the headline product)
 Auto-instrumentation matrix (Python unless noted):
@@ -372,6 +382,10 @@ Auto-instrumentation matrix (Python unless noted):
 | llamaindex | ✗ not auto (manual SDK / OTel) | `llama-index`, `llamaindex` |
 
 Also auto-supported (Python): Claude Agent SDK, Strands Agents, vLLM.
+
+When an LLM/AI library is present and the user's goal involves runtime AI/LLM security (prompt
+injection, jailbreaks, guardrails, or unsafe tool calls), **AI Guard** leads the recommendation
+(paired with LLM Observability).
 
 ### Networking → NDM vs CNM (Situational)
 - **SNMP / physical or virtual network devices** (routers, switches, firewalls) → **Network Device
@@ -472,6 +486,7 @@ surface, or an LLM goal with no LLM library, must **not** lead with the cloud/LL
 | Intent signal in user language | Anchor product | Tier | Confidence |
 |---|---|---|---|
 | AI / LLM / GenAI / prompts / agents / tokens | **LLM Observability** | defining | well-established |
+| prompt injection / jailbreaks / AI security / LLM guardrails | **AI Guard** | defining | well-established |
 | security / SIEM / threat detection / compliance | **Cloud SIEM** | defining | well-established |
 | cloud posture / misconfig / CSPM / DevSecOps | **Cloud Security Management** | defining | well-established |
 | network devices / SNMP / switches / routers / NetFlow | **Network Device Monitoring** | defining | well-established |
@@ -487,7 +502,9 @@ shift decisively to the security suite: lead with Cloud SIEM + Cloud Security Ma
 Code Security / App & API Protection / Workload Protection per the specific signal. If there is **no
 cloud SDK / IaC / centralized-log surface** in the code, do not lead with SIEM/CSPM; lead with the
 *code-level* security products that are supported (**Code Security** for SAST/SCA, **App & API
-Protection** for a public API), and name SIEM/CSPM only as conditional adds.
+Protection** for a public API), and name SIEM/CSPM only as conditional adds. When the security goal
+specifically targets runtime LLM protection (prompt injection, jailbreaks, or guardrails) and the
+codebase uses an LLM library, lead with **AI Guard** instead of SIEM/CSPM.
 
 ### Intent without a supporting stack (the mismatch rule)
 
@@ -518,7 +535,9 @@ Foundation (Infra / Logs / APM) is assumed beneath all of these — name it brie
 **AI / LLM observability** — confidence: well-established
 - Triggers: LLM, GenAI, AI app, chatbot, agent, RAG, prompt, token usage, model latency/cost; an LLM
   client library in the stack.
-- Lead (defining): **LLM Observability**.
+- Lead (defining): **LLM Observability**, or **AI Guard** (ahead of LLM Observability and generic
+  security products) when the goal is runtime LLM security (prompt injection, jailbreaks,
+  guardrails, or unsafe model/tool actions) and an LLM library is in the stack.
 - Strong adds: **APM** + **Log Management**.
 - Do NOT add RUM / DBM / Source Maps unless independently signaled.
 
@@ -609,6 +628,8 @@ Foundation (Infra / Logs / APM) is assumed beneath all of these — name it brie
   → consolidation play (foundation + long-tail).
 - "wants observability into an LLM/AI application"
   → LLM Observability (+ APM + Logs).
+- "wants to protect an LLM/AI application from prompt injection, jailbreaks, or unsafe model/tool actions"
+  → AI Guard (+ LLM Observability).
 - "wants to proactively monitor uptime and key user flows / core web vitals"
   → Synthetics + RUM.
 
@@ -683,11 +704,13 @@ refers to it by another name.
 |---|---|---|
 | **CI Visibility** | niche | CI/CD Visibility, Pipeline Visibility, CI pipeline monitoring |
 | **Test Optimization** | niche | Test Visibility, flaky-test detection, test analytics, Test Impact Analysis |
+| **Code Coverage** | niche | code coverage, coverage reports, LCOV, Cobertura, JaCoCo, SimpleCov, coverage uploads |
 
 **LLM / AI**
 | Canonical name | Commonality | Aliases / how it shows up |
 |---|---|---|
 | **LLM Observability** | niche | LLM Obs, LLMObs, AI/GenAI observability, prompt/model monitoring, token & cost tracking |
+| **AI Guard** | niche | AI Firewall, LLM security, prompt injection protection, jailbreak detection, AI guardrails |
 
 **Service management**
 | Canonical name | Commonality | Aliases / how it shows up |
@@ -701,7 +724,7 @@ refers to it by another name.
 | Canonical name | Commonality | Aliases / how it shows up |
 |---|---|---|
 | **Custom Metrics** | niche | custom metrics/events, DogStatsD metrics, MetricsWithoutLimits |
-| **GPU Monitoring** | niche | NVIDIA/GPU metrics |
+| **GPU Monitoring** | niche | NVIDIA/GPU metrics, GPU utilization, `nvidia.com/gpu`, GPU fleets, CoreWeave/Nebius GPU node pools |
 | **IoT Monitoring** | niche | device/edge monitoring |
 | **Feature Flags** | niche | feature flagging, feature toggles |
 | **App Builder** | niche | low-code internal apps |

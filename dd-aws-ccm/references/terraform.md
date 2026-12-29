@@ -11,6 +11,10 @@ for Legacy CUR or 2b and 5b for CUR 2.0, and substitutes the placeholders collec
 | `<DATADOG_INTEGRATION_ROLE_NAME>` | Phase 1 (`auth_config.role_name`) |
 | `<EXPORT_NAME>`, `<BUCKET_NAME>`, `<EXPORT_PATH_PREFIX>`, `<BUCKET_REGION>` | Phase 2 |
 
+The Datadog provider must be `>= 4.31.0` (render pins it there). On commercial sites the provider
+authenticates through pup (`DD_USE_PUP=true` and `DD_ORG_UUID`, set by the script, with no API/app
+key in its environment); on government sites it uses the user's `DD_API_KEY` / `DD_APP_KEY` pair.
+
 ## Section 1a: S3 Bucket
 
 ```hcl

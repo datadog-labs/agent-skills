@@ -42,6 +42,7 @@ PRODUCT_TOKENS = {
     "cloud siem": "cloud-siem",
     "app and api protection": "aap", "app & api protection": "aap", "aap": "aap", "asm": "aap",
     "appsec": "aap", "application security management": "aap",
+    "ai guard": "ai-guard", "ai-guard": "ai-guard", "aiguard": "ai-guard",
     # Code Security (IAST and SCA) is a separate product with no setup skill yet, so it
     # dead-ends honestly instead of falling into AAP through the generic "appsec" alias.
     "code security": "code-security", "iast": "code-security", "sca": "code-security",
@@ -65,6 +66,7 @@ PRODUCT_TOKENS = {
     "debug id source map uploads": "source-maps-debug-id", "debug id sourcemaps": "source-maps-debug-id",
     "debug id source maps": "source-maps-debug-id", "source-maps-debug-id": "source-maps-debug-id",
     "mobile rum": "rum-mobile", "rum mobile": "rum-mobile", "mobile monitoring": "rum-mobile",
+    "rum-mobile": "rum-mobile",
     "datadog app": "apps", "datadog apps": "apps", "dashboards app": "apps",
 }
 
@@ -100,7 +102,12 @@ PLATFORM_ALIASES = {
 # Native and Expo apps share one mobile RUM path (dd-instrument-rum).
 APP_PLATFORM_ALIASES = {
     "react native": "react-native", "reactnative": "react-native", "expo": "react-native",
+    "web": "browser",
 }
+# Scope values that name the client app a skill instruments. For one of these app
+# platforms, a skill scoped to others does not fit (a browser-only skill does not fit
+# a React Native app). Any other --app-platform value filters nothing.
+CLIENT_SCOPES = {"browser", "react-native", "android", "ios"}
 CLOUD_ALIASES = {
     "amazon": "aws", "amazon web services": "aws", "google": "gcp", "google cloud": "gcp",
     "microsoft azure": "azure", "az": "azure",
@@ -512,6 +519,16 @@ class Router:
             if not cands:
                 dead_ends.append(f"{_san(label)} — no setup skill yet (not automated)")
                 return None
+            app = ctx.get("app_platform")
+            if app in CLIENT_SCOPES:
+                in_app = [n for n in cands
+                          if not CLIENT_SCOPES & set(n["scope"]) or app in n["scope"]]
+                if not in_app:
+                    covered = sorted({s for n in cands for s in n["scope"] if s in CLIENT_SCOPES})
+                    dead_ends.append(f"{_san(label)} — not automated for app_platform='{_san(app)}'"
+                                     f" (covered: {', '.join(covered)})")
+                    return None
+                cands = in_app
             matches = [n for n in cands if fits(n)]
             if not matches:
                 plats = sorted({p for n in cands for p in n["platform"]})
@@ -570,9 +587,10 @@ class Router:
                 if not p or p == "none":
                     add_choice("platform", self.install); return (None, False)
                 candidates = [n for n in self.install.get(p, []) if fits(n)]
+                already_staged = [n for n in candidates if n["key"] in include]
                 generic = [n for n in candidates if n["action"] in ("install", "install-agent")]
                 n = choose_implementation(
-                    generic or candidates,
+                    already_staged or generic or candidates,
                     f"platform-install:{p} capability",
                     f"platform-install:{p}",
                 )
@@ -659,9 +677,11 @@ class Router:
             return False
 
         # Process products in a canonical order so the plan is INDEPENDENT of input order:
-        # installer-delivered products (infra/logs) go LAST, so they reuse an already-staged
-        # specific installer (e.g. apm-agent-install-*) instead of adding a redundant generic
-        # agent install. Non-installer products keep a stable token order. (combinatorial invariant)
+        # Three processing tiers in _proc_order (combinatorial invariant):
+        #   0: regular non-installer products (stable token order)
+        #   1: enable skills requiring a generic platform-install (e.g. AI Guard), so they
+        #      run after APM and reuse an already-staged apm-agent-install-*
+        #   2: installer-delivered products (infra/logs) go LAST to reuse any staged installer
         def installer_delivered(tok):
             # Decided in this platform's context, not globally: a product counts as
             # installer-delivered if an installer for this platform delivers it, or if no
@@ -676,9 +696,17 @@ class Router:
             return bool(p) and p != "none" and any(
                 tok in n.get("delivers", []) and fits(n) for n in self.install.get(p, []))
 
+        def needs_generic_install(tok):
+            return any(
+                r.get("category") == "platform-install"
+                for n in self.enable.get(tok, [])
+                for r in n.get("requires", [])
+            )
+
         def _proc_order(nm):
             t = normalize_product(nm, self.product_tokens)
-            return (1 if installer_delivered(t) else 0, t or "", str(nm))
+            tier = 2 if installer_delivered(t) else (1 if needs_generic_install(t) else 0)
+            return (tier, t or "", str(nm))
         for name in sorted(products, key=_proc_order):
             tok = normalize_product(name, self.product_tokens)
             if tok is None:
@@ -691,8 +719,8 @@ class Router:
                 if not p or p == "none":
                     # No platform detected. An out-of-the-box cloud integration that
                     # delivers this product for the detected cloud (agentless
-                    # web-integration log forwarding — the s1 <cloud>-log-forwarding
-                    # setups and the local Nebius/CoreWeave integrations) satisfies
+                    # web-integration log forwarding — the dd-<cloud>-log-forwarding
+                    # skills and the local Nebius/CoreWeave integrations) satisfies
                     # it WITHOUT an Agent install path, so the plan stays cloud-only
                     # instead of demanding a platform choice. Only a cloud with no
                     # such forwarder falls back to the platform choice.
@@ -1111,7 +1139,7 @@ def main():
     ap.add_argument(
         "--include-disabled",
         action="store_true",
-        help="route over the full capability model, including disabled (private / not-GA) "
+        help="route over the full capability model, including disabled "
              "implementations; shows the path a skill would take once its source is enabled",
     )
     ap.add_argument(

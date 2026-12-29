@@ -12,7 +12,7 @@ metadata:
 
 # Datadog Slack integration
 
-**Estimated time:** < 5 minutes
+**Estimated time:** <5 minutes
 
 Connect Slack to Datadog in three user-driven moves: the **workspace type** they confirm,
 the **OAuth grant** on that Slack workspace, then the **channel** they pick, added through
@@ -43,11 +43,11 @@ Copy and tick off:
 - [ ] 2. `accounts`: existing account? → stop / add a channel (go to 7) / new workspace
 - [ ] 3. Slack for Government? → yes: point to the UI and stop
 - [ ] 4. Enterprise Grid/Select and org owner? → ask about audit logs
-- [ ] 5. `authorize --open`
+- [ ] 5. Approval to open the consent screen → `authorize --open` (headless: without `--open`)
 - [ ] 6. `wait` in the background until the account appears
 - [ ] 7. Ask for the channel, then `add-channel` → `listed: true`
 - [ ] 8. `test-notification` → exit 0
-- [ ] 9. (If chosen in 4) `audit-logs --open`
+- [ ] 9. (If chosen in 4) approval → `audit-logs --open`
 - [ ] 10. Final report
 
 ## Phase 0: Preflight
@@ -198,6 +198,20 @@ the audit-logs app is installed by the organization owner — see the public doc
 
 ### 5. Mint and open the Slack OAuth authorize URL
 
+**Ask for approval** once, before anything opens, with `AskUserQuestion`:
+
+- **Title:** `Approve opening Slack's consent screen in your browser`
+- **Question:**
+
+  > May I open Slack's consent screen for the Datadog app in your browser? It will:
+  >
+  > - Let you pick the Slack workspace and allow Datadog to connect it to the Datadog org **<org name>**.
+  > - Then I wait in the background for the connection to land; I never click Allow for you or see any Slack credential.
+- **Approve option:** `Approve and open the consent screen`
+- **Cancel option:** `Cancel without opening the browser` → stop; nothing was changed.
+
+Re-running this step for a fresh URL (expired `state`, timed-out `wait`) is covered by this approval.
+
 ```bash
 python3 -I -B <skill>/scripts/slack_setup.py authorize --open
 ```
@@ -286,9 +300,15 @@ python3 -I -B <skill>/scripts/slack_setup.py add-channel '#ops'
 
 - One configured account → it is used automatically; several → the command refuses and
   lists them; pass `--account <name>` (the name the poll reported) to choose.
-- This POSTs `{"name": "#ops"}` to
+- It first checks that the channel exists in the account's Slack workspace (Datadog stores
+  any name it is sent, so a typo would otherwise look added). Then it POSTs
+  `{"name": "#ops"}` to
   `https://api.<site>/api/v1/integration/slack/configuration/accounts/<account>/channels`
-  through `pup api`, then re-lists the channels and reports whether the new one shows up.
+  through `pup api`, re-lists the channels, and reports whether the new one shows up.
+- **`… does not exist in Slack workspace …`** (exit 1, nothing added) → tell the user the
+  channel was not found and ask again, offering `suggest-channels --query <part>` matches.
+  If it is a private channel, have them run `/invite @Datadog` in it, then rerun; only if
+  Datadog still cannot see it, rerun with `--skip-channel-check`.
 - Exit 0 with `listed: true` → done. Anything else → report the error plainly (the script
   surfaces the API's own `errors` array); do not retry silently or claim success.
 
@@ -309,7 +329,19 @@ guidance from Important Notes); the message arriving in Slack is the real confir
 ### 9. Audit logs (optional, enterprise follow-up)
 
 If Phase 1 established an Enterprise Grid/Select org, the user is the organization
-owner, and they chose to enable audit logs, run this after the channel setup:
+owner, and they chose to enable audit logs, then after the channel setup ask with `AskUserQuestion`:
+
+- **Title:** `Approve opening Slack's audit-logs consent screen in your browser`
+- **Question:**
+
+  > May I open Slack's audit-logs consent screen in your browser? It will:
+  >
+  > - Ask you, as the Slack organization owner, to allow Datadog to read your org's audit logs (`auditlogs:read`).
+  > - Then I report audit logs as requested; I cannot check from here that the grant landed.
+- **Approve option:** `Approve and open the audit-logs screen`
+- **Cancel option:** `Cancel without opening the browser` → stop; nothing was changed.
+
+On approval, run:
 
 ```bash
 python3 -I -B <skill>/scripts/slack_setup.py audit-logs --open
