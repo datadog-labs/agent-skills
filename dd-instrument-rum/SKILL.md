@@ -80,7 +80,7 @@ Read `references/rum-core.md`, then read exactly the applicable framework refere
 | Nuxt | `references/rum-nuxt.md` |
 | Svelte, vanilla, generic SPA, iframe-hosted app | `references/rum-other-frameworks.md` |
 
-Validate every prerequisite in the selected reference before provisioning credentials or editing. When one is unmet, look for an existing init (next section) before you stop: a valid init already collects RUM data without the framework plugin. Do not upgrade a framework and do not silently fall back to core-only RUM when a detected framework plugin is incompatible.
+Validate every prerequisite in the selected reference before provisioning credentials or editing. When one is unmet, look for an existing init (next section) before you stop: a valid init works without the framework plugin. Do not upgrade a framework and do not silently fall back to core-only RUM when a detected framework plugin is incompatible.
 
 ### Detect existing RUM instrumentation
 
@@ -100,7 +100,7 @@ Treat package presence alone as insufficient: a dependency may be unused.
 
 - **No init:** add one using the selected reference.
 - **One valid init:** keep its location and all existing values. Do not resolve or apply replacement credentials. Add only missing compatible plugin/router/error wiring to it.
-- **One valid init, but a framework prerequisite is unmet** (for example React 17): this rule replaces the stop rule in the framework reference. Treat the setup as complete: make no code or package changes, and add no plugin. In the report, set `success` to `true`, say that RUM already runs, and name the framework tracking that is missing with the detected and required versions.
+- **One valid init, but a framework prerequisite is unmet** (for example React 17): this rule replaces the stop rule in the framework reference. Follow the complete-setup rule below, and add no package or plugin. The unmet prerequisite alone is not a failure: set `success` from the Phase 3 checks. In the report, say that the existing init was kept, and name the framework tracking that is missing with the detected and required versions. Say that RUM collects data only if you verified it; if `sessionSampleRate` is `0`, say that the init sends no sessions.
 - **One init with missing or invalid required credentials/site:** stop and report the invalid configuration; do not layer another init over it.
 - **Multiple init calls or mixed npm/CDN setups:** stop and report every location unless they can be proven to be one mutually exclusive setup. Do not guess which setup should win.
 - **Complete setup:** make no code changes; still run the RUM application step below and the applicable verification.
