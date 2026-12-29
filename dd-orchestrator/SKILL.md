@@ -36,8 +36,8 @@ composition is computed from the capability graph in
   (`kind`, `product`, `platform`, `cloud`), a category-level `requires` graph, optional `after`
   ordering behind products already in the plan, and a `source.url`.
   `resolve.py` composes the plan from it. Do not hand-maintain a routing table.
-- **Only enabled skills route.** Each node carries `enabled` (the two public sets — `agent-skills`
-  + `dd-source` `status: ga` — plus this repo's own skills; everything else is disabled). `resolve.py`
+- **Only enabled skills route.** Each node carries `enabled` (the public `agent-skills` set;
+  everything else is disabled). `resolve.py`
   composes **only** from enabled skills in real time; a disabled skill is treated as unavailable and
   surfaces as a dead-end (demand signal).
 - **Use repository evidence and the developer's stated context.** Platform
@@ -67,8 +67,8 @@ composition is computed from the capability graph in
   source and run it inline (invoke, not install)**:
   `python3 dd-orchestrator/scripts/fetch_skill.py <id>` materializes the skill (its
   `SKILL.md` plus any `references/` and `scripts/`) into a temp dir from the newest public source,
-  and you then execute that `SKILL.md`. Sources always track the newest version (`main` / the live
-  onboarding-API render) — nothing is pinned. You may NOT infer, summarize, or hand-author a
+  and you then execute that `SKILL.md`. Sources always track the newest version (`main`) —
+  nothing is pinned. You may NOT infer, summarize, or hand-author a
   skill's result in its place. The only permitted non-execution is a hard failure of the fetch or
   the skill itself, which stops that dependency chain and is reported (see *Sequential dispatch*
   below), or a node removed before the confirm gate because the developer's target is outside its
@@ -157,13 +157,23 @@ developer goal
    yourself; `resolve.py --trace` refuses to run without a declared `--intent-mode`.
 4. **Detect context** — use repository evidence (k8s manifests, Dockerfile, `serverless.yml`,
    Terraform/SDK/provider signals) or an unambiguous platform/cloud stated in the goal. Pass known
-   values to `resolve.py` as `--platform` / `--cloud`. Leave unknown values unset; ask when a needed
+   values to `resolve.py` as `--platform` / `--cloud`. Amazon ECS task definitions on either launch
+   type mean `--platform ecs --cloud aws`: a JSON file with `family` and `containerDefinitions`,
+   Terraform `aws_ecs_task_definition`, CDK `ecs.TaskDefinition` / `ecs.FargateTaskDefinition` /
+   `ecs.Ec2TaskDefinition` or an `ecs_patterns` `*FargateService` / `*Ec2Service` construct (which
+   builds its task definition itself), or CloudFormation `AWS::ECS::TaskDefinition`. When the tasks
+   run on EC2 and an app container logs with the `awslogs` driver, pass `--platform ecs-ec2`
+   instead: the Agent cannot read those logs, so the plan keeps the AWS log forwarder. A bare
+   "Fargate" is ECS only with such evidence; EKS Fargate profiles are `kubernetes`. Leave unknown values unset; ask when a needed
    value is missing or the repository and goal conflict. Do not replace an explicitly stated
-   platform with `none` just because the repository lacks deployment files. Also record existing
-   OpenTelemetry instrumentation (an OpenTelemetry SDK in a dependency manifest, `OTEL_*` variables, an
-   OpenTelemetry Collector configuration, `Instrumentation` resources) under "Detected context": the
-   catalog has no OpenTelemetry node yet, so an APM plan enables SSI, and `enable-ssi` asks the user
-   whether to keep OpenTelemetry (the "OpenTelemetry on Kubernetes" path of `dd-apm`) or remove it.
+   platform with `none` just because the repository lacks deployment files. A React Native or
+   Expo app (`react-native` or `expo` in the app's `package.json`) is `--app-platform react-native`.
+   Keep `--platform` for where the rest of the repository runs, so a repository with a mobile app
+   and a backend plans both. Also record existing OpenTelemetry instrumentation (an OpenTelemetry SDK
+   in a dependency manifest, `OTEL_*` variables, an OpenTelemetry Collector configuration,
+   `Instrumentation` resources) under "Detected context": when an APM plan includes an SSI step
+   (`enable-ssi` on Kubernetes or Linux), that step asks the user whether to keep OpenTelemetry or
+   move to SSI.
 5. **Compose the plan and seed the trace.** The trace is a run-scoped scratch file the orchestrator owns —
    **not** a bare `output/` in the user's project. Ask the emitter for the path; it scopes the default
    under `TMPDIR` by the host agent's conversation/thread id (or by workspace as a fallback), so
@@ -171,7 +181,7 @@ developer goal
    A host that exposes no session marker must set a unique
    `DD_ORCH_OUTPUT_DIR` for concurrent runs. Reset the scratch, then run:
    `TRACE="$(python3 dd-orchestrator/scripts/emit.py trace-path)"; mkdir -p "$(dirname "$TRACE")" && rm -f "$TRACE"`
-   `python3 dd-orchestrator/scripts/resolve.py --trace --products "<products>" --platform <platform> --cloud <cloud> --intent-mode <explicit|recommended> | tee "$TRACE"`
+   `python3 dd-orchestrator/scripts/resolve.py --trace --products "<products>" --platform <platform> --cloud <cloud> [--app-platform react-native] --intent-mode <explicit|recommended> | tee "$TRACE"`
    Pass `--intent-mode explicit` when Step 3's shortcut named the products, or `--intent-mode recommended`
    when `dd-product-recommender` produced them. It is **required** — `resolve.py --trace` refuses to
    compose a plan without it (the products must trace to the shortcut or the recommender, never to your
@@ -197,8 +207,14 @@ developer goal
    A choice-driven replan restores successful dispatches from state automatically; do not record the
    account again.
 6. **Resolve choices** — for each choice point (e.g. "pick a platform: kubernetes, linux"), ask the
-   developer and re-run the Step 5 command with the confirmed value, the same `--intent-mode`, and
-   `--session-id "$SID"` so the updated plan and subsequent telemetry remain part of the same run.
+   developer with `AskUserQuestion`, one option per listed choice value when they fit in a
+   single question. When a choice point lists more candidates than a question can show, offer
+   at most three of them plus a **More choices** option and repeat the paging flow over the
+   remaining candidates until the choice is resolved, keeping every question to at most four
+   options. Use `multiSelect: true` only when the choice point accepts several values, and
+   bound multi-select paging the same way. Then re-run the Step 5 command with the confirmed
+   value, the same `--intent-mode`, and `--session-id "$SID"` so the updated plan and
+   subsequent telemetry remain part of the same run.
    Write the output to a new file and replace `$TRACE` only when the command succeeds, so a failed
    re-run cannot empty the trace:
    `python3 dd-orchestrator/scripts/resolve.py --trace ... --session-id "$SID" > "$TRACE.new" && mv "$TRACE.new" "$TRACE" && cat "$TRACE"`
@@ -291,7 +307,8 @@ the detected context before the confirm gate. If their target is outside a skill
 example a MySQL or Aurora database for an RDS PostgreSQL skill, or a serverless service for the
 profiler), do not dispatch that skill or any prerequisite that only it needs; list the product
 under "Not automated" instead, drop those nodes from the Plan table, and record them in `$TRACE` as
-Step 7 describes.
+Step 7 describes. When the caveat rules out only some of the requested products that the skill sets
+up, keep the skill for the others, and list only the products it rules out under "Not automated".
 
 ### SUMMARY block — Step 8 (terminal output)
 
