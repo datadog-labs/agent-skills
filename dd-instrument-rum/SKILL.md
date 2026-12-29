@@ -2,7 +2,7 @@
 name: dd-instrument-rum
 description: Instruments web and React Native apps with Datadog RUM. Creates the RUM application in Datadog or turns RUM on for an existing one, detects the framework, router and any existing setup, adds one SDK init for React, Next.js, Angular, Vue, Nuxt, Svelte, vanilla JavaScript, bare React Native, Expo or Expo Router, and checks that the app still builds. Use when asked to add, set up, repair or verify Datadog RUM, Browser Monitoring or Session Replay. Not for native-only iOS or Android apps.
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,rum,browser-rum,instrumentation,session-replay,react,nextjs,angular,vue,nuxt,svelte,react-native,expo
@@ -23,7 +23,7 @@ Use normal file inspection, editing, and command tools. For the RUM application 
 - Initialize RUM exactly once and as early as safely possible in the browser lifecycle. Never put `init()` in a component render, lifecycle hook, route handler, or repeated callback.
 - Preserve an existing valid init configuration. Add missing compatible framework plugin wiring to that init in place; never create a competing init.
 - **Existing-init credential guardrail:** when one valid RUM init already exists, treat its `applicationId`, `clientToken`, `site`, service tags, sampling, privacy, tracking, and every other existing option as immutable. Credentials supplied by the task are for a new init only; they are not an override for an existing valid init. In this branch, do not rewrite credential lines while adding plugin wiring.
-- Stop without editing when required credentials cannot be resolved, `site` is invalid, framework/plugin prerequisites are unmet, permissions prevent the work, or multiple conflicting init calls cannot be safely consolidated.
+- Stop without editing when required credentials cannot be resolved, `site` is invalid, framework/plugin prerequisites are unmet and the app has no valid init, permissions prevent the work, or multiple conflicting init calls cannot be safely consolidated.
 - Install only packages required for RUM. Keep `@datadog/browser-rum` and every `@datadog/browser-rum-*` integration package on the same exact SDK version, and do the same for `@datadog/mobile-react-native` and its integrations.
 - Persist dependencies in the manifest and lockfile used by the real build. Do not rely on packages that happen to exist in `node_modules`.
 - Preserve application behavior, existing custom error handling, formatting conventions, and unrelated code.
@@ -80,7 +80,7 @@ Read `references/rum-core.md`, then read exactly the applicable framework refere
 | Nuxt | `references/rum-nuxt.md` |
 | Svelte, vanilla, generic SPA, iframe-hosted app | `references/rum-other-frameworks.md` |
 
-Validate every prerequisite in the selected reference before provisioning credentials or editing. Do not upgrade a framework and do not silently fall back to core-only RUM when a detected framework plugin is incompatible.
+Validate every prerequisite in the selected reference before provisioning credentials or editing. When one is unmet, look for an existing init (next section) before you stop: a valid init already collects RUM data without the framework plugin. Do not upgrade a framework and do not silently fall back to core-only RUM when a detected framework plugin is incompatible.
 
 ### Detect existing RUM instrumentation
 
@@ -100,6 +100,7 @@ Treat package presence alone as insufficient: a dependency may be unused.
 
 - **No init:** add one using the selected reference.
 - **One valid init:** keep its location and all existing values. Do not resolve or apply replacement credentials. Add only missing compatible plugin/router/error wiring to it.
+- **One valid init, but a framework prerequisite is unmet** (for example React 17): this rule replaces the stop rule in the framework reference. Treat the setup as complete: make no code or package changes, and add no plugin. In the report, set `success` to `true`, say that RUM already runs, and name the framework tracking that is missing with the detected and required versions.
 - **One init with missing or invalid required credentials/site:** stop and report the invalid configuration; do not layer another init over it.
 - **Multiple init calls or mixed npm/CDN setups:** stop and report every location unless they can be proven to be one mutually exclusive setup. Do not guess which setup should win.
 - **Complete setup:** make no code changes; still run the RUM application step below and the applicable verification.
