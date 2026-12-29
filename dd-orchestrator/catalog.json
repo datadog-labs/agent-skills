@@ -2280,7 +2280,7 @@
       "trigger_products": [],
       "invokes": [],
       "composes": [],
-      "caveat": "",
+      "caveat": "Application tracing is automated for Linux containers only; on a Windows container host the install turns on trace intake, and you add the tracers to your applications yourself.",
       "source": {
         "repo": "agent-skills",
         "url": "https://github.com/datadog-labs/agent-skills/blob/main/dd-agent-install-docker/SKILL.md",
