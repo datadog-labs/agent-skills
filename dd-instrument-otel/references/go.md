@@ -201,7 +201,7 @@ Wire it into `main` the same way as the upstream bootstrap. Tested straight to t
 
 - **Baggage:** set `DD_TRACE_PROPAGATION_STYLE=tracecontext,baggage`, commented as a workaround: `dd-trace-go` doesn't read `baggage` from `OTEL_PROPAGATORS`. The Go item of guide rule S-13 gives the exceptions and when to remove it.
 - **Expected warnings:** `OTEL_LOGS_EXPORTER is not supported`; `Both "OTEL_PROPAGATORS" and "DD_TRACE_PROPAGATION_STYLE" are set` with the baggage workaround; and, without a Datadog Agent, connection failures to `localhost:8126`. None of them stops OTLP export.
-- **Expected extra spans:** with Orchestrion, each export of metrics also creates a client span, `POST` to `/v1/metrics`. Name it in `OPENTELEMETRY.md`.
+- **Expected extra spans:** with Orchestrion, each export of metrics or logs also creates a client span (guide rule S-07). Name it in `OPENTELEMETRY.md`.
 - **One SDK per binary:** with compile-time instrumentation, a traditional `setupOTel` stays only in builds without Orchestrion, gated by `built.WithOrchestrion` (O-06) or a build tag.
 
 To swap back, reverse the steps.
