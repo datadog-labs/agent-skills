@@ -21,7 +21,7 @@ Before the smoke test, confirm the env-only design held:
 
    ```sh
    git grep -lE 'otlp\.(datadoghq|ddog-gov)|setEndpoint\(|WithEndpoint(URL)?\(|addHeader\("dd-api-key|temporalityPreference|preferred_temporality|WithTemporalitySelector' -- \
-     '*.js' '*.mjs' '*.cjs' '*.ts' '*.py' '*.java' '*.kt' '*.go'
+     '*.js' '*.mjs' '*.cjs' '*.ts' '*.py' '*.java' '*.kt' '*.go' '*.cs'
    ```
 
    A match in a file this run did not change is earlier setup: report it, and change it only as step 2 of `SKILL.md` allows.
@@ -54,7 +54,7 @@ For a web server, run one bounded request and stop the server; never leave it ru
 
 ## Export check
 
-Search the captured output for exporter failures, for example `grep -inE 'export|otlp' otel-smoke.log | grep -iE 'fail|error|40[0-9]|413|refused|timed out|timeout'`. An empty output proves nothing until export errors are turned on: set `OTEL_LOG_LEVEL` for Node.js, which reports them through its diagnostic logger (as `Forbidden` rather than `403`), and for Go built with `otelc` (guide rule O-08), which reports `OpenTelemetry SDK error`. The traditional Go setup reports them on standard error, Python as a logged warning or error, and Java agents in their own log. Two DDOT SDKs need more:
+Search the captured output for exporter failures, for example `grep -inE 'export|otlp' otel-smoke.log | grep -iE 'fail|error|\b4[0-9]{2}\b|refused|timed out|timeout'`. An empty output proves nothing until export errors are turned on: set `OTEL_LOG_LEVEL` for Node.js, which reports them through its diagnostic logger (as `Forbidden` rather than `403`), and for Go built with `otelc` (guide rule O-08), which reports `OpenTelemetry SDK error`. The traditional Go setup reports them on standard error, Python as a logged warning or error, which prints only when the app has its own logging handler, such as `logging.basicConfig()`, and Java agents in their own log. When Python also exports its logs, each of these messages is exported too, so the errors go on while the endpoint fails. Two DDOT SDKs need more:
 
 - **DDOT SDK for Node.js:** `dd-trace` 6.32.0 prints nothing when the OTLP endpoint answers with an error such as 403, even with `DD_TRACE_DEBUG=true`. It prints failed connections only with `OTEL_LOG_LEVEL=debug`, not `info` ([dd-trace-js#11973](https://github.com/DataDog/dd-trace-js/issues/11973)). Its output can't prove level 3. Look at what reaches the OpenTelemetry Collector, or at Datadog ("Datadog check"). When you can do neither, stop at level 2 and say so.
 - **DDOT SDK for Go:** set `DD_LOGGING_RATE=0` for the check. By default, `dd-trace-go` v2.12.0 groups its errors and prints the first failed trace export only after a minute. No debug setting is needed.
@@ -71,7 +71,7 @@ The .NET automatic instrumentation and the .NET tracer write theirs to files, un
 
 **What reaches an OpenTelemetry Collector.** When you can change its configuration for a test, add the `debug` exporter with `verbosity: detailed` to its pipelines, next to the existing exporters, in a temporary copy or override. Check one trace across the services, the metrics and the logs, and their `service.name`, `deployment.environment.name` and `host.name`. Keep the `debug` exporter out of the final changes: it prints every record, which can hold personal data. Don't do this on a shared or production OpenTelemetry Collector.
 
-Ignore the failed connections to `localhost:8126` of a DDOT SDK without a Datadog Agent: they aren't OTLP export errors. No failure after the wait, for each configured signal, is level 3 evidence. Without a key on the direct route, the exports get 403, so stop at level 2 and name the step left for the user, such as creating the API key secret.
+Ignore the failed connections to `localhost:8126` of a DDOT SDK without a Datadog Agent: they aren't OTLP export errors. No failure after the wait, for each configured signal, is level 3 evidence. A signal that is never sent also shows no failure, so look for proof that each one leaves the process where the SDK can give it: for the upstream .NET automatic instrumentation, one `Export succeeded for .../v1/<signal>` line for each of `traces`, `metrics` and `logs`. Where it can't, say that the signal's arrival is unconfirmed until the Datadog check. Without a key on the direct route, the exports get 403, so stop at level 2 and name the step left for the user, such as creating the API key secret.
 
 ## Datadog check
 

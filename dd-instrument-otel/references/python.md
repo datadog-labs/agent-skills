@@ -1,6 +1,6 @@
 # Python (Django, Flask, FastAPI)
 
-Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-03, S-07, S-10 and the section `### 2. Install or reuse one SDK` for the DDOT SDK, and S-03 and S-14 for the upstream SDK. They hold the minimum versions, the settings, the limitations and the current workarounds, which this file doesn't repeat, and they win over it.
+Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-03, S-07, S-10 and the section `### 2. Install or reuse one SDK` for the DDOT SDK, and S-03, S-10 and S-14 for the upstream SDK. They hold the minimum versions, the settings, the limitations and the current workarounds, which this file doesn't repeat, and they win over it.
 
 ## Contents
 
@@ -24,7 +24,7 @@ Step 2 of `SKILL.md` makes this choice, in this order:
 Find the manifest the build installs from (`pyproject.toml` with its lockfile, `requirements.txt`, `Pipfile`, `setup.py` or `setup.cfg`) and add the packages with the project's manager (`uv add`, `poetry add`, `pipenv install`), or edit the manifest by hand when the project uses plain `pip`.
 
 1. Always: `opentelemetry-distro` and `opentelemetry-exporter-otlp-proto-http`. The distro configures the SDK from the environment variables.
-2. The instrumentations for the libraries the app uses: with the app's dependencies installed in an environment, run `opentelemetry-bootstrap -a requirements`. It prints one `opentelemetry-instrumentation-*` package per detected library, such as `opentelemetry-instrumentation-django`, `-flask`, `-fastapi`, `-requests` or `-psycopg2`. Add those to the manifest; do not use `-a install`, which installs them without recording them.
+2. The instrumentations for the libraries the app uses: with the app's dependencies installed in an environment, run `opentelemetry-bootstrap -a requirements`. It prints one `opentelemetry-instrumentation-*` package per detected library, such as `opentelemetry-instrumentation-django`, `-flask`, `-fastapi`, `-requests` or `-psycopg2`. Add to the manifest the ones for the libraries that the app itself uses. The command also lists standard library modules, such as `sqlite3` and `asyncio`, and libraries that only other packages use: leave those out, unless the app uses them. Do not use `-a install`, which installs them all without recording them.
 3. Logs, only when step 4 of `SKILL.md` included them: `opentelemetry-instrumentation-logging`.
 4. `python-dotenv`, only when the app relies on a local `.env` and nothing in its startup path loads it.
 

@@ -126,7 +126,7 @@ In a container, the host detectors of the upstream SDKs make Datadog show each c
 | Direct or OpenTelemetry Collector, Kubernetes | Add `k8s.node.name` from the downward API, as "Kubernetes and Helm" shows. Datadog reads `k8s.node.name` before `host.name`. |
 | Direct, Docker or Docker Compose | The telemetry has no host. To link it to one, add `host.name=<name of the machine>` to `OTEL_RESOURCE_ATTRIBUTES`, with the name that Datadog already shows for that machine. When you don't know that name, set nothing, and say so in `OPENTELEMETRY.md`. Through an OpenTelemetry Collector, the OpenTelemetry Collector names the host. |
 | Direct or OpenTelemetry Collector, systemd | Add `host.name=%H` to `OTEL_RESOURCE_ATTRIBUTES` in the unit; systemd replaces `%H` with the host name. The upstream OpenTelemetry Java agent and Node.js detect it by themselves: keep their host detectors on. |
-| Datadog Agent, any environment | Send no host attributes: the Datadog Agent names the host itself, and a different `host.name`, `host.id` or `k8s.node.name` shows up as a second host. Leave `k8s.node.name` out, and turn off the host detectors, above. |
+| Datadog Agent, any environment | Send no host attributes: the Datadog Agent names the host itself, and a different `host.name`, `host.id` or `k8s.node.name` shows up as a second host. Leave `k8s.node.name` out, and turn off the host detectors, above. One exception: a Go service built with `otelc` can't turn its detector off, so set its `host.name` to the exact name that `agent hostname` prints (guide rule O-08). |
 
 ## Docker Compose
 
@@ -261,7 +261,7 @@ Component names changed: `otlp_http` (formerly `otlphttp`) in v0.144.0, `span_me
 
 **Add a DDOT Collector** outside Kubernetes only when the user asks for one or agrees to it. Use the service and the `config.yaml` of the guide section `### Configure the DDOT Collector service`, with the pinned image. Then apply the guide section `### Service identity and endpoints` to the services, and attach the DDOT Collector to their network when the project names its networks. Check that `docker compose config -q` passes, and that `docker compose logs ddot-collector` shows no exporter error.
 
-**Also recommend a Datadog Agent** next to the OpenTelemetry setup, once and without pressure, whatever the route (guide section `### Choose DDOT or upstream OpenTelemetry for each component`, "Datadog Agent when no workload needs it"). Traces, metrics and logs flow without it; it adds Datadog features without a new installation, such as integrations, Universal Service Monitoring, and the DDOT SDK features that use it, and some of them add to the Datadog bill. When an upstream-only policy covers the OpenTelemetry Collector, ask whether it also excludes the Datadog Agent before recommending one. When the user declines, don't repeat it. Never send the same signal through both an OpenTelemetry Collector and a Datadog Agent.
+**Also recommend a Datadog Agent** next to the OpenTelemetry setup, once and without pressure, whatever the route (guide section `### Choose DDOT or upstream OpenTelemetry for each component`, "Datadog Agent when no workload needs it"). Traces, metrics and logs flow without it; it adds Datadog features without a new installation, such as integrations, Universal Service Monitoring, and the DDOT SDK features that use it, and some of them add to the Datadog bill. When an upstream-only policy covers the OpenTelemetry Collector, ask whether it also excludes the Datadog Agent before recommending one. When the user declines, or already ruled out a Datadog Agent, leave it out. Never send the same signal through both an OpenTelemetry Collector and a Datadog Agent.
 
 ## Through a Datadog Agent
 
@@ -269,12 +269,12 @@ Component names changed: `otlp_http` (formerly `otlphttp`) in v0.144.0, `span_me
 
 | Datadog Agent setup | Receiver setting |
 |---|---|
-| Docker or Compose | `DD_OTLP_CONFIG_RECEIVER_PROTOCOLS_HTTP_ENDPOINT` on the Datadog Agent, at an address the service can reach, such as `0.0.0.0:4318`. A gRPC endpoint alone opens no HTTP listener, and a `localhost` endpoint is unreachable from other containers. |
+| Docker or Compose | `DD_OTLP_CONFIG_RECEIVER_PROTOCOLS_HTTP_ENDPOINT` on the Datadog Agent, at an address the service can reach, such as `0.0.0.0:4318`. A gRPC endpoint alone opens no HTTP listener, and a `localhost` endpoint is unreachable from other containers. When `/proc` of the host is mounted, the receiver also needs `pid: host` (guide section `### Collect the container logs and metrics in Docker Compose`). |
 | Helm | `datadog.otlp.receiver.protocols.http.enabled: true` in the values file |
 | Datadog Operator | Guide rule S-12 |
 | Manual DaemonSet | the same variable on the `agent` and `trace-agent` containers, with `containerPort: 4318` and `hostPort: 4318` on the `agent` container |
 
-Logs through the Datadog Agent also need Datadog Agent 7.48.0 or later, `DD_LOGS_ENABLED=true` and `DD_OTLP_CONFIG_LOGS_ENABLED=true`, or `datadog.logs.enabled` and `datadog.otlp.logs.enabled` in Helm. Turning the receiver on is a Datadog Agent change, so make it only when the user agrees.
+Logs through the Datadog Agent also need Datadog Agent 7.48.0 or later, `DD_LOGS_ENABLED=true` and `DD_OTLP_CONFIG_LOGS_ENABLED=true`, or `datadog.logs.enabled` and `datadog.otlp.logs.enabled` in Helm. Turning the receiver on is a Datadog Agent change, so make it only when the user agrees. Then check that it runs: `agent status` in the Datadog Agent's container must show `Collector status: Running` under `OTLP`. `Status: Enabled` also shows when the receiver failed to start.
 
 **Route the service to it** with `OTEL_EXPORTER_OTLP_ENDPOINT`, no header, and the host rules of "Host attributes":
 

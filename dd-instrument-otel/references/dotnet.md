@@ -1,6 +1,6 @@
 # .NET (ASP.NET Core, worker services)
 
-Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-03, S-07, S-10 and the section `### 2. Install or reuse one SDK` for the DDOT SDK, and S-03 and S-14 for the upstream SDK. They hold the minimum versions, the settings, the limitations and the current workarounds, which this file doesn't repeat, and they win over it.
+Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-03, S-07, S-10 and the section `### 2. Install or reuse one SDK` for the DDOT SDK, and S-03, S-10 and S-14 for the upstream SDK. They hold the minimum versions, the settings, the limitations and the current workarounds, which this file doesn't repeat, and they win over it.
 
 ## Contents
 
@@ -10,7 +10,7 @@ Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S
 - App that already builds its SDK
 - DDOT SDK for .NET (recommended)
 
-Upstream .NET traces, metrics and logs are all Stable, so no opt-in question applies to .NET. Every method below reads its whole configuration from the variables in [deployment.md](deployment.md).
+Traces, metrics and logs are all Stable in the upstream .NET SDK, so no opt-in question applies to .NET. The upstream automatic instrumentation marks each of its instrumentations Experimental, including `ILogger`: record it in `OPENTELEMETRY.md`. Every method below reads its whole configuration from the variables in [deployment.md](deployment.md).
 
 ## Choose the SDK
 
@@ -47,9 +47,11 @@ The upstream project also ships the `OpenTelemetry.AutoInstrumentation` NuGet pa
        DOTNET_STARTUP_HOOKS=/otel-dotnet-auto/net/OpenTelemetry.AutoInstrumentation.StartupHook.dll
    ```
 
+   This example is for x64. For an image built on both architectures, add `ARG TARGETARCH` to the extra stage, choose the archive from it (`amd64` is `x64`), and link the profiler directory to one name that `CORECLR_PROFILER_PATH` uses: `ln -s linux-<arch> /otel-dotnet-auto/native`. A wrong path loads no profiler.
+
    The profiler directory follows the archive: `linux-x64`, `linux-arm64`, `linux-musl-x64` or `linux-musl-arm64`. These are the variables that the upstream `instrument.sh` exports, so the start command stays the same. Do not source `instrument.sh` from an entrypoint script. When `DOTNET_STARTUP_HOOKS` already has a value, prepend the hook with a `:` separator. Without a Dockerfile, install the same archive with the upstream `otel-dotnet-auto-install.sh` and set the same variables in the start surface, such as the systemd unit.
 2. **Configure it with the variables** from [deployment.md](deployment.md). In a container, or on the Datadog Agent route, turn off the host detector, as "Host attributes" in [deployment.md](deployment.md) shows.
-3. **Format the log messages,** when logs are in scope: set `OTEL_DOTNET_AUTO_LOGS_INCLUDE_FORMATTED_MESSAGE=true`. Without it, Datadog shows each `ILogger` message as its template, such as `Request finished {Protocol} {Method} ...`; the arguments only arrive as attributes. The framework's own `Microsoft.*` and `System.Net.Http` logs are exported too, at their configured level.
+3. **Format the log messages,** when logs are in scope: set `OTEL_DOTNET_AUTO_LOGS_INCLUDE_FORMATTED_MESSAGE=true`. Without it, Datadog shows each `ILogger` message as its template, such as `Request finished {Protocol} {Method} ...`; the arguments only arrive as attributes. The framework's own `Microsoft.*` and `System.Net.Http` logs are exported too, at their configured level. Search the code for `ClearProviders()` too: it also removes the OpenTelemetry provider, and no log is exported (guide rule S-14).
 4. **Add the app's own sources.** Spans from an app-defined `ActivitySource`, and metrics from an app-defined `Meter`, are exported only when listed by name: `OTEL_DOTNET_AUTO_TRACES_ADDITIONAL_SOURCES=<name>,<name>` and `OTEL_DOTNET_AUTO_METRICS_ADDITIONAL_SOURCES=<name>,<name>`. Search the code for `new ActivitySource(` and `new Meter(` to find the names.
 
 Useful variables, all optional: `OTEL_DOTNET_AUTO_LOGGER=console` sends the instrumentation's own diagnostics to the standard output instead of files under `/var/log/opentelemetry/dotnet`, for the smoke test only: at the default level it logs every export, and `Export succeeded for https://<endpoint>/v1/<signal>` confirms each signal. `OTEL_DOTNET_AUTO_<SIGNAL>_<ID>_INSTRUMENTATION_ENABLED=false` turns off one instrumentation, such as `OTEL_DOTNET_AUTO_LOGS_ILOGGER_INSTRUMENTATION_ENABLED=false`.

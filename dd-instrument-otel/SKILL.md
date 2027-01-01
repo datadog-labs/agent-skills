@@ -30,7 +30,7 @@ This skill adds OpenTelemetry (OTel) SDKs to an app's server-side services. The 
 Datadog's guide for coding agents, `ADAPT-EXISTING-CONFIG.md`, holds the OpenTelemetry facts: versions, settings, known limitations and workarounds. This skill holds the workflow, and the facts that the guide doesn't have yet, such as how to attach each upstream SDK, and the direct route to the intake. Each rule of the guide has an ID: `C-xx` for OpenTelemetry Collectors, `O-xx` for the OpenTelemetry Operator and Go, `S-xx` for the SDKs, `A-xx` for the Datadog Agent. Download it at the pinned revision, never from `main`:
 
 ```bash
-GUIDE_REV=c5d82368512897d0bcd90f9a8ac1d7e6e1a172ce
+GUIDE_REV=7d7661db4182d4ff4940e27259fa25f99064cc8d
 GUIDE_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot
 GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
 G="$GUIDE_DIR/ADAPT-EXISTING-CONFIG.md"
@@ -52,7 +52,7 @@ awk -v h="### Configure the DDOT Collector service" '/^###? /{p=($0==h)} p' "$G"
 | S-03 | Always |
 | S-01, S-07, S-10, `### 2. Install or reuse one SDK` | A service gets a DDOT SDK |
 | S-02, S-06 | The user wants a Datadog feature of the DDOT SDKs, such as the Continuous Profiler or Dynamic Instrumentation. Also A-03 for Dynamic Instrumentation on Kubernetes |
-| S-14 | A service gets or keeps an upstream SDK |
+| S-14, S-10 | A service gets or keeps an upstream SDK |
 | S-13 | A service moves from a Datadog SDK to a DDOT SDK, or a Go service gets the DDOT SDK |
 | S-09 | The image already contains a Java agent |
 | O-06 for the DDOT SDK, O-08 for the upstream SDK | A Go service |
@@ -69,6 +69,7 @@ awk -v h="### Configure the DDOT Collector service" '/^###? /{p=($0==h)} p' "$G"
 
 - **Stop when the guide can't be read.** When the download fails, or a rule or section you need comes back empty, edit nothing more, report `stopped (guide unavailable)` with the error, and list any edit already made. Never apply a rule from memory, from `main`, or from another copy.
 - **The guide wins** when it and this skill give different values, except for the note below. Name the difference in the final summary so that it gets fixed.
+- **Upstream SDKs outside Kubernetes:** the guide says to skip its Docker sections for them, to report the choice as `blocked` and to ask the user. This skill covers that setup. When the user or a policy chose the upstream SDKs, proceed with S-14 and this skill's references, and take from the Docker sections only what doesn't depend on a DDOT SDK or the Datadog exporter.
 - **The steps and the safety rules of this skill still apply:** what to ask, when to stop, and where the API key may go. The guide's own prompt and install steps don't replace them.
 - **DDOT Collector status:** this revision of the guide still says "Public Preview". The DDOT Collector is generally available on Kubernetes, and not in other environments, such as Docker Compose or Amazon ECS. Remove this note when GUIDE_REV includes DataDog/opentelemetry-examples#631.
 
@@ -103,7 +104,7 @@ Copy these steps into your reply and tick them off as you go.
 
 6. **Configure the environment** with [references/deployment.md](references/deployment.md): the shared variables, the destination variables of the route chosen in step 2, one env edit per deployment layer covering every in-scope service, and on the direct route the API key or the header string in a secret store. Put no key in committed files, browser code or public variables such as `VITE_DD_API_KEY`, `NEXT_PUBLIC_DD_API_KEY` or `REACT_APP_DD_API_KEY`.
 
-7. **Document coverage** in `OPENTELEMETRY.md` at the project root, not the README: files and dependencies changed, how each service attaches its SDK, the destination and, on the direct route, the recommendation to route production through an OpenTelemetry Collector, the signals and non-Stable libraries, the required variables, how to swap to the DDOT SDK or back, and how to validate. Include these tables, without the second for a single-service repo:
+7. **Document coverage** in `OPENTELEMETRY.md` at the project root, not the README: files and dependencies changed, how each service attaches its SDK, the destination and, on the direct route, the recommendation to route production through an OpenTelemetry Collector, the signals and non-Stable libraries, the required variables, how to swap to the DDOT SDK or back, and how to validate. Leave out a recommendation or a swap that the user or a policy already ruled out. Include these tables, without the second for a single-service repo:
 
    ```markdown
    ## Services instrumented

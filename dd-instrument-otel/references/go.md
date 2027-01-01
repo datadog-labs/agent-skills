@@ -1,6 +1,6 @@
 # Go
 
-Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-03, S-07, S-10 and the section `### 2. Install or reuse one SDK` for the DDOT SDK, with O-06 for Orchestrion, and S-03, S-14 and O-08 for the upstream SDK. They hold the minimum versions, the settings, the limitations and the current workarounds, which this file doesn't repeat, and they win over it.
+Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-03, S-07, S-10 and the section `### 2. Install or reuse one SDK` for the DDOT SDK, with O-06 for Orchestrion, and S-03, S-10, S-14 and O-08 for the upstream SDK. They hold the minimum versions, the settings, the limitations and the current workarounds, which this file doesn't repeat, and they win over it.
 
 ## Contents
 
@@ -49,7 +49,7 @@ Each OTel module release, `otelc` and `contrib` modules included, requires a min
    RUN go tool otelc go build -o /app ./cmd/server
    ```
 
-   A build outside Docker leaves a `.otelc-build/` folder: add it to `.gitignore`.
+   A build outside Docker leaves a `.otelc-build/` folder, and so does `otelc pin`: add it to `.gitignore` and `.dockerignore`.
 
    When a Makefile or CI step owns the `go build` command, keep it and add `otelc` through the toolchain instead: put `otelc` on the build's `PATH` with `go install go.opentelemetry.io/otelc/tool/cmd/otelc@<version>`, the version pinned in `go.mod`, run `otelc setup` once, then set `GOFLAGS="-toolexec=otelc toolexec"` for the build.
 4. **Configure it** with the variables from [deployment.md](deployment.md). `OTEL_GO_DISABLED_INSTRUMENTATIONS`, a comma-separated list such as `nethttp`, turns instrumentations off at run time.
