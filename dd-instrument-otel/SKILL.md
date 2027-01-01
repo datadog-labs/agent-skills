@@ -30,7 +30,7 @@ This skill adds OpenTelemetry (OTel) SDKs to an app's server-side services. The 
 Datadog's guide for coding agents, `ADAPT-EXISTING-CONFIG.md`, holds the OpenTelemetry facts: versions, settings, known limitations and workarounds. This skill holds the workflow, and the facts that the guide doesn't have yet, such as how to attach each upstream SDK, and the direct route to the intake. Each rule of the guide has an ID: `C-xx` for OpenTelemetry Collectors, `O-xx` for the OpenTelemetry Operator and Go, `S-xx` for the SDKs, `A-xx` for the Datadog Agent. Download it at the pinned revision, never from `main`:
 
 ```bash
-GUIDE_REV=d0b35f7f531f8d66c70a36d72d7e1359a92fda4e
+GUIDE_REV=9a4537259feb8b50a7caa1c6964d7730164d3d60
 GUIDE_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot
 GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
 G="$GUIDE_DIR/ADAPT-EXISTING-CONFIG.md"
@@ -58,7 +58,7 @@ awk -v h="### Configure the DDOT Collector service" '/^###? /{p=($0==h)} p' "$G"
 | O-06 for the DDOT SDK, O-08 for the upstream SDK | A Go service |
 | `### Roll out and roll back in Docker Compose`, `### Verify in Docker Compose` | Services in Docker Compose |
 | S-08, S-11 | Kubernetes workloads without the OpenTelemetry Operator |
-| S-12 | The services send OTLP to a Datadog Agent |
+| S-12 on Kubernetes, `### Collect the container logs and metrics in Docker Compose` in Docker | The services send OTLP to a Datadog Agent |
 | C-01, C-02, C-06 | The services send OTLP to a DDOT Collector |
 | C-15, C-16, C-06 | The services send OTLP to an upstream OpenTelemetry Collector |
 | C-04, C-09, C-11 | You check or change the pipelines of an OpenTelemetry Collector |
@@ -69,7 +69,7 @@ awk -v h="### Configure the DDOT Collector service" '/^###? /{p=($0==h)} p' "$G"
 
 - **Stop when the guide can't be read.** When the download fails, or a rule or section you need comes back empty, edit nothing more, report `stopped (guide unavailable)` with the error, and list any edit already made. Never apply a rule from memory, from `main`, or from another copy.
 - **The guide wins** when it and this skill give different values, except for the note below. Name the difference in the final summary so that it gets fixed.
-- **Upstream SDKs outside Kubernetes:** the guide says to skip its Docker sections for them, to report the choice as `blocked` and to ask the user. This skill covers that setup. When the user or a policy chose the upstream SDKs, proceed with S-14 and this skill's references, and take from the Docker sections only what doesn't depend on a DDOT SDK or the Datadog exporter.
+- **Upstream SDKs outside Kubernetes:** the guide says to skip its Docker sections for them, and to proceed with S-14 when this skill loads it. This skill covers that setup. When the user or a policy chose the upstream SDKs, proceed with S-14 and this skill's references, and take from the Docker sections only what doesn't depend on a DDOT SDK or the Datadog exporter.
 - **The steps and the safety rules of this skill still apply:** what to ask, when to stop, and where the API key may go. The guide's own prompt and install steps don't replace them.
 - **DDOT Collector status:** this revision of the guide still says "Public Preview". The DDOT Collector is generally available on Kubernetes, and not in other environments, such as Docker Compose or Amazon ECS. Remove this note when GUIDE_REV includes DataDog/opentelemetry-examples#631.
 

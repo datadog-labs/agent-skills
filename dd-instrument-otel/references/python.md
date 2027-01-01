@@ -26,7 +26,8 @@ Find the manifest the build installs from (`pyproject.toml` with its lockfile, `
 1. Always: `opentelemetry-distro` and `opentelemetry-exporter-otlp-proto-http`. The distro configures the SDK from the environment variables.
 2. The instrumentations for the libraries the app uses: with the app's dependencies installed in an environment, run `opentelemetry-bootstrap -a requirements`. It prints one `opentelemetry-instrumentation-*` package per detected library, such as `opentelemetry-instrumentation-django`, `-flask`, `-fastapi`, `-requests` or `-psycopg2`. Add to the manifest the ones for the libraries that the app itself uses. The command also lists standard library modules, such as `sqlite3` and `asyncio`, and libraries that only other packages use: leave those out, unless the app uses them. Do not use `-a install`, which installs them all without recording them.
 3. Logs, only when step 4 of `SKILL.md` included them: `opentelemetry-instrumentation-logging`.
-4. `python-dotenv`, only when the app relies on a local `.env` and nothing in its startup path loads it.
+4. Metrics, when in scope: `opentelemetry-instrumentation-system-metrics`, for the runtime metrics (guide rule S-14). `opentelemetry-bootstrap` doesn't list it. Its metrics can count as custom metrics: say so in `OPENTELEMETRY.md`.
+5. `python-dotenv`, only when the app relies on a local `.env` and nothing in its startup path loads it.
 
 The `opentelemetry-instrumentation-*` packages are 0.x Beta releases, and each one pairs with a single SDK release (for example, 0.66b2 with 1.45.2). Install them in one command and let the resolver pick the pair, or pin the pair the resolver chose. Pinning one from another release makes the resolver fail or downgrade the SDK. Record the Beta status in `OPENTELEMETRY.md`; the opt-in question still follows the status table, where Python traces and metrics are Stable.
 
