@@ -12,7 +12,7 @@ description: >-
   annotation_queue_id (a queue of human-labelled interactions), a list of trace_ids, or (by
   exception) a local dataset file. The corpus and its val/test splits live in Datadog LLM-Obs
   Datasets, created once per run with a timestamp in their names.
-arguments: [experiment-id?]
+arguments: ["experiment-id?"]
 ---
 
 # auto-experiment — local hill-climb improvement loop

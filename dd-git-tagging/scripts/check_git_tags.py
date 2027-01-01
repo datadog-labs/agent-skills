@@ -6,6 +6,8 @@ and `git.repository_url`. This searches the service's top-level spans for
 them, the same fields Datadog's source code setup page and Live Debugger query,
 plus the tracer's raw `_dd.git.*` fields, in case an intake path keeps them
 without promoting them. `source` in the result says which form was found.
+Agentless spans carry no `_top_level` flag, so when none match it searches all of
+the service's spans before reporting no spans.
 
 Authentication: `pup api` with the user's session when pup is signed in,
 otherwise `DD_API_KEY` + `DD_APP_KEY` against `api.<DD_SITE>`.
@@ -43,8 +45,8 @@ def quote(value):
     return f'"{value}"' if any(c in value for c in ' :()"') else value
 
 
-def base_query(service, env=None):
-    q = f"@_top_level:1 service:{quote(service)}"
+def base_query(service, env=None, top_level=True):
+    q = ("@_top_level:1 " if top_level else "") + f"service:{quote(service)}"
     return f"{q} env:{quote(env)}" if env else q
 
 
@@ -138,22 +140,23 @@ def check(search, service, env=None, window=None):
     if window is None:
         result = check(search, service, env, LIVE_WINDOW)
         return result if result["status"] != NO_SPANS else check(search, service, env, INDEXED_WINDOW)
-    base = base_query(service, env)
 
     def first(query):
         data = search(search_body(query, window)).get("data") or []
         return data[0] if data else None
 
-    result = {"service": service, "env": env, "window": window, "query": f"{base} {SHA} {URL}"}
-    span = first(result["query"])
-    if span:
-        sha, url, source = git_values(span)
-        return {**result, "status": TAGGED, "commit_sha": sha, "repository_url": url, "source": source}
-    if not first(base):
-        return {**result, "status": NO_SPANS}
-    return {**result, "status": UNTAGGED,
-            "has_commit_sha": bool(first(f"{base} {SHA}")),
-            "has_repository_url": bool(first(f"{base} {URL}"))}
+    for top_level in (True, False):
+        base = base_query(service, env, top_level)
+        result = {"service": service, "env": env, "window": window, "query": f"{base} {SHA} {URL}"}
+        span = first(result["query"])
+        if span:
+            sha, url, source = git_values(span)
+            return {**result, "status": TAGGED, "commit_sha": sha, "repository_url": url, "source": source}
+        if first(base):
+            return {**result, "status": UNTAGGED,
+                    "has_commit_sha": bool(first(f"{base} {SHA}")),
+                    "has_repository_url": bool(first(f"{base} {URL}"))}
+    return {**result, "status": NO_SPANS, "query": f"{base_query(service, env)} {SHA} {URL}"}
 
 
 def describe(r):

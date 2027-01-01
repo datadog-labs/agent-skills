@@ -81,7 +81,7 @@ KEY_SCOPES = ("api_keys_read", "api_keys_write", "org_app_keys_read", "org_app_k
 # Quickstart mode pyz artifacts. Same repo and path pattern the Datadog UI's "Add App Registration"
 # CLI dialog uses. Pinned to the same immutable commit as the LFO ARM template and verified by
 # SHA-256 before execution, so neither a branch push nor a compromised CDN can substitute code.
-QUICKSTART_PYZ_REF = "bb854e540eeae6b1f90fb9aef4273e72f37053ec"
+QUICKSTART_PYZ_REF = "8f2ef8192a489f7af941474e62d4872679219d41"
 QUICKSTART_APP_PYZ_URL = (
     "https://raw.githubusercontent.com/DataDog/integrations-management/"
     "%s/azure/integration_quickstart/dist/azure_app_registration_quickstart.pyz"
@@ -91,8 +91,8 @@ QUICKSTART_LFO_PYZ_URL = (
     "%s/azure/integration_quickstart/dist/azure_log_forwarding_quickstart.pyz"
 )
 QUICKSTART_PYZ_SHA256 = {
-    "azure_app_registration_quickstart.pyz": "09795ce30a677446f3a591a004f893ab22c680417dff46845596a5b26f59db27",
-    "azure_log_forwarding_quickstart.pyz": "6709c1e40a32c034a0c3f7a13d82a853e9a074192ca472ffcf8376926366d35c",
+    "azure_app_registration_quickstart.pyz": "5bfc35a46cb08f06d50dcd229dcfe0f134dfd17627986e0ff28aa3690d38fbac",
+    "azure_log_forwarding_quickstart.pyz": "046b3cb9868bf3ff54626e2f3ee413ca170f3b9093a057e86cf535ac3187e654",
 }
 QUICKSTART_APP_WORKFLOW_TYPE = "azure-app-registration-setup"
 QUICKSTART_LFO_WORKFLOW_TYPE = "azure-log-forwarding-setup"
@@ -1036,20 +1036,15 @@ def cmd_discover(args):
             tenant_name = " ".join(part for part in (name, "(%s)" % domain if domain else "") if part)
         except (ValueError, IndexError, TypeError):
             tenant_name = ""
-    output = {"tenant": tenant_name, "tenant_id": tenant, "errors": errors}
+    output = {"tenant": tenant_name or "signed-in tenant", "errors": errors}
     if want_subs:
         output["subscriptions"] = subs
     if want_groups:
         output["management_groups"] = groups
-    # --json: pure JSON on stdout; the human-readable summary is suppressed so programmatic
-    # callers (SKILL.md flow included) can pipe stdout to a JSON parser without hitting the
-    # text preamble that otherwise prefixes the JSON block.
     if getattr(args, "json", False):
         print(json.dumps(output, indent=2))
         return 0
-    if tenant_name:
-        print("tenant: %s" % tenant_name)
-    print("tenant_id: %s" % tenant)
+    print("tenant: %s" % (tenant_name or "signed-in tenant"))
     label_suffix = " with roleAssignments/write" if writable_only else ""
     if want_subs:
         print("subscriptions%s (%d):" % (label_suffix, len(subs)))
@@ -1062,7 +1057,7 @@ def cmd_discover(args):
     for what, message in errors.items():
         print("warning: %s lookup failed (%s) - continuing without it" % (what, message.splitlines()[0] if message else "unknown"))
     if want_subs:
-        print("note: only subscriptions visible to this login in tenant %s are listed; a subscription in a" % tenant)
+        print("note: only subscriptions visible to this login in tenant %s are listed; a subscription in a" % (tenant_name or "signed-in tenant"))
         print("different tenant needs a re-login first: az login --tenant <tenant-id> (device code: add --use-device-code)")
     print(json.dumps(output, indent=2))
     return 0
@@ -1864,9 +1859,11 @@ def post_workflow_selections(site, creds, workflow_type, workflow_id, selections
 
 def run_quickstart_pyz(url_template, site, creds, workflow_id, capture=False):
     """Download the pyz at the pinned commit, require its hardcoded SHA-256, and run it under the
-    user's az session with the four env vars its __main__ reads. Streams stdout/stderr live.
-    With capture=True, also buffers merged stdout+stderr and returns (returncode, text) instead
-    of returncode - needed by LFO's adopt-on-conflict path to detect the pyz's exact refusal."""
+    user's az session with the four env vars its __main__ reads. Its stdout is discarded: it is
+    a loading spinner redrawn five times a second, which floods captured output. Errors and log
+    lines go to stderr, which is streamed live. With capture=True, also buffers stderr and returns
+    (returncode, text) instead of returncode - needed by LFO's adopt-on-conflict path to detect
+    the pyz's exact refusal."""
     url = url_template % QUICKSTART_PYZ_REF
     name = Path(url).name
     expected_sha256 = QUICKSTART_PYZ_SHA256.get(name)
@@ -1886,16 +1883,16 @@ def run_quickstart_pyz(url_template, site, creds, workflow_id, capture=False):
         })
         command = [sys.executable, "-I", str(pyz)]
         if not capture:
-            proc = subprocess.run(command, env=env)
+            proc = subprocess.run(command, env=env, stdout=subprocess.DEVNULL)
             return proc.returncode
         proc = subprocess.Popen(
-            command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
             bufsize=1, universal_newlines=True,
         )
         buffered = []
-        for line in proc.stdout:
-            sys.stdout.write(line)
-            sys.stdout.flush()
+        for line in proc.stderr:
+            sys.stderr.write(line)
+            sys.stderr.flush()
             buffered.append(line)
         return proc.wait(), "".join(buffered)
 
@@ -1930,7 +1927,7 @@ def run_quickstart(site, creds, tenant_id, subscription_ids, management_group_na
         if not issuer or not subject:
             values, err = fetch_secretless_via_pup(site, creds)
             if err:
-                die("quickstart needs the secretless external id - %s (pass --fed-issuer and --fed-subject to pin values when pup cannot reach the endpoint)" % err)
+                die("quickstart needs the secretless external id - %s (pass --fed-issuer and --fed-subject to pin values when the API keys cannot reach the endpoint)" % err)
             issuer = issuer or values["issuer"]
             subject = subject or values["subject"]
         config["external_id"] = subject.rsplit(":", 1)[-1]
@@ -2858,44 +2855,29 @@ def pup_org_identity(site):
     return (org, "") if org else ("", "pup current_user named no organization")
 
 
-def fetch_secretless_via_pup(site, creds=None):
+def fetch_secretless(site, creds):
     """(issuer, subject) for the org's secretless federated credential, via the web-ui's own
-    endpoint - same values the Datadog UI's 'Terraform + Secretless Auth' dialog shows. The
-    endpoint is ValidUser-only (dogweb session, not API+APP keys), so we go through `pup api`:
-    pup forwards the call with its authenticated session. When creds are supplied the keys' and
-    the session's organizations are compared first: the returned external id is trusted by the
-    Azure credential that registers with those keys, so a session in another org would establish
-    trust for the wrong organization. On failure returns (None, reason) naming the exact fix."""
-    if not shutil.which("pup"):
-        return None, "pup is not installed - the external-auth-id endpoint is ValidUser-only (no API-key auth); install pup and run `pup auth login --site %s`" % site
-    session = pup_session(site)
-    if not session:
-        return None, "pup session status could not be read for %s - run `pup auth login --site %s`" % (site, site)
-    if not session.get("authenticated"):
-        return None, "pup is not logged in - run `pup auth login --site %s`" % site
-    session_site = (session.get("site") or "").lower()
-    if session_site and session_site != site.lower():
-        return None, "pup session is on %s, not %s - re-login with `pup auth login --site %s`" % (session_site, site, site)
-    if creds and creds.get("DD_API_KEY") and creds.get("DD_APP_KEY"):
-        keys_org, why = keys_org_identity(site, creds)
-        if not keys_org:
-            return None, "could not verify the organization behind the loaded API keys before trusting the pup session: %s" % why
-        pup_org, why = pup_org_identity(site)
-        if not pup_org:
-            return None, "could not verify the organization behind the pup session before using its external id: %s" % why
-        if keys_org != pup_org:
-            return None, "loaded API keys belong to organization %s but pup is signed into %s - run `pup auth login --site %s` in the keys' organization (or fix DD_API_KEY/DD_APP_KEY)" % (keys_org, pup_org, site)
-    proc = run_command(
-        [shutil.which("pup"), "api", "-X", "POST", EXTERNAL_ID_ENDPOINT, "-o", "json", "--input", "-"],
-        input="{}",
-        env=dict(os.environ, DD_SITE=site),
-        timeout=30,
+    endpoint - same values the Datadog UI's 'Terraform + Secretless Auth' dialog shows.
+    Uses DD_API_KEY + DD_APP_KEY directly: the external id is for whichever org the keys
+    belong to, which is by construction the org the registration will trust. On failure
+    returns (None, reason) naming the exact fix."""
+    if not creds or not creds.get("DD_API_KEY") or not creds.get("DD_APP_KEY"):
+        return None, "DD_API_KEY/DD_APP_KEY not set - run dd-account-setup (commercial sites) or supply directly (government sites)"
+    url = "https://api.%s%s" % (site, EXTERNAL_ID_ENDPOINT)
+    status, body = request(
+        "POST",
+        url,
+        headers=datadog_headers(creds),
+        data=b"{}",
     )
-    if proc.returncode != 0:
-        return None, "pup api call to %s failed: %s" % (EXTERNAL_ID_ENDPOINT, (proc.stderr or proc.stdout).strip()[:300])
-    payload = pup_api_body(proc.stdout)
-    if payload is None:
-        return None, "pup api returned unparseable output for %s: %s" % (EXTERNAL_ID_ENDPOINT, (proc.stdout or "").strip()[:200])
+    if status is None:
+        return None, "transport failure calling %s: %s" % (EXTERNAL_ID_ENDPOINT, body)
+    if status != 200:
+        return None, "HTTP %s from %s: %s" % (status, EXTERNAL_ID_ENDPOINT, body[:300])
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        return None, "unparseable response from %s: %s" % (EXTERNAL_ID_ENDPOINT, (body or "").strip()[:200])
     data = (payload or {}).get("data") or {}
     external_id = str(data.get("id") or "").strip()
     issuer = str(((data.get("attributes") or {}).get("issuer_url")) or "").strip() or "https://oidc.datadoghq.com"
@@ -2905,8 +2887,11 @@ def fetch_secretless_via_pup(site, creds=None):
     return {"issuer": issuer, "subject": subject}, None
 
 
+fetch_secretless_via_pup = fetch_secretless
+
+
 def cmd_fetch_secretless(args):
-    """Print the issuer+subject for the org's secretless federated credential, via pup."""
+    """Print the issuer+subject for the org's secretless federated credential, via the DD API and application keys."""
     creds = load_credentials(args.site)
     site = creds.get("DD_SITE") or args.site or "datadoghq.com"
     values, err = fetch_secretless_via_pup(site, creds)
@@ -3236,7 +3221,7 @@ def build_parser():
     add_lfo_arguments(run)
     run.set_defaults(func=cmd_setup)
 
-    fsec = sub.add_parser("fetch-secretless", help="fetch the secretless federated-credential issuer+subject for this org via pup's authenticated session (ValidUser-only endpoint, no API-key auth); same values the Datadog UI's 'Terraform + Secretless Auth' dialog shows")
+    fsec = sub.add_parser("fetch-secretless", help="fetch the secretless federated-credential issuer+subject for this org via the Datadog API, authenticated with DD_API_KEY + DD_APP_KEY; same values the Datadog UI's 'Terraform + Secretless Auth' dialog shows")
     fsec.add_argument("--site", help="DD site override (else env/.env)")
     fsec.set_defaults(func=cmd_fetch_secretless)
 

@@ -10,7 +10,7 @@ open a browser (az login).
 
 Subcommands, in the order SKILL.md runs them:
 
-  preflight                  Terraform/OpenTofu, az, pup session and site, Datadog keys
+  preflight                  Terraform/OpenTofu, az, site, and Datadog auth (pup session; key pair on gov)
   integrations               Azure tenants integrated with Datadog (client id, resource collection)
   enable-resource-collection Turn on resource collection (only after the user said yes)
   existing-config            Whether the tenant already has a Datadog Azure cost config for the scope
@@ -23,12 +23,17 @@ Subcommands, in the order SKILL.md runs them:
   verify                     Read the cost config back from Datadog and recheck resource collection
   complete                   Best-effort completion callback for the Datadog UI
 
-Datadog is called with a DD_API_KEY / DD_APP_KEY pair - the same pair Terraform's Datadog
-provider uses - so the whole run stays in one org. The pair comes from the environment, --env-file,
-or a git-ignored .env.local / .env. pup is optional: when the pair is missing or invalid,
-dd-account-setup creates one through pup. No key is ever printed, put on a command line, or passed
-to Terraform as a variable. Azure is called through `az` (az rest for the Cost Management Exports
-API), with the session azure-setup.sh signed in.
+Datadog auth depends on the site:
+- Commercial sites: the user's pup session (pup v2+, `pup auth login`). Each invocation fetches a
+  fresh OAuth token with `pup auth token` and calls Datadog with `Authorization: Bearer`; Terraform's
+  Datadog provider (>= 4.31.0) gets DD_USE_PUP=true and DD_ORG_UUID and fetches its own token
+  through pup. No API or application key is needed or read.
+- Datadog for Government (ddog-gov.com, us2.ddog-gov.com), where pup does not apply: a DD_API_KEY /
+  DD_APP_KEY pair the user created, from the environment, --env-file, or a git-ignored .env.local /
+  .env. Terraform's provider uses the same pair, so the whole run stays in one org.
+No token or key is ever printed, written to a file, put on a command line, or passed to Terraform as
+a variable. Azure is called through `az` (az rest for the Cost Management Exports API), with the
+session azure-setup.sh signed in.
 
 The HCL comes from references/terraform.md, read at run time.
 
@@ -64,6 +69,14 @@ DATADOG_SITES = {
 }
 GOV_SITES = {"ddog-gov.com", "us2.ddog-gov.com"}
 KEY_NAMES = ("DD_API_KEY", "DD_APP_KEY")
+# What the Terraform process must not see on the pup path, so the provider authenticates through pup.
+TERRAFORM_AUTH_VARS = ("DD_API_KEY", "DD_APP_KEY", "DD_BEARER_TOKEN", "DATADOG_API_KEY", "DATADOG_APP_KEY")
+PUP_MIN_MAJOR = 2
+# The scopes behind the endpoints this script calls: the Azure cost configs (read / create) and the
+# Azure integration (list / turn on resource collection).
+PUP_SCOPES = ("cloud_cost_management_read", "cloud_cost_management_write", "integrations_read",
+              "manage_integrations")
+DATADOG_PROVIDER_MIN = (4, 31, 0)  # the first Datadog provider with use_pup
 ENV_FILES = (".env.local", ".env")
 
 INTEGRATION_PATH = "/api/v1/integration/azure"
@@ -102,7 +115,7 @@ GENERATED_CONFIG = "datadog-azure-ccm-config.tf"
 GENERATED_PROVIDERS = "datadog-azure-ccm-providers.tf"
 DEFAULT_TF_DIR = "dd-azure-ccm"
 INTEGRATION_TF_DIRS = ("dd-azure-integration", ".")  # where dd-azure-integration's Terraform may live
-TF_DIR_GITIGNORE = """# Written by the dd-azure-ccm skill: keep Terraform state, the saved plan and Datadog keys out of git.
+TF_DIR_GITIGNORE = """# Written by the dd-azure-ccm skill: keep Terraform state, the saved plan and any Datadog keys out of git.
 .terraform/
 *.tfstate
 *.tfstate.*
@@ -110,7 +123,7 @@ tfplan
 .env
 .env.local
 """
-ENV_FILE: Path | None = None  # set from --env-file: a file elsewhere that already holds the pair
+ENV_FILE: Path | None = None  # set from --env-file (gov sites): a file elsewhere that already holds the pair
 
 
 class CcmError(Exception):
@@ -135,26 +148,80 @@ def app_base(site: str) -> str:
     }.get(site, f"https://{site}")
 
 
-def pup_status() -> dict[str, Any]:
-    """pup's session, when pup is installed: only its site is used, and only to suggest one."""
+def pup_env(site: str | None) -> dict[str, str]:
+    """The environment pup runs in: pup keeps one session per site, so DD_SITE selects the site's.
+    DD_ORG (a named pup org session), when set, passes through."""
+    env = dict(os.environ)
+    if site:
+        env["DD_SITE"] = site
+    return env
+
+
+def pup_version() -> tuple[int, ...] | None:
+    pup = shutil.which("pup")
+    if not pup:
+        return None
+    try:
+        proc = subprocess.run([pup, "--version"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    match = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", proc.stdout or "")
+    if proc.returncode or not match:
+        return None
+    return tuple(int(part) for part in match.groups() if part is not None)
+
+
+def pup_status(site: str | None = None) -> dict[str, Any]:
+    """pup's session for the site (pup's default site when None), or {} when pup is missing or
+    not signed in."""
     pup = shutil.which("pup")
     if not pup:
         return {}
     try:
-        proc = subprocess.run([pup, "auth", "status"], capture_output=True, text=True, timeout=30)
+        proc = subprocess.run([pup, "auth", "status", "--no-envelope", "--output", "json"],
+                              capture_output=True, text=True, timeout=30, env=pup_env(site))
     except (OSError, subprocess.TimeoutExpired):
         return {}
     text = proc.stdout or ""
     try:
-        return json.loads(text[text.index("{"):]) if "{" in text else {}
+        status = json.loads(text[text.index("{"):]) if "{" in text else {}
     except ValueError:
         return {}
+    return status if isinstance(status, dict) else {}
 
 
-def account_setup_script() -> Path | None:
-    """dd-account-setup's script, which creates both keys through pup, when that skill is installed."""
-    path = SKILL_DIR.parent / "dd-account-setup" / "scripts" / "account-setup.sh"
-    return path if path.is_file() else None
+def pup_token(site: str) -> str:
+    """A fresh OAuth access token from the pup session for the site (pup refreshes it as needed).
+    It stays inside this process: never printed, written to a file, or put on a command line."""
+    pup = shutil.which("pup")
+    if not pup:
+        raise CcmError("pup is not installed; run `preflight` first")
+    try:
+        proc = subprocess.run([pup, "auth", "token", "--no-envelope"], capture_output=True, text=True,
+                              timeout=60, env=pup_env(site))
+    except (OSError, subprocess.TimeoutExpired):
+        raise CcmError("`pup auth token` did not answer; run `preflight` first")
+    token = (proc.stdout or "").strip()
+    if token.startswith("{"):
+        try:
+            token = str((json.loads(token) or {}).get("access_token") or "").strip()
+        except (ValueError, AttributeError):
+            token = ""
+    if proc.returncode != 0 or not token or any(c.isspace() for c in token):
+        raise CcmError(f"pup has no usable Datadog session for {site}; run `preflight` "
+                       f"(the fix is usually `DD_SITE={site} pup auth login`)")
+    return token
+
+
+def pup_org_uuid(site: str, token: str) -> str:
+    """The org the pup session belongs to, which Terraform's provider needs with use_pup."""
+    status, body = request(site, "GET", "/api/v2/current_user", {"Authorization": f"Bearer {token}"}, timeout=30)
+    org = (((((body or {}).get("data") or {}).get("relationships") or {}).get("org") or {})
+           .get("data") or {}).get("id") if status == 200 else None
+    if not org:
+        raise CcmError(f"could not read the pup session's org from Datadog (current_user HTTP {status}); "
+                       "run `preflight`")
+    return org
 
 
 
@@ -224,9 +291,9 @@ def tf_dir(args: argparse.Namespace, tenant: str | None = None, scope: str | Non
 
 
 def env_sources(directory: Path) -> list[Path]:
-    """Where the pair is read from, after the shell environment: --env-file, then the Terraform
-    directory's .env.local and .env, then ./dd-azure-ccm's, then ./dd-azure-integration's, then the
-    working directory's (where dd-account-setup puts keys for the other onboarding skills)."""
+    """Where DD_SITE (any site) and the gov key pair are read from, after the shell environment:
+    --env-file, then the Terraform directory's .env.local and .env, then ./dd-azure-ccm's, then
+    ./dd-azure-integration's, then the working directory's."""
     sources = ([ENV_FILE] if ENV_FILE else []) + [directory / filename for filename in ENV_FILES]
     for extra in (Path.cwd() / DEFAULT_TF_DIR, Path.cwd() / "dd-azure-integration", Path.cwd()):
         if extra.resolve() != directory:
@@ -278,11 +345,11 @@ def key_sources(directory: Path) -> dict[str, str | None]:
 
 def load_env(directory: Path) -> dict[str, str]:
     """DD_SITE / DD_API_KEY / DD_APP_KEY from the environment, else --env-file, else .env.local,
-    else .env (the last two in the Terraform directory), each variable separately.
+    else .env (the last two in the Terraform directory), each variable separately. The keys are used
+    only on a government site; commercial sites authenticate through pup.
 
     The file is read in place, never copied: the keys only reach this process's requests and the
-    environment Terraform runs in. They are never printed. dd-account-setup writes all three to
-    .env.local."""
+    environment Terraform runs in. They are never printed."""
     names = ("DD_SITE",) + KEY_NAMES
     values = {name: os.environ.get(name, "") for name in names}
     for path in env_sources(directory):
@@ -336,17 +403,24 @@ def request(site: str, method: str, path: str, headers: dict[str, str], body: An
 
 
 class Datadog:
-    """The Datadog API, called with the same key pair Terraform uses - so one org throughout."""
+    """The Datadog API. Commercial sites: a fresh pup OAuth token, fetched once per invocation, as a
+    bearer token - the same pup session Terraform's provider uses. Government sites: the key pair
+    Terraform uses. Either way, one org throughout."""
 
     def __init__(self, args: argparse.Namespace):
         env = load_env(keys_dir(args))
         site, _ = resolve_site(args, env)
         if not site or site not in DATADOG_SITES:
             raise CcmError("no Datadog site; run `preflight` first")
-        if not all(name in env for name in KEY_NAMES):
-            raise CcmError("DD_API_KEY / DD_APP_KEY are not set; run `preflight` first")
         self.site = site
-        self._headers = {"DD-API-KEY": env["DD_API_KEY"], "DD-APPLICATION-KEY": env["DD_APP_KEY"]}
+        if site in GOV_SITES:
+            if not all(name in env for name in KEY_NAMES):
+                raise CcmError("DD_API_KEY / DD_APP_KEY are not set; run `preflight` first")
+            self.auth = "keys"
+            self._headers = {"DD-API-KEY": env["DD_API_KEY"], "DD-APPLICATION-KEY": env["DD_APP_KEY"]}
+        else:
+            self.auth = "pup"
+            self._headers = {"Authorization": f"Bearer {pup_token(site)}"}
 
     def call(self, method: str, path: str, body: Any = None) -> tuple[int, Any]:
         status, parsed = request(self.site, method, path, self._headers, body)
@@ -459,51 +533,31 @@ def json_required_sources(data: Any) -> tuple[bool, set[str]]:
 
 
 def cmd_preflight(args: argparse.Namespace) -> int:
-    """Needs a DD_API_KEY / DD_APP_KEY pair, or pup to create one.
-
-    Terraform's Datadog provider can only use a key pair, and this script calls Datadog with the
-    same pair, so everything lands in one org. pup is not required: it is only how the pair gets
-    created when it is missing (dd-account-setup signs in through pup and creates both keys).
+    """Commercial sites: pup v2+, signed in for the site, with the scopes this script's endpoints
+    need, and a token Datadog accepts. Government sites: a DD_API_KEY / DD_APP_KEY pair the user
+    created, which Terraform's provider uses too. Read-only.
     --mode az (default) needs no Terraform binary; --mode terraform does."""
     directory = keys_dir(args)
     env = load_env(directory)
-    pup = pup_status()
     site, site_source = resolve_site(args, env)
     result: dict[str, Any] = {
         "terraform": shutil.which("terraform"),
         "tofu": shutil.which("tofu"),
         "az": bool(shutil.which("az")),
         "jq": bool(shutil.which("jq")),
-        "pup": {"installed": bool(shutil.which("pup")), "authenticated": bool(pup.get("authenticated")),
-                "site": pup.get("site")},
         "site": site,
         "site_source": site_source,
-        "keys": {name: ("set" if name in env else "unset") for name in KEY_NAMES},
-        "key_sources": key_sources(directory),
-        "env_file": str(ENV_FILE) if ENV_FILE else None,
     }
     if result["terraform"] and result["tofu"]:
         result["binary"] = "ask"  # the user picks
     else:
         result["binary"] = "terraform" if result["terraform"] else ("tofu" if result["tofu"] else None)
-    setup = account_setup_script()
-
-    def provision(fresh: bool) -> dict[str, Any]:
-        # New keys always land in the Terraform directory's own .env.local, so the directory works
-        # on its own later; they are never copied there from another file.
-        target = directory / ENV_FILES[0]
-        prepare_tf_dir(directory)  # dd-account-setup runs from it; its .gitignore covers .env.local
-        flags = ((["--site", site] if site else []) + ["--env-file", str(target),
-                 "--key-name", f"datadog-ccm-terraform-{time.strftime('%Y%m%d-%H%M%S')}"]
-                 + (["--fresh"] if fresh else []))
-        return {"skill": "dd-account-setup", "flags": flags, "run_from": str(directory),
-                "env_file": str(target), "script": str(setup) if setup else None,
-                "replaces_existing_keys": fresh}
 
     def done(next_step: str) -> int:
         result["next"] = next_step
         if site in DATADOG_SITES:
             result["app_base"] = app_base(site)
+        if site in GOV_SITES:
             result["app_key_url"] = f"{app_base(site)}/organization-settings/application-keys"
             result["api_key_url"] = f"{app_base(site)}/organization-settings/api-keys"
         emit(result)
@@ -513,24 +567,59 @@ def cmd_preflight(args: argparse.Namespace) -> int:
         return done("site_not_datadog")
     if result["binary"] is None and args.mode == "terraform":
         return done("install_terraform")
+    if not site:
+        return done("ask_site")  # no --site, no DD_SITE, and no pup session to take it from
 
-    has_pair = all(name in env for name in KEY_NAMES)
     gov = site in GOV_SITES
     result["government_site"] = gov
-    # No usable pair: pup is the way to create one. Without pup, or on a government site (where
-    # dd-account-setup does not provision keys), the user supplies it.
-    if not has_pair and gov:
-        return done("provide_keys_gov")
-    if not has_pair and not result["pup"]["installed"]:
-        return done("need_keys_or_pup")
-    if not has_pair and not site:
-        return done("ask_site")
-    if not has_pair:
-        result["provision"] = provision(fresh=False)
-        return done("provision_keys")
+    if gov:
+        return preflight_keys(result, env, directory, done)
 
-    if not site:
-        return done("ask_site")
+    # Commercial site: the pup session is the only Datadog credential.
+    result["auth"] = "pup"
+    version = pup_version()
+    result["pup"] = {"installed": bool(shutil.which("pup")),
+                     "version": ".".join(map(str, version)) if version else None}
+    if version is None or version[0] < PUP_MIN_MAJOR:
+        return done("install_pup")
+    status = pup_status(site)
+    result["pup"].update(authenticated=bool(status.get("authenticated")), site=status.get("site"))
+    result["login_command"] = f"DD_SITE={site} pup auth login"
+    if not status.get("authenticated"):
+        return done("pup_login")
+    if status.get("site") and status["site"] != site:
+        result["pup_site"] = status["site"]
+        return done("pup_wrong_site")
+    if status.get("token_type") == "bearer":
+        scopes = {item for item in status.get("scopes") or [] if isinstance(item, str)}
+        missing = [scope for scope in PUP_SCOPES if scope not in scopes]
+        if missing:
+            result["missing_scopes"] = missing
+            result["login_command"] = f"DD_SITE={site} pup auth login --extra-scopes {','.join(missing)}"
+            return done("pup_scopes_missing")
+    try:
+        token = pup_token(site)
+    except CcmError:
+        return done("pup_login")
+    user, _ = request(site, "GET", "/api/v2/current_user", {"Authorization": f"Bearer {token}"}, timeout=20)
+    result["current_user_status"] = user
+    if user == 200:
+        result.pop("login_command", None)
+        return done("continue")
+    if user in (401, 403):
+        return done("pup_login")
+    # A timeout, rate limit or outage says nothing about the session: never send the user to sign in.
+    raise CcmError(f"could not check the pup session (current_user HTTP {user}); this is not a sign-in "
+                   "problem - retry preflight shortly")
+
+
+def preflight_keys(result: dict[str, Any], env: dict[str, str], directory: Path, done) -> int:
+    """Government sites, where pup does not apply: the key pair the user created."""
+    site = result["site"]
+    result.update(auth="keys", keys={name: ("set" if name in env else "unset") for name in KEY_NAMES},
+                  key_sources=key_sources(directory), env_file=str(ENV_FILE) if ENV_FILE else None)
+    if not all(name in env for name in KEY_NAMES):
+        return done("provide_keys_gov")
     validate, _ = request(site, "GET", "/api/v1/validate", {"DD-API-KEY": env["DD_API_KEY"]}, timeout=20)
     user, _ = request(site, "GET", "/api/v2/current_user",
                       {"DD-API-KEY": env["DD_API_KEY"], "DD-APPLICATION-KEY": env["DD_APP_KEY"]}, timeout=20)
@@ -543,17 +632,6 @@ def cmd_preflight(args: argparse.Namespace) -> int:
         raise CcmError(f"could not check the keys (validate HTTP {validate}, current_user HTTP {user}); "
                        "this is not an invalid key - retry preflight shortly, and do not replace the keys")
     result["invalid"] = "api_key" if validate != 200 else "app_key"
-    if result["pup"]["installed"] and not gov:
-        # The pair found does not work: create a new one through pup, without asking. It lands in
-        # the Terraform directory's .env.local, so any source read before that file would still win
-        # and has to be set aside first.
-        result["provision"] = provision(fresh=True)
-        sources = result["key_sources"]
-        result["provision"]["shadowed_by"] = sorted({
-            "environment" if source == "environment" else "env_file"
-            for source in sources.values()
-            if source == "environment" or (ENV_FILE and source == str(ENV_FILE))})
-        return done("provision_keys")
     return done("api_key_invalid_or_wrong_site" if validate != 200 else "app_key_invalid_or_wrong_site")
 
 
@@ -567,10 +645,12 @@ def do_plan(args: argparse.Namespace) -> dict[str, Any]:
     if not any(directory.glob("*.tf")):
         raise CcmError(f"no Terraform files in {directory}; run `render` first and pass its `dir` as --dir")
     binary = terraform_binary(args.binary)
-    env, secrets = terraform_env(directory)
+    env, secrets = terraform_env(args, directory)
     init = run_terraform(binary, ["init", "-input=false", "-no-color"], directory, env, secrets)
     if init.returncode != 0:
         raise CcmError("terraform init failed:\n" + tail(init.stderr or init.stdout))
+    if env.get("DD_USE_PUP"):
+        check_provider_version(directory)
     plan = run_terraform(binary, ["plan", "-input=false", "-no-color", f"-out={TFPLAN}"], directory, env, secrets)
     if plan.returncode != 0:
         raise CcmError("terraform plan failed - fix the error and re-plan; do not apply:\n"
@@ -1086,7 +1166,12 @@ def do_render(args: argparse.Namespace) -> dict[str, Any]:
                 notes.append(f"Reusing the project's {name} provider: it must be bound to tenant {tenant}"
                              + (f" and subscription {subscription}." if name == "azurerm" else "."))
             else:
-                notes.append(f"Reusing the project's datadog provider: its api_url must be https://api.{args.site}/.")
+                notes.append(f"Reusing the project's datadog provider: its api_url must be https://api.{args.site}/."
+                             + ("" if args.site in GOV_SITES else
+                                " It must not set api_key / app_key: the script signs it in through pup."))
+        if project["required_providers"] and args.site not in GOV_SITES:
+            notes.append("The project's required_providers block must allow DataDog/datadog >= 4.31.0, the "
+                         "first version that signs in through pup.")
         leftover = re.findall(r"<[A-Z][A-Z0-9_]+>", resources)
         if leftover:
             raise CcmError(f"render left placeholders unfilled: {', '.join(sorted(set(leftover)))}")
@@ -1115,16 +1200,45 @@ def do_render(args: argparse.Namespace) -> dict[str, Any]:
 # ---------------------------------------------------------------------------- terraform
 
 
-def terraform_env(directory: Path) -> tuple[dict[str, str], list[str]]:
-    """Datadog keys from the usual sources; Azure credentials are the az session azure-setup.sh checked."""
-    keys = {name: value for name, value in load_env(directory).items() if name in KEY_NAMES}
-    missing = [name for name in KEY_NAMES if name not in keys]
-    if missing:
-        raise CcmError(f"{', '.join(missing)} not set; run dd-account-setup, then retry")
+def terraform_env(args: argparse.Namespace, directory: Path) -> tuple[dict[str, str], list[str]]:
+    """(environment, secrets to scrub) for the terraform / tofu process. Azure credentials are the az
+    session azure-setup.sh checked.
+
+    Commercial sites: the Datadog provider (>= 4.31.0) authenticates through pup itself, refreshing
+    its token: DD_USE_PUP=true and DD_ORG_UUID (the pup session's org), with every Datadog key and
+    bearer variable removed so none overrides pup. DD_ORG (a named pup org session) passes through.
+    Government sites: the key pair from the usual sources, as before."""
+    loaded = load_env(directory)
+    site, _ = resolve_site(args, loaded)
+    if not site or site not in DATADOG_SITES:
+        raise CcmError("no Datadog site; run `preflight` first")
     env = dict(os.environ)
-    env.update(keys)
     env["TF_IN_AUTOMATION"] = "1"
-    return env, list(keys.values())
+    if site in GOV_SITES:
+        keys = {name: value for name, value in loaded.items() if name in KEY_NAMES}
+        missing = [name for name in KEY_NAMES if name not in keys]
+        if missing:
+            raise CcmError(f"{', '.join(missing)} not set; run `preflight`, then retry")
+        env.update(keys)
+        return env, list(keys.values())
+    token = pup_token(site)
+    for name in TERRAFORM_AUTH_VARS:
+        env.pop(name, None)
+    env.update(DD_USE_PUP="true", DD_ORG_UUID=pup_org_uuid(site, token), DD_SITE=site)
+    return env, [token]
+
+
+def check_provider_version(directory: Path) -> None:
+    """On the pup path the Datadog provider must be >= 4.31.0 (the first with use_pup); a project's
+    lock file can hold an older one."""
+    lock = directory / ".terraform.lock.hcl"
+    text = lock.read_text(errors="replace") if lock.is_file() else ""
+    match = re.search(r'provider\s+"[^"]*/datadog/datadog"\s*\{\s*version\s*=\s*"(\d+)\.(\d+)\.(\d+)', text, re.I)
+    if match and tuple(int(part) for part in match.groups()) < DATADOG_PROVIDER_MIN:
+        found = ".".join(match.groups())
+        raise CcmError(f"the Datadog Terraform provider in {directory} is {found}; signing in through pup needs "
+                       ">= 4.31.0 - raise its version constraint to allow >= 4.31.0, run "
+                       "`terraform init -upgrade`, then plan again")
 
 
 def summarize_plan(plan: dict[str, Any]) -> dict[str, Any]:
@@ -1161,7 +1275,7 @@ def cmd_apply(args: argparse.Namespace) -> int:
     if not plan_file.is_file():
         raise CcmError("no saved plan; run `plan` and get the user's approval first")
     binary = terraform_binary(args.binary)
-    env, secrets = terraform_env(directory)
+    env, secrets = terraform_env(args, directory)
     try:
         applied = run_terraform(binary, ["apply", "-input=false", "-no-color", TFPLAN], directory, env, secrets)
     finally:
@@ -1525,7 +1639,7 @@ def ensure_export(scope_arm: str, kind: str, name: str, path: str, account_id: s
 def register_uc_config(dd: Datadog, tenant: str, client_id: str, scope_arm: str,
                        names: dict[str, Any]) -> tuple[bool, list[str]]:
     """POST /api/v2/cost/azure_uc_config - the same registration the Terraform provider makes, called
-    directly with the key pair (the endpoint accepts API + application key auth)."""
+    directly with the run's Datadog auth (pup bearer token, or the key pair on gov)."""
     attributes = {"account_id": tenant, "client_id": client_id, "scope": scope_arm}
     for kind in ("actual", "amortized"):
         attributes[f"{kind}_bill_config"] = {
@@ -1751,11 +1865,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--dir", help="the Terraform directory (default: chosen by the script; render prints it)")
     common.add_argument("--site", help="the Datadog site (default: DD_SITE, then pup's session)")
-    common.add_argument("--env-file", help="a .env file elsewhere that already holds DD_API_KEY / DD_APP_KEY; "
-                        "read in place, never copied")
+    common.add_argument("--env-file", help="government sites only: a .env file elsewhere that already holds "
+                        "DD_API_KEY / DD_APP_KEY; read in place, never copied (commercial sites use pup)")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("preflight", parents=[common])
+    p = sub.add_parser("preflight", parents=[common],
+                       help="check the tools, the site and Datadog auth (pup session; key pair on gov)")
     p.add_argument("--mode", choices=["az", "terraform"], default="az",
                    help="terraform mode additionally requires the terraform (or tofu) binary")
 

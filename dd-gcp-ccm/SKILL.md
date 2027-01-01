@@ -7,7 +7,7 @@ metadata:
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,gcp,cost,ccm,cloud-cost-management,bigquery,billing,terraform,cloud
   alwaysApply: "false"
-  tools: gcloud, python3
+  tools: gcloud, python3, pup
 ---
 
 # Datadog Cloud Cost Management for GCP
@@ -21,7 +21,7 @@ requires an existing Datadog GCP integration.
 
 ## Running another skill
 
-Some steps below hand off to another skill (for example `dd-account-setup`). If that skill is installed, run it. If it is not, download it and read it locally:
+Some steps below hand off to another skill (for example `dd-gcp-integration`). If that skill is installed, run it. If it is not, download it and read it locally:
 
 ```bash
 SKILL='<skill-name>'
@@ -64,8 +64,11 @@ use an existing billing export dataset (scripted mode's question 2, terraform mo
 - The scripts make every Datadog call, Google lookup and Terraform run. Do not call the Datadog or
   Google APIs, write HCL, or run `terraform`, `gcloud`, `bq` or extra `curl` checks yourself.
 - After preflight, pass its `site` as `--site <site>` to every later subcommand.
-- If the user's keys are in a `.env` file elsewhere, pass `--env-file <path>` to every subcommand.
-  Never read or copy keys between files, and never ask for a key in chat.
+- Datadog is reached through the user's pup session: the script gets a fresh token from pup on
+  every run, so no Datadog API or application key is created or needed. Only on a Datadog for
+  Government site (see Phase 0), if the user's keys are in a `.env` file elsewhere, pass
+  `--env-file <path>` to every subcommand. Never read or copy keys between files, and never ask
+  for a key in chat.
 
 ## Pick the mode
 
@@ -74,7 +77,7 @@ Pick the mode from the working directory, silently:
 1. **If the working directory is not a Terraform project** (no `*.tf` files, no `.terraform/`, no
    `terraform.tfstate` at the root), use **scripted** without asking the user. One `setup` call
    runs the whole flow - account lookup, billing account, dataset, bucket, the predefined role
-   grants, the registration - through the signed-in gcloud account and the Datadog key pair: no
+   grants, the registration - through the signed-in gcloud account and the pup session: no
    Terraform files, no Terraform CLI, no local state.
 2. **If the working directory is a Terraform project**, ask one `AskUserQuestion`:
    - **Scripted (recommended)** - the bucket, bindings and cost config are made directly; no new
@@ -98,22 +101,33 @@ whose owner asks to keep Terraform out of the CCM setup, run scripted and write 
 python3 -I -B <skill>/scripts/gcp_ccm.py preflight [--mode scripted|terraform]
 ```
 
-It checks the Datadog keys and gcloud, and `next` says what to do. In **terraform mode** it also
+It checks the Datadog site, the pup session and gcloud, and `next` says what to do. In **terraform mode** it also
 needs a Terraform binary; scripted mode runs without one. If `binary` is `"ask"`, both Terraform
 and OpenTofu are installed: ask which one, and pass `--binary terraform` or `--binary tofu` to
 `plan` and `apply`.
 
 | `next` | What to do |
 |---|---|
-| `continue` | The keys work for `site`. Continue with scripted mode's questions, or terraform mode's Phase 1 |
-| `provision_keys` | No usable pair, and pup is installed. If no pair was found and the user has one in another `.env` file, rerun preflight with `--env-file <path>`. Otherwise, without asking, run the **dd-account-setup** skill from `provision.run_from` with `provision.flags`. If `provision.shadowed_by` lists `env_file`, drop `--env-file` from later commands; if it lists `environment`, ask the user to unset their exported `DD_API_KEY` / `DD_APP_KEY`. Then rerun preflight |
-| `need_keys_or_pup` | No pair and no pup. **Ask** which the user prefers: **Install pup** (https://github.com/DataDog/pup), after which `dd-account-setup` creates the keys, or **Use my own keys**: they create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (in their editor, or `read -rs k && printf 'DD_API_KEY=%s\n' "$k" >> .env.local && chmod 600 .env.local` in their own terminal, once per key). Then rerun preflight |
-| `provide_keys_gov` | No pair, on a government site (`government_site: true`). `dd-account-setup` does not provision keys for government sites, so **ask** the user to create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (as in `need_keys_or_pup`). Never send a government site to `dd-account-setup`. Then rerun preflight |
-| `ask_site` | The site is unknown (no `DD_SITE` and no pup session). **Ask** which Datadog site the account is on, then rerun with `--site <site>` |
-| `api_key_invalid_or_wrong_site` | The API key is invalid or from another region, and pup cannot replace it (pup is not installed, or the site is a government site). **Ask** which site the account is on and rerun with `--site <site>`; if the site was right, have the user create a new pair at `api_key_url` / `app_key_url` and add it as in `need_keys_or_pup` |
-| `app_key_invalid_or_wrong_site` | The app key is wrong, from another org, or from another region, and pup cannot replace it. Have the user create one at `app_key_url` (in the same org as the API key) and add it as in `need_keys_or_pup` |
+| `continue` | Pup's session works for `site` (`auth: "pup"`), or on a government site the keys do (`auth: "keys"`). Continue with scripted mode's questions, or terraform mode's Phase 1 |
+| `install_pup` | Pup is missing or older than v2. **Ask** before installing or upgrading it, with one of: `brew tap datadog-labs/pack && brew install datadog-labs/pack/pup` (macOS or Linux with Homebrew), `curl -fsSL https://raw.githubusercontent.com/DataDog/pup/main/install.sh \| sh`, or `npm install -g @datadog/pup` (see https://github.com/DataDog/pup). Then rerun preflight |
+| `pup_login` | Pup is not signed in, or Datadog refused its session. Run `login_command` (`DD_SITE=<site> pup auth login`): it opens a browser. Then rerun preflight. Do not ask the user to create or export Datadog API or application keys: pup's session is enough |
+| `pup_wrong_site` | Pup is signed in to `pup_site`, not `wanted_site`. **Ask** which site the account is on: for `wanted_site`, run `login_command` (it opens a browser); for `pup_site`, rerun with `--site <pup_site>`. Then rerun preflight |
+| `pup_scopes_missing` | Pup's session lacks `missing_scopes`. Run `login_command` (`pup auth login --extra-scopes ...`; it opens a browser), then rerun preflight |
+| `provide_keys_gov` | Government site (`government_site: true`) with no key pair: pup does not cover these sites, so **ask** the user to create an API key at `api_key_url` and an application key at `app_key_url`, and add `DD_API_KEY` / `DD_APP_KEY` to a git-ignored `.env.local` themselves (in their editor, or `read -rs k && printf 'DD_API_KEY=%s\n' "$k" >> .env.local && chmod 600 .env.local` in their own terminal, once per key). If they already have the pair in another `.env` file, rerun preflight with `--env-file <path>`. Then rerun preflight |
+| `ask_site` | The site is unknown (no `--site`, no `DD_SITE` and no signed-in pup session). **Ask** which Datadog site the account is on, then rerun with `--site <site>` |
+| `api_key_invalid_or_wrong_site` | Government site only: the API key is invalid or from another site. **Ask** which site the account is on and rerun with `--site <site>`; if the site was right, have the user create a new pair at `api_key_url` / `app_key_url` and add it as in `provide_keys_gov` |
+| `app_key_invalid_or_wrong_site` | Government site only: the app key is wrong, from another org, or from another site. Have the user create one at `app_key_url` (in the same org as the API key) and add it as in `provide_keys_gov` |
 | `site_not_datadog` | The site is not a Datadog site, and no key was sent. **Ask** which site the account is on |
 | `install_terraform` | Neither binary is installed. **Terraform mode only** - scripted mode does not need one, so with `--mode scripted` this never appears and preflight just reports `binary: null`. In terraform mode: https://developer.hashicorp.com/terraform/install |
+
+**Pup.** On commercial sites pup (v2 or later, signed in with `pup auth login`) is the only Datadog
+credential: preflight reports it as `auth: "pup"`, and every later subcommand - and Terraform's
+Datadog provider in terraform mode - authenticates through the same session.
+
+**Datadog for Government** (`ddog-gov.com`, `us2.ddog-gov.com`; `government_site: true`) is the
+exception: pup does not cover it, so the script and Terraform use a `DD_API_KEY` / `DD_APP_KEY` pair
+the user creates (`provide_keys_gov`), read from the environment, `--env-file`, or a git-ignored
+`.env.local` / `.env` (`auth: "keys"`). Never send a government site to `dd-account-setup`.
 
 **The gcloud CLI is required** (`gcloud: false`). If it is missing, **ask** whether to install it now -
 https://cloud.google.com/sdk/docs/install (on macOS, `brew install --cask google-cloud-sdk`). If the
@@ -173,7 +187,7 @@ the flag that carries the answer:
 | `already_configured` | The export project already has a cost config - never add a second. Name its dataset, bucket and `status` from `configs`, and **ask**: **CCM is already set up - verify and finish** (Phase 4), **Set up a different project**, or **Stop** |
 | `choose_billing_account` | Several billing accounts are open. **Ask** which one pays for the projects to track (always ask, even with two), rerun with `--billing-account <id>` |
 | `create_billing_account` | No open billing account. Tell the user to create one at `create_page` and link the export project to it, then rerun `setup` |
-| `run_gcp_setup` | The Google sign-in or the BigQuery APIs are missing (`apis` says which). Run `gcp-setup.sh --project <export_project>` (terraform mode's Phase 2 describes it), then rerun `setup` unchanged |
+| `run_gcp_setup` | The Google sign-in or the BigQuery APIs are missing (`apis` says which). Run `gcp-setup.sh --project <export_project>` (terraform mode's Phase 2 describes it and its approval), then rerun `setup` unchanged |
 | `choose_location` | A new dataset needs a location. **Ask**: **US (multi-region, default)**, **EU (multi-region)**, or **a specific region** (free text, such as `us-central1`), rerun with `--location` |
 
 An `error` means stop and relay it. Reruns are idempotent: `created_bucket: false`, a shorter
@@ -250,7 +264,15 @@ project** (default) or **another project** (free text). If it is another project
 `existing-config --project <export_project>` for it too, and handle the result as in Phase 1.
 
 **2. Google sign-in and APIs.** Run `gcp-setup.sh` directly (not through `gcp_ccm.py`): it may open a
-browser.
+browser. **Ask for approval** first (also when `run_gcp_setup` sends you here, or for another project):
+
+- **Title:** `Approve Google sign-in in your browser`
+- **Question:** *May I check your Google sign-in and the BigQuery API for `<export_project>`? It may open
+  in your browser: - the Google sign-in, if gcloud is not signed in; - the BigQuery API page, where you
+  click **Enable**, if the API is off. It then enables the BigQuery Data Transfer API and creates its service agent if they are missing,
+  which changes the project's configuration.*
+- **Approve option:** `Approve and open what is needed` - **Cancel option:**
+  `Cancel without opening the browser` (stop here; nothing was changed).
 
 ```bash
 <skill>/scripts/gcp-setup.sh --project <export_project>
@@ -274,8 +296,12 @@ python3 -I -B <skill>/scripts/gcp_ccm.py billing-accounts
 
 - **`count` is 1 or more** - **ask** which billing account pays for the projects to track (always
   ask, even with one).
-- **`count` is 0** (`next: "create_billing_account"`) - **tell the user** a page will open where they
-  create a billing account and link the export project to it, then run `billing-accounts --create`.
+- **`count` is 0** (`next: "create_billing_account"`) - **tell the user** they need a billing account
+  linked to the export project, and **ask for approval**: title
+  `Approve opening the billing account page in your browser`, question *May I open Google Cloud's
+  Create billing account page in your browser? It will: open the page where you create a billing
+  account and link `<export_project>` to it; then wait for the new account to appear.* Options
+  `Approve and open the billing page` (run `billing-accounts --create`) / `Cancel without opening the browser` (stop; nothing was changed).
   If `created: true`, ask which one as above. If `created: false`, **ask**: **I created it** (run
   `billing-accounts` again), or **My organization already has one I can't see** (free text, the ID).
 - **An `error`** - let the user type the ID from https://console.cloud.google.com/billing.
@@ -325,9 +351,17 @@ cost or Pricing. For example:
 > account. If Detailed usage cost already exports to `datadog_billing_export`, there is nothing to
 > change.
 
-Then open the page - rerun the same `billing-export` command with `--open` - and **ask** before
-continuing: **Detailed usage cost is enabled** or **It already exports to another dataset** (free
-text, `<project>.<dataset>`).
+Then **ask for approval** to open the page:
+
+- **Title:** `Approve opening the billing export page in your browser`
+- **Question:** *May I open the Billing export page for billing account `<billing_account>` in your
+  browser? It will: open the page where you turn on Detailed usage cost as above; then ask you
+  whether it is on - the agent reads nothing from the page.*
+- **Approve option:** `Approve and open the billing export page` (rerun the same `billing-export`
+  command with `--open`) - **Cancel option:** `Cancel without opening the browser` (stop; nothing was changed).
+
+Then **ask** before continuing: **Detailed usage cost is enabled** or **It already exports to another
+dataset** (free text, `<project>.<dataset>`).
 
 - **Enabled** - go to Phase 3.
 - **Another dataset** - use theirs rather than moving it (Google allows one Detailed usage cost
