@@ -269,7 +269,7 @@ Component names changed: `otlp_http` (formerly `otlphttp`) in v0.144.0, `span_me
 
 | Datadog Agent setup | Receiver setting |
 |---|---|
-| Docker or Compose | `DD_OTLP_CONFIG_RECEIVER_PROTOCOLS_HTTP_ENDPOINT` on the Datadog Agent, at an address the service can reach, such as `0.0.0.0:4318`. A gRPC endpoint alone opens no HTTP listener, and a `localhost` endpoint is unreachable from other containers. When `/proc` of the host is mounted, the receiver also needs `pid: host` (guide section `### Collect the container logs and metrics in Docker Compose`). |
+| Docker or Compose | `DD_OTLP_CONFIG_RECEIVER_PROTOCOLS_HTTP_ENDPOINT` on the Datadog Agent, at an address the service can reach, such as `0.0.0.0:4318`. A gRPC endpoint alone opens no HTTP listener, and a `localhost` endpoint is unreachable from other containers. When `/proc` of the host is mounted, the receiver also needs `pid: host`, or `HOST_PROC=/proc` when a policy forbids it (guide section `### Collect the container logs and metrics in Docker Compose`). |
 | Helm | `datadog.otlp.receiver.protocols.http.enabled: true` in the values file |
 | Datadog Operator | Guide rule S-12 |
 | Manual DaemonSet | the same variable on the `agent` and `trace-agent` containers, with `containerPort: 4318` and `hostPort: 4318` on the `agent` container |
