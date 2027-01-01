@@ -1,5 +1,7 @@
 # .NET (ASP.NET Core, worker services)
 
+Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-07 and S-10 for the DDOT SDK, and S-14 for the upstream SDK. They hold the minimum versions, the settings and the current workarounds, and win over this file.
+
 ## Contents
 
 - Choose the SDK

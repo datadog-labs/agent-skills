@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# Check the dd-apm k8s-otel skills against Datadog's guide for coding agents
+# Check the dd-apm k8s-otel skills, or the dd-instrument-otel skill, against Datadog's guide for coding agents
 # (DataDog/opentelemetry-examples, ADAPT-EXISTING-CONFIG.md and INSTALL.md).
 #
 # Run it when bumping GUIDE_REV, with the candidate revision, before editing the skills:
 #   tools/check-k8s-otel-guide.sh <new-revision>
 # Without an argument, it checks the revision pinned in tests/embedded_skills.rs.
+#
+# dd-instrument-otel pins its own revision, in its SKILL.md. Check it with:
+#   tools/check-k8s-otel-guide.sh dd-instrument-otel [<new-revision>]
+# This also fails when the skill links to the guide on main, or pins more than one revision.
 #
 # It fails when:
 #   - a rule ID (C-xx, O-xx, S-xx, A-xx) that the skills cite has no "### <ID>:" heading in the guide;
@@ -23,7 +27,18 @@ GUIDE_PATH=guides/kubernetes/configuration/opentelemetry-kube-stack/ddot
 # Rule IDs that the skills name on purpose although the guide has no such rule
 KNOWN_ABSENT_RULES=" C-05 "
 
-REV=${1:-$(sed -n 's/.*GUIDE_REV=\([0-9a-f]\{40\}\).*/\1/p' "$ROOT/tests/embedded_skills.rs" | head -1)}
+PINNED_REV=
+if [ "${1:-}" = dd-instrument-otel ]; then
+  shift
+  SKILLS=("$ROOT"/dd-instrument-otel/SKILL.md "$ROOT"/dd-instrument-otel/references/*.md)
+  PINNED_REV=$(grep -ohE 'GUIDE_REV=[0-9a-f]{40}' "${SKILLS[@]}" | sort -u | cut -d= -f2 || true)
+  [ "$(printf '%s' "$PINNED_REV" | grep -c .)" -eq 1 ] || { echo "dd-instrument-otel must pin exactly one GUIDE_REV" >&2; exit 2; }
+  if grep -nE 'opentelemetry-examples/(blob/|raw/)?main/' "${SKILLS[@]}"; then
+    echo "dd-instrument-otel links to the guide on main instead of the pinned revision" >&2; exit 1
+  fi
+fi
+
+REV=${1:-${PINNED_REV:-$(sed -n 's/.*GUIDE_REV=\([0-9a-f]\{40\}\).*/\1/p' "$ROOT/tests/embedded_skills.rs" | head -1)}}
 [ -n "$REV" ] || { echo "no revision given, and none found in tests/embedded_skills.rs" >&2; exit 2; }
 
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT

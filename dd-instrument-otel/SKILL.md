@@ -21,9 +21,49 @@ This skill adds OpenTelemetry (OTel) SDKs to an app's server-side services. The 
 - **Direct export to the intake is the alternative** when the user doesn't want an OpenTelemetry Collector, or none is practical: a trial, a first setup, or an environment where one can't be installed, such as serverless. It works with DDOT and upstream SDKs. It takes two variables, `OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.<DD_SITE>` and `OTEL_EXPORTER_OTLP_HEADERS=dd-api-key=<key>,compute_stats=true`, and puts the key in each service. The intake accepts `http/protobuf` and `http/json`, not gRPC. A key or endpoint for another site gets 403. The `ddog-gov.com` and `us2.ddog-gov.com` sites have no OTLP intake, so services there need a DDOT Collector or a Datadog Agent.
 - **Two settings make the data useful.** Metrics need delta temporality (`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`). APM RED metrics (request rate, error rate and duration of each service, which the Datadog documentation calls trace metrics) come from `compute_stats=true` on the direct route, or from the OpenTelemetry Collector's Datadog or `span_metrics` connector, or the Datadog Agent, on the other routes; never from both.
 - **Identity comes from resource attributes.** `OTEL_SERVICE_NAME` becomes the `service` tag, and `OTEL_RESOURCE_ATTRIBUTES` carries `deployment.environment.name` and `service.version`, which become `env` and `version`. On Kubernetes, set them as `resource.opentelemetry.io/*` pod annotations, the OpenTelemetry convention, preferably read by the OpenTelemetry Operator ("Kubernetes and Helm" in [references/deployment.md](references/deployment.md)).
-- **One APM SDK per process.** Never install an OpenTelemetry SDK next to a Datadog SDK (`dd-java-agent`, `dd-trace`, `ddtrace`, `dd-trace-go`, the .NET tracer) or Single Step Instrumentation (SSI), or next to another OpenTelemetry SDK, in the same workload: two SDKs instrument the same process, which duplicates spans or breaks instrumentation, and SSI turns itself off in a process that loads an OTel SDK ([ADAPT-EXISTING-CONFIG](https://github.com/DataDog/opentelemetry-examples/blob/main/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot/ADAPT-EXISTING-CONFIG.md#o-05-annotate-workloads-and-prevent-double-instrumentation) O-05). A service on a Datadog SDK moves to OpenTelemetry by the DDOT SDK swap, which replaces the SDK rather than adding one. Likewise, a service that already sends through a Datadog Agent gets no second path.
+- **One APM SDK per process.** Never install an OpenTelemetry SDK next to a Datadog SDK (`dd-java-agent`, `dd-trace`, `ddtrace`, `dd-trace-go`, the .NET tracer) or Single Step Instrumentation (SSI), or next to another OpenTelemetry SDK, in the same workload: two SDKs instrument the same process, which duplicates spans or breaks instrumentation, and SSI turns itself off in a process that loads an OTel SDK (guide rule O-05). A service on a Datadog SDK moves to OpenTelemetry by the DDOT SDK swap, which replaces the SDK rather than adding one. Likewise, a service that already sends through a Datadog Agent gets no second path.
 - **Stability is judged per runtime and signal** from the [OTel status table](https://opentelemetry.io/docs/languages/#status-and-releases): traces and metrics are Stable in all five runtimes, and logs in Java and .NET only.
 - **The API key never reaches browser code.** Browsers block the custom headers with a CORS preflight, and a key in browser code is public.
+
+## The guide
+
+Datadog's guide for coding agents, `ADAPT-EXISTING-CONFIG.md`, holds the OpenTelemetry facts: versions, settings, known limitations and workarounds. This skill holds the workflow. Each rule of the guide has an ID: `C-xx` for OpenTelemetry Collectors, `O-xx` for the OpenTelemetry Operator and Go, `S-xx` for the SDKs, `A-xx` for the Datadog Agent. Download it at the pinned revision, never from `main`:
+
+```bash
+GUIDE_REV=7ca038b1c3b05c59ee69f0172eed138f48b1df09
+GUIDE_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot
+GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
+G="$GUIDE_DIR/ADAPT-EXISTING-CONFIG.md"
+[ -s "$G" ] || { curl -fsSL -o "$G.part" "$GUIDE_BASE/ADAPT-EXISTING-CONFIG.md" && mv "$G.part" "$G"; }
+[ -s "$G" ] && echo "guide ready: $G" || echo "GUIDE UNAVAILABLE: stop"
+```
+
+The guide is over 500 KB: load only the rules and sections of the services and the route you found.
+
+```bash
+# One rule, by ID
+awk -v id="S-01" '/^## /{p=0} /^### /{p=(index($0,"### " id ":")==1)} p' "$G"
+# One section, by heading
+awk -v h="### Configure the DDOT Collector service" '/^###? /{p=($0==h)} p' "$G"
+```
+
+| Load | When |
+|---|---|
+| S-01, S-07, S-10 | A service gets a DDOT SDK |
+| S-14 | A service gets or keeps an upstream SDK |
+| S-13 | A service moves from a Datadog SDK to a DDOT SDK |
+| S-09 | The image already contains a Java agent |
+| O-06 for the DDOT SDK, O-08 for the upstream SDK | A Go service |
+| S-08, S-11 | Kubernetes workloads without the OpenTelemetry Operator |
+| S-12 | The services send OTLP to a Datadog Agent |
+| C-01, C-02, C-06 | The services send OTLP to a DDOT Collector |
+| C-15, C-16, C-06 | The services send OTLP to an upstream OpenTelemetry Collector |
+| `### Run the OpenTelemetry Collector outside Kubernetes`, `### Configure the DDOT Collector service` | You recommend or add an OpenTelemetry Collector outside Kubernetes |
+
+- **Stop when the guide can't be read.** When the download fails, or a rule or section you need comes back empty, edit nothing more, report `stopped (guide unavailable)` with the error, and list any edit already made. Never apply a rule from memory, from `main`, or from another copy.
+- **The guide wins** when it and this skill give different values, except for the note below. Name the difference in the final summary so that it gets fixed.
+- **The steps and the safety rules of this skill still apply:** what to ask, when to stop, and where the API key may go. The guide's own prompt and install steps don't replace them.
+- **DDOT Collector status:** this revision of the guide still says "Public Preview". The DDOT Collector is generally available on Kubernetes, and not in other environments, such as Docker Compose or Amazon ECS. Remove this note when GUIDE_REV includes DataDog/opentelemetry-examples#631.
 
 ## Set up
 
@@ -34,7 +74,7 @@ Copy these steps into your reply and tick them off as you go.
    - **Kubernetes with the OpenTelemetry Operator** (an `Instrumentation` resource, `instrumentation.opentelemetry.io/*` annotations, or the user asks for the OpenTelemetry Operator or a cluster-wide setup): stop before any edit and hand off to [`dd-apm`](https://github.com/datadog-labs/agent-skills/tree/main/dd-apm), as "With the OpenTelemetry Operator (recommended)" in [references/deployment.md](references/deployment.md) describes: start with its router, have the user install it when it's missing, and pass on what you already found. Its `k8s-otel` sub-skills inject the SDK with the OpenTelemetry Operator, set up the OpenTelemetry Collectors and use the same `OTEL_*` configuration. For Kubernetes workloads without the OpenTelemetry Operator, recommend it once and let the user decide; they stay in scope when the user declines or no one can answer.
    - **Browser-only app:** stop before any edit, because export needs a server-side runtime; browser telemetry belongs to RUM ([`dd-instrument-rum`](https://github.com/datadog-labs/agent-skills/tree/main/dd-instrument-rum)). With a backend too, instrument only the backend.
 
-2. **Check for existing paths, and choose the destination and the SDKs** with "Choose the destination" in [references/deployment.md](references/deployment.md). Search for OpenTelemetry Collectors, a Datadog Agent and whether its OTLP HTTP receiver is on, SSI settings, a Datadog SDK or `DD_AGENT_HOST` on a service, and in each service for `opentelemetry`, `io.opentelemetry`, `go.opentelemetry.io`, `dd-trace`, `ddtrace` and `OTEL_`.
+2. **Check for existing paths, and choose the destination and the SDKs** with "Choose the destination" in [references/deployment.md](references/deployment.md). Search for OpenTelemetry Collectors, a Datadog Agent and whether its OTLP HTTP receiver is on, SSI settings, a Datadog SDK or `DD_AGENT_HOST` on a service, and in each service for `opentelemetry`, `io.opentelemetry`, `go.opentelemetry.io`, `dd-trace`, `ddtrace` and `OTEL_`. Once the SDKs and the destination are chosen, and before any edit, download the guide and load the rules that its table lists for them ("The guide" above).
    - **A service that already sends through the Datadog Agent** (a Datadog SDK, SSI or `DD_AGENT_HOST`): add no second path, because it duplicates its data. When the user wants OpenTelemetry instead, offer the DDOT SDK swap from its runtime reference, which reuses the same binary, and first tell them what changes, with "Moving from a Datadog SDK to a DDOT SDK" in [references/deployment.md](references/deployment.md). When the user accepts and no OpenTelemetry Collector runs, ask where the OTLP goes: a new DDOT Collector next to the Datadog Agent (recommended, "Add a DDOT Collector" in the same file), or the Datadog Agent's OTLP HTTP receiver, turned on when it's off. Each one is a change to the deployment, so make it only after the user agrees; otherwise the service keeps its Datadog SDK.
    - **An OpenTelemetry Collector the services can reach:** send OTLP to it. When its pipeline does not export to Datadog, or does not compute APM RED metrics, record the change it needs for its owner; edit its pipeline only when the user agrees.
    - **A Datadog Agent with its OTLP HTTP receiver on, and a service with no Datadog SDK:** send that service's OTLP to the Datadog Agent.

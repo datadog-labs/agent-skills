@@ -1,5 +1,7 @@
 # Go
 
+Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-07, S-10 and O-06 for the DDOT SDK, and S-14 and O-08 for the upstream SDK. They hold the minimum versions, the settings and the current workarounds, and win over this file.
+
 ## Contents
 
 - Choose the SDK
