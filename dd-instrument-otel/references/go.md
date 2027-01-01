@@ -1,6 +1,6 @@
 # Go
 
-Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-07, S-10 and O-06 for the DDOT SDK, and S-14 and O-08 for the upstream SDK. They hold the minimum versions, the settings and the current workarounds, and win over this file.
+Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-03, S-07, S-10 and the section `### 2. Install or reuse one SDK` for the DDOT SDK, with O-06 for Orchestrion, and S-03, S-14 and O-08 for the upstream SDK. They hold the minimum versions, the settings, the limitations and the current workarounds, which this file doesn't repeat, and they win over it.
 
 ## Contents
 
@@ -136,7 +136,7 @@ Add `lp.Shutdown(ctx)` to the returned shutdown. Then send slog records to `otel
 
 ## DDOT SDK for Go (recommended)
 
-On any route, with the variables of [deployment.md](deployment.md), "DDOT SDK activation variables", and `DD_LOGS_OTEL_ENABLED=true`. Use `dd-trace-go` v2.12.0 or later, which needs Go 1.26 and reads the shared `OTEL_EXPORTER_OTLP_ENDPOINT`. How the swap goes depends on the setup:
+On any route, with the DDOT SDK activation variables of [deployment.md](deployment.md), and the `dd-trace-go` version that O-06 asks for. How the swap goes depends on the setup:
 
 - **Compile-time instrumentation:** the swap changes the build tool, from `otelc` to Orchestrion. No code changes.
 - **Traditional SDK setup:** the swap replaces the bootstrap code, `setupOTel`, with the DDOT SDK's. The instrumentation libraries, such as `otelhttp`, stay: they use the global providers that either bootstrap installs.
@@ -146,16 +146,10 @@ On any route, with the variables of [deployment.md](deployment.md), "DDOT SDK ac
 Direct export to the Datadog intake was tested with Orchestrion v1.15.0 and `dd-trace-go` v2.12.0: server spans with the OpenTelemetry semantic conventions and the APM RED metrics from `compute_stats` arrive.
 
 1. Replace `otelc` with [Orchestrion](https://github.com/DataDog/orchestrion): `go get -tool github.com/DataDog/orchestrion`, then `go tool orchestrion pin`, and build with `go tool orchestrion go build`.
-2. `orchestrion pin` imports every integration (`github.com/DataDog/dd-trace-go/orchestrion/all/v2`) in `orchestrion.tool.go`. Import only the integrations the app needs, next to `github.com/DataDog/dd-trace-go/v2/orchestrion`, `github.com/DataDog/dd-trace-go/v2/ddtrace/tracer` and `github.com/DataDog/orchestrion`, for example `github.com/DataDog/dd-trace-go/contrib/net/http/v2`, so a framework and `net/http` don't both create a server span, and check the file again after each `pin`.
-3. With `dd-trace-go` v2.12.0, spans and attributes that the app creates with the OpenTelemetry API do not reach Datadog under Orchestrion ([orchestrion#936](https://github.com/DataDog/orchestrion/issues/936)). Check whether the release in use fixes it when the app relies on API spans.
-4. **Runtime metrics need an import.** `dd-trace-go` sends the Go runtime metrics over OTLP only when the app links its OTLP metrics package; otherwise they go to DogStatsD, with no warning, even with `DD_RUNTIME_METRICS_ENABLED=true`, and are lost without a Datadog Agent. Add a blank import in package `main`, commented as a workaround for [dd-trace-go#6132](https://github.com/DataDog/dd-trace-go/issues/6132):
-
-   ```go
-   import _ "github.com/DataDog/dd-trace-go/v2/ddtrace/opentelemetry/metric" // workaround: dd-trace-go#6132
-   ```
-
-   With it and `DD_METRICS_OTEL_ENABLED=true`, `go.goroutine.count`, `go.memory.used` and the other `go.*` metrics arrive over OTLP; this was tested straight to the intake with Orchestrion v1.15.0 and `dd-trace-go` v2.12.0. When the same source also builds the upstream SDK, put the import in its own file with a build tag that only the Orchestrion build sets, such as `//go:build ddot` with `go tool orchestrion go build -tags ddot`, so upstream builds don't link `dd-trace-go`. Remove it once dd-trace-go#6132 is fixed.
-5. **Logs:** under Orchestrion, the DDOT SDK for Go exports only OpenTelemetry Logs API records, so `log` and `log/slog` output needs standard output collection.
+2. **Import only the integrations the app needs** in `orchestrion.tool.go`, next to the `orchestrion`, `dd-trace-go/v2/orchestrion` and `ddtrace/tracer` imports that `pin` writes, as O-06 explains, so a framework and `net/http` don't both create a server span. Check the file again after each `pin`.
+3. **OpenTelemetry API spans:** with `dd-trace-go` v2.12.0, spans and attributes that the app creates with the OpenTelemetry API do not reach Datadog under Orchestrion ([orchestrion#936](https://github.com/DataDog/orchestrion/issues/936)). Check whether the release in use fixes it when the app relies on API spans.
+4. **Runtime metrics need the blank import of S-07,** in package `main`, commented as a workaround. When the same source also builds the upstream SDK, put the import in its own file with a build tag that only the Orchestrion build sets, such as `//go:build ddot` with `go tool orchestrion go build -tags ddot`, so upstream builds don't link `dd-trace-go`.
+5. **Logs:** `log` and `log/slog` output needs standard output collection ("Logs with DDOT SDKs" in [deployment.md](deployment.md)).
 
 ### From the traditional SDK setup
 
@@ -199,8 +193,8 @@ Wire it into `main` the same way as the upstream bootstrap. Tested straight to t
 
 ### Both setups
 
-- **Baggage:** `dd-trace-go` v2.12.0 doesn't map `baggage` from `OTEL_PROPAGATORS`: with `tracecontext,baggage` it logs `"baggage" is not supported` and drops W3C baggage. `DD_TRACE_PROPAGATION_STYLE` supports it and takes precedence, so also set `DD_TRACE_PROPAGATION_STYLE=tracecontext,baggage` on Go services, commented as a workaround; remove it once `dd-trace-go` maps `baggage`.
+- **Baggage:** set `DD_TRACE_PROPAGATION_STYLE=tracecontext,baggage`, commented as a workaround: `dd-trace-go` doesn't read `baggage` from `OTEL_PROPAGATORS`. The Go item of guide rule S-13 gives the exceptions and when to remove it.
 - **Expected warnings:** `OTEL_LOGS_EXPORTER is not supported`; `Both "OTEL_PROPAGATORS" and "DD_TRACE_PROPAGATION_STYLE" are set` with the baggage workaround; and, without a Datadog Agent, connection failures to `localhost:8126`. None of them stops OTLP export.
-- **One SDK per binary:** with compile-time instrumentation, a traditional `setupOTel` stays only in builds without Orchestrion, gated by `built.WithOrchestrion` from `github.com/DataDog/orchestrion/runtime/built` or a build tag.
+- **One SDK per binary:** with compile-time instrumentation, a traditional `setupOTel` stays only in builds without Orchestrion, gated by `built.WithOrchestrion` (O-06) or a build tag.
 
 To swap back, reverse the steps.

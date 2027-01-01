@@ -60,7 +60,7 @@ Search the captured output for exporter failures, for example `grep -inE 'export
 | Connection refused or reset, or an HTTP/2 error, on Python; `gRPC status code 13` on the Java SDK with autoconfiguration | gRPC sent to an HTTP endpoint | Set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` |
 | Connection refused on the OpenTelemetry Collector or Datadog Agent route | The receiver is off or unreachable from the service | Check the receiver address, as [deployment.md](deployment.md) shows |
 
-DDOT SDKs without a Datadog Agent also log failed connections to `localhost:8126`, for their telemetry and Remote Configuration. Those are not OTLP export errors; ignore them here. No failure after the wait, for each configured signal, is level 3 evidence. Without a key on the direct route, the exports get 403, so stop at level 2 and name the step left for the user, such as creating the API key secret.
+Ignore the failed connections to `localhost:8126` of a DDOT SDK without a Datadog Agent: they aren't OTLP export errors. No failure after the wait, for each configured signal, is level 3 evidence. Without a key on the direct route, the exports get 403, so stop at level 2 and name the step left for the user, such as creating the API key secret.
 
 ## Datadog check
 

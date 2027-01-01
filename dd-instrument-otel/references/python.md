@@ -1,6 +1,6 @@
 # Python (Django, Flask, FastAPI)
 
-Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-07 and S-10 for the DDOT SDK, and S-14 for the upstream SDK. They hold the minimum versions, the settings and the current workarounds, and win over this file.
+Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-03, S-07, S-10 and the section `### 2. Install or reuse one SDK` for the DDOT SDK, and S-03 and S-14 for the upstream SDK. They hold the minimum versions, the settings, the limitations and the current workarounds, which this file doesn't repeat, and they win over it.
 
 ## Contents
 
@@ -10,7 +10,7 @@ Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S
 - Logs
 - DDOT SDK for Python (recommended)
 
-The SDK reads its whole configuration from the variables in [deployment.md](deployment.md). Python needs `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`: `opentelemetry-distro` defaults to gRPC, which the Datadog intake refuses and port 4318 does not speak.
+The SDK reads its whole configuration from the variables in [deployment.md](deployment.md).
 
 ## Choose the SDK
 
@@ -60,12 +60,11 @@ Only records at or above the root logger's level are exported, and that level de
 
 ## DDOT SDK for Python (recommended)
 
-On any route ([deployment.md](deployment.md), "DDOT SDK activation variables"):
+On any route:
 
-1. Replace `opentelemetry-distro`, `opentelemetry-exporter-otlp-proto-http` and the `opentelemetry-instrumentation-*` packages with `ddtrace[opentelemetry]`, version 4.17.0 or later. The extra installs the `opentelemetry-sdk` and OTLP exporter packages that its metrics and logs need. Keep `opentelemetry-api` when the app calls it.
-   - With `ddtrace` 4.17.x and 4.18.0, also pin `opentelemetry-api<1.46`, `opentelemetry-sdk<1.46` and the `opentelemetry-exporter-otlp*` packages of the same line. The extra doesn't cap them, and these versions import `opentelemetry._logs._internal`, which `opentelemetry-api` 1.46 removed: the SDK then prints `OpenTelemetry Logs support is not available` and exports no logs. Checked with 4.18.0: no log handler with `opentelemetry-api` 1.46.2, and one with 1.45.3. This is a workaround for [dd-trace-py#22793](https://github.com/DataDog/dd-trace-py/issues/22793); comment the pin as such, and remove it once a `ddtrace` release supports 1.46.
+1. Replace `opentelemetry-distro`, `opentelemetry-exporter-otlp-proto-http` and the `opentelemetry-instrumentation-*` packages with `ddtrace[opentelemetry]`, and the `opentelemetry-*` pins of guide rule S-01 with their comment. The pins are also needed with the released `ddtrace` 4.18.0: it set up no log handler with `opentelemetry-api` 1.46.2, and one with 1.45.3. Keep `opentelemetry-api` when the app calls it.
 2. Replace the two `initialize` lines with `import ddtrace.auto`, at the same place. When the service already starts with `ddtrace-run`, keep that command and add no `import ddtrace.auto`: both load the same SDK.
-3. Add the DDOT SDK activation variables, with `DD_LOGS_OTEL_ENABLED` from "Logs with DDOT SDKs" in [deployment.md](deployment.md): `true` on the direct route, `false` when the standard output is tailed. Keep `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`: `ddtrace` 4.17.x exports metrics and logs over gRPC by default, and their export to an HTTP endpoint fails without an error. `DD_RUNTIME_METRICS_ENABLED=true` sends the runtime metrics over OTLP from `ddtrace` 4.18.0; older versions send them to a Datadog Agent through DogStatsD. When a Datadog Agent is reachable, also set `DD_TRACE_STATS_COMPUTATION_ENABLED=false`, or `ddtrace` 4.18.0 sends it a second set of APM RED metrics under the Datadog SDK names.
-4. When the app calls only Datadog APIs, also `import opentelemetry.metrics` in the entry module: `ddtrace` 4.17.x and 4.18.0 set up OTLP metrics and logs on the first import of `opentelemetry` (OTEL-3485).
+3. Add the DDOT SDK activation variables of [deployment.md](deployment.md), with the Python items of S-01, such as the client-side stats setting when a Datadog Agent is reachable.
+4. When the app calls only Datadog APIs, also `import opentelemetry.metrics` in the entry module, as S-01 explains. `ddtrace` 4.18.0 needs it too.
 
 To swap back, reverse the four steps.

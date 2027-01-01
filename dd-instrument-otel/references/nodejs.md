@@ -1,6 +1,6 @@
 # Node.js (server side)
 
-Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-07 and S-10 for the DDOT SDK, and S-14 for the upstream SDK. They hold the minimum versions, the settings and the current workarounds, and win over this file.
+Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-03, S-07, S-10 and the section `### 2. Install or reuse one SDK` for the DDOT SDK, and S-03 and S-14 for the upstream SDK. They hold the minimum versions, the settings, the limitations and the current workarounds, which this file doesn't repeat, and they win over it.
 
 ## Contents
 
@@ -83,15 +83,15 @@ When the app loads `.env` with `dotenv`, the variables it loads arrive after the
 
 ## Logs
 
-Only when step 4 of `SKILL.md` included logs, with `OTEL_LOGS_EXPORTER=otlp`. The auto-instrumentations forward records from `pino` and `bunyan`. `winston` also needs `@opentelemetry/winston-transport`. `console.log` output is not captured, so an app that logs only to the console sends no logs; record that in `OPENTELEMETRY.md`.
+Only when step 4 of `SKILL.md` included logs, with `OTEL_LOGS_EXPORTER=otlp`. Guide rule S-14 lists the logging libraries that the auto-instrumentations capture, and the package that `winston` needs. `console.log` output isn't captured, so an app that logs only to the console sends no logs; record that in `OPENTELEMETRY.md`.
 
 ## DDOT SDK for Node.js (recommended)
 
-On any route ([deployment.md](deployment.md), "DDOT SDK activation variables"). The DDOT SDK for Node.js doesn't export pino or winston logs over OTLP, so when nothing tails the standard output, as on the direct route, a service that needs those logs keeps the upstream SDK.
+On any route. Where nothing tails the standard output, a service that needs its pino or winston logs keeps the upstream SDK ("Logs with DDOT SDKs" in [deployment.md](deployment.md)).
 
-1. Replace `@opentelemetry/auto-instrumentations-node` with `dd-trace`, version 5.110.0 or later on the v5 line, or 6.0.0 or later. The 6.x line requires Node.js 22 or later; on an older runtime it does not load, and says so only with `DD_TRACE_DEBUG=true`.
+1. Replace `@opentelemetry/auto-instrumentations-node` with `dd-trace`, on the release line that supports the project's Node.js version, from the guide section `### 2. Install or reuse one SDK`. On an unsupported runtime it doesn't load, and doesn't say so.
 2. Replace the `NODE_OPTIONS` entry with `--require dd-trace/init`.
-3. Add the DDOT SDK activation variables, with `DD_LOGS_OTEL_ENABLED` from "Logs with DDOT SDKs" in [deployment.md](deployment.md). Keep the shared variables, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` included. `DD_RUNTIME_METRICS_ENABLED=true` sends the `nodejs.*` and `v8js.*` runtime metrics over OTLP.
-4. When the app creates spans with the OpenTelemetry API, register the DDOT SDK's provider once at startup: `if (global._ddtrace) new (require('dd-trace').TracerProvider)().register();`. The guard keeps the line inert under the upstream SDK, which never sets `global._ddtrace`. This is a workaround until the SDK registers it by itself (OTEL-3490); comment it as such.
+3. Add the DDOT SDK activation variables of [deployment.md](deployment.md).
+4. When the app creates spans with the OpenTelemetry API, register the DDOT SDK's provider once at startup, the workaround of S-01, with a guard: `if (global._ddtrace) new (require('dd-trace').TracerProvider)().register();`. The guard keeps the line inert under the upstream SDK, which never sets `global._ddtrace`. Comment it as a workaround.
 
 To swap back, reverse the four steps.

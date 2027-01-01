@@ -2,7 +2,7 @@
 name: dd-instrument-otel
 description: Instruments a project's server-side services with OpenTelemetry SDKs configured only by standard OTEL_* environment variables, and attached at startup (Java agent, NODE_OPTIONS, Python auto-instrumentation, .NET CLR profiler) or at build time (otelc), so DDOT and upstream SDKs are interchangeable. Sends traces, metrics and logs to an OpenTelemetry Collector or Datadog Agent (recommended for production) or straight to Datadog's OTLP intake. Covers Node.js, Python (Django, Flask, FastAPI), Java, Go and .NET on hosts and containers, and checks export. Use when asked to add or verify OpenTelemetry, OTel or OTLP export to Datadog. Not for serverless (dd-instrument-lambda), Datadog SDK APM or Kubernetes with the OpenTelemetry Operator (dd-apm), or browsers (dd-instrument-rum).
 metadata:
-  version: "0.2.0"
+  version: "0.3.0"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,opentelemetry,otel,otlp,ddot,instrumentation,traces,metrics,logs,nodejs,python,java,go
@@ -27,7 +27,7 @@ This skill adds OpenTelemetry (OTel) SDKs to an app's server-side services. The 
 
 ## The guide
 
-Datadog's guide for coding agents, `ADAPT-EXISTING-CONFIG.md`, holds the OpenTelemetry facts: versions, settings, known limitations and workarounds. This skill holds the workflow. Each rule of the guide has an ID: `C-xx` for OpenTelemetry Collectors, `O-xx` for the OpenTelemetry Operator and Go, `S-xx` for the SDKs, `A-xx` for the Datadog Agent. Download it at the pinned revision, never from `main`:
+Datadog's guide for coding agents, `ADAPT-EXISTING-CONFIG.md`, holds the OpenTelemetry facts: versions, settings, known limitations and workarounds. This skill holds the workflow, and the facts that the guide doesn't have yet, such as how to attach each upstream SDK, and the direct route to the intake. Each rule of the guide has an ID: `C-xx` for OpenTelemetry Collectors, `O-xx` for the OpenTelemetry Operator and Go, `S-xx` for the SDKs, `A-xx` for the Datadog Agent. Download it at the pinned revision, never from `main`:
 
 ```bash
 GUIDE_REV=7ca038b1c3b05c59ee69f0172eed138f48b1df09
@@ -49,7 +49,8 @@ awk -v h="### Configure the DDOT Collector service" '/^###? /{p=($0==h)} p' "$G"
 
 | Load | When |
 |---|---|
-| S-01, S-07, S-10 | A service gets a DDOT SDK |
+| S-03 | Always |
+| S-01, S-07, S-10, `### 2. Install or reuse one SDK` | A service gets a DDOT SDK |
 | S-14 | A service gets or keeps an upstream SDK |
 | S-13 | A service moves from a Datadog SDK to a DDOT SDK |
 | S-09 | The image already contains a Java agent |
@@ -58,6 +59,7 @@ awk -v h="### Configure the DDOT Collector service" '/^###? /{p=($0==h)} p' "$G"
 | S-12 | The services send OTLP to a Datadog Agent |
 | C-01, C-02, C-06 | The services send OTLP to a DDOT Collector |
 | C-15, C-16, C-06 | The services send OTLP to an upstream OpenTelemetry Collector |
+| `### Service identity and endpoints`, `### Prevent double instrumentation in Docker` | Services in Docker, Docker Compose or Amazon ECS |
 | `### Run the OpenTelemetry Collector outside Kubernetes`, `### Configure the DDOT Collector service` | You recommend or add an OpenTelemetry Collector outside Kubernetes |
 
 - **Stop when the guide can't be read.** When the download fails, or a rule or section you need comes back empty, edit nothing more, report `stopped (guide unavailable)` with the error, and list any edit already made. Never apply a rule from memory, from `main`, or from another copy.
@@ -138,17 +140,14 @@ Revert this run's edits: packages and lockfile changes, attach settings (`JAVA_T
 
 ## Gotchas
 
+The guide rules list the limitations of each SDK. These mistakes concern this skill's own steps:
+
 | Mistake | Symptom | Fix |
 |---|---|---|
 | An endpoint, header or temporality set in code | The environment variable is ignored, and swapping SDKs needs a code change | Remove it from code; set the variable |
 | Cumulative metrics, the SDK default | No metrics arrive | `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` |
-| Python, or the Java SDK with autoconfiguration, without `OTEL_EXPORTER_OTLP_PROTOCOL` | `opentelemetry-distro` and `opentelemetry-sdk-extension-autoconfigure` default to gRPC, which the intake refuses and port 4318 does not speak | `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` |
 | `compute_stats=true` on a route through an OpenTelemetry Collector with the Datadog connector, or with DDOT SDK span metrics | Request counts doubled | Keep `compute_stats=true` on the direct route only, and `OTEL_TRACES_SPAN_METRICS_ENABLED=false` on DDOT SDKs |
-| A DDOT SDK for Java or Node.js where nothing tails the standard output | No application logs: those SDKs export only OpenTelemetry Logs API records | Keep the upstream SDK when the service needs its logging-library logs |
 | `dd-api-key=${DD_API_KEY}` in a Kubernetes `env` value, a Dockerfile `ENV` or a systemd `Environment=` | The key is sent as literal text or empty, so every request gets 403 | On Kubernetes, build the header with `$(VAR)` from the API key Secret; elsewhere, store the whole header string in a secret, as `deployment.md` shows |
-| `OTEL_LOGS_EXPORTER=otlp` on an upstream SDK whose standard output is also collected | Each log line reaches Datadog twice | `OTEL_LOGS_EXPORTER=none`, or stop collecting that output ("Logs with upstream SDKs" in `deployment.md`) |
-| An upstream SDK's host detector left on in a container | Container IDs or pod names show up as hosts | Turn it off, as "Host attributes" in `deployment.md` shows |
 | `env_file: .env` on an app service | `DD_APP_KEY` reaches the app | Pass only the header variable |
-| A service that starts the traces stays on a Datadog SDK, such as an nginx proxy, in front of services on OpenTelemetry | Their request counts are too low | Set `DD_TRACE_SAMPLE_RATE=1` and a high `DD_TRACE_RATE_LIMIT` on it ("Moving from a Datadog SDK to a DDOT SDK" in `deployment.md`) |
 | Two SDK loaders in one process | Duplicate spans, or one SDK silently inactive | Keep one attach method |
 | SDK attached after the app's modules load | No HTTP or framework spans | Attach at startup, as each runtime reference shows |

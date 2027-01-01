@@ -1,6 +1,6 @@
 # .NET (ASP.NET Core, worker services)
 
-Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-07 and S-10 for the DDOT SDK, and S-14 for the upstream SDK. They hold the minimum versions, the settings and the current workarounds, and win over this file.
+Load these guide rules first, as "The guide" in [SKILL.md](../SKILL.md) shows: S-01, S-03, S-07, S-10 and the section `### 2. Install or reuse one SDK` for the DDOT SDK, and S-03 and S-14 for the upstream SDK. They hold the minimum versions, the settings, the limitations and the current workarounds, which this file doesn't repeat, and they win over it.
 
 ## Contents
 
@@ -48,7 +48,7 @@ The upstream project also ships the `OpenTelemetry.AutoInstrumentation` NuGet pa
    ```
 
    The profiler directory follows the archive: `linux-x64`, `linux-arm64`, `linux-musl-x64` or `linux-musl-arm64`. These are the variables that the upstream `instrument.sh` exports, so the start command stays the same. Do not source `instrument.sh` from an entrypoint script. When `DOTNET_STARTUP_HOOKS` already has a value, prepend the hook with a `:` separator. Without a Dockerfile, install the same archive with the upstream `otel-dotnet-auto-install.sh` and set the same variables in the start surface, such as the systemd unit.
-2. **Configure it with the variables** from [deployment.md](deployment.md). It exports traces, metrics and logs over OTLP `http/protobuf` by default, unlike the .NET SDK, and captures `ILogger` records as OTLP logs, for `Microsoft.Extensions.Logging` 8.0 or later on .NET, not on .NET Framework. Its resource detectors, container and host among them, are on by default; in a container, or on the Datadog Agent route, set `OTEL_DOTNET_AUTO_HOST_RESOURCE_DETECTOR_ENABLED=false` as "Host attributes" in [deployment.md](deployment.md) shows.
+2. **Configure it with the variables** from [deployment.md](deployment.md). In a container, or on the Datadog Agent route, turn off the host detector, as "Host attributes" in [deployment.md](deployment.md) shows.
 3. **Format the log messages,** when logs are in scope: set `OTEL_DOTNET_AUTO_LOGS_INCLUDE_FORMATTED_MESSAGE=true`. Without it, Datadog shows each `ILogger` message as its template, such as `Request finished {Protocol} {Method} ...`; the arguments only arrive as attributes. The framework's own `Microsoft.*` and `System.Net.Http` logs are exported too, at their configured level.
 4. **Add the app's own sources.** Spans from an app-defined `ActivitySource`, and metrics from an app-defined `Meter`, are exported only when listed by name: `OTEL_DOTNET_AUTO_TRACES_ADDITIONAL_SOURCES=<name>,<name>` and `OTEL_DOTNET_AUTO_METRICS_ADDITIONAL_SOURCES=<name>,<name>`. Search the code for `new ActivitySource(` and `new Meter(` to find the names.
 
@@ -60,15 +60,15 @@ Tested with v1.20.0 on .NET 10 (arm64), with only the variables of [deployment.m
 
 ## App that already builds its SDK
 
-Keep `OpenTelemetry.Extensions.Hosting` and the instrumentation packages. Find each `AddOtlpExporter(...)` call and remove the options that set an endpoint, headers, protocol or temporality, so the call reads the variables; remove `ConfigureResource` calls that hard-code the service name, version or environment. Set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` for this path: the OpenTelemetry .NET SDK defaults to `grpc`, which the Datadog intake refuses and port 4318 does not speak. Don't add the automatic instrumentation on top: that is two SDKs in one process.
+Keep `OpenTelemetry.Extensions.Hosting` and the instrumentation packages. Find each `AddOtlpExporter(...)` call and remove the options that set an endpoint, headers, protocol or temporality, so the call reads the variables; remove `ConfigureResource` calls that hard-code the service name, version or environment. This path needs the shared `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`: its default is `grpc`. Don't add the automatic instrumentation on top: that is two SDKs in one process.
 
 To swap such an app to the DDOT SDK, move it to the automatic instrumentation first, then follow the swap below.
 
 ## DDOT SDK for .NET (recommended)
 
-On any route ([deployment.md](deployment.md), "DDOT SDK activation variables"). Tested with the .NET tracer 3.60.0 on .NET 10, straight to the Datadog intake: the spans of the app's `ActivitySource`, its `Meter` metrics, the runtime metrics and its `ILogger` logs with trace IDs all reached Datadog, with no source list.
+On any route. Tested with the .NET tracer 3.60.0 on .NET 10, straight to the Datadog intake: the spans of the app's `ActivitySource`, its `Meter` metrics, the runtime metrics and its `ILogger` logs with trace IDs all reached Datadog, with no source list.
 
-1. **Install the .NET tracer 3.55.0 or later instead of the upstream archive.** Find the newest version with `gh api repos/DataDog/dd-trace-dotnet/releases/latest -q .tag_name`. The release archive follows the runtime image: `datadog-dotnet-apm-<version>.tar.gz` (glibc x64), `datadog-dotnet-apm-<version>.arm64.tar.gz` or `datadog-dotnet-apm-<version>-musl.tar.gz`. It is a `.tar.gz`, so the extra stage isn't needed:
+1. **Install the .NET tracer instead of the upstream archive.** Find the newest version with `gh api repos/DataDog/dd-trace-dotnet/releases/latest -q .tag_name`. The release archive follows the runtime image: `datadog-dotnet-apm-<version>.tar.gz` (glibc x64), `datadog-dotnet-apm-<version>.arm64.tar.gz` or `datadog-dotnet-apm-<version>-musl.tar.gz`. It is a `.tar.gz`, so the extra stage isn't needed:
 
    ```dockerfile
    ARG DD_TRACE_DOTNET_VERSION=<version>
@@ -81,8 +81,8 @@ On any route ([deployment.md](deployment.md), "DDOT SDK activation variables"). 
    ```
 
 2. **Remove `DOTNET_STARTUP_HOOKS` and `OTEL_DOTNET_AUTO_HOME`,** and the `OTEL_DOTNET_AUTO_*` variables: the upstream startup hook would start a second SDK. `CORECLR_PROFILER` must hold the Datadog CLSID, not the upstream one.
-3. **Add the DDOT SDK activation variables,** with `DD_LOGS_OTEL_ENABLED` from "Logs with DDOT SDKs" in [deployment.md](deployment.md): `true` on the direct route, `false` when the standard output is tailed, or each `ILogger` line reaches Datadog twice. With `true`, the framework's own `Microsoft.*` logs are exported too, at their configured level.
-4. **Runtime metrics:** add `DD_RUNTIME_METRICS_ENABLED=true` (tracer 3.44.0 or later, .NET 6 or later). They go over OTLP with OpenTelemetry names, such as `dotnet.gc.collections` and `dotnet.thread_pool.thread.count`. The tracer then logs `Both Datadog configuration DD_RUNTIME_METRICS_ENABLED and OpenTelemetry configuration OTEL_METRICS_EXPORTER are set. The Datadog configuration will be used.`: the metrics still go over OTLP, so don't report it as an error. Unlike the upstream instrumentation, it also exports about 40 `msquic.*` metrics, all zero for an HTTP/1.1 app; mention them in `OPENTELEMETRY.md` as a custom-metrics cost.
-5. **Without a Datadog Agent,** the tracer logs failed connections to `127.0.0.1:8126` and `Error sending telemetry data` in its logs under `/var/log/datadog/dotnet`. They don't affect OTLP export.
+3. **Add the DDOT SDK activation variables** of [deployment.md](deployment.md). With `DD_LOGS_OTEL_ENABLED=true`, the framework's own `Microsoft.*` logs are exported too, at their configured level.
+4. **Runtime metrics:** S-07 describes a startup warning to ignore, and about 40 `msquic.*` metrics, all zero for an HTTP/1.1 app: mention them in `OPENTELEMETRY.md` as a custom-metrics cost.
+5. **Without a Datadog Agent,** the tracer also logs `Error sending telemetry data` in its logs under `/var/log/datadog/dotnet`. It doesn't affect OTLP export.
 
 To swap back, reverse the steps.
