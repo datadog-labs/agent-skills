@@ -22,7 +22,7 @@ Every service is configured with the standard [OpenTelemetry SDK environment var
 
 | Destination | When | What the service sets | Who holds the API key |
 |---|---|---|---|
-| OpenTelemetry Collector: the DDOT Collector, which Datadog recommends and is in Preview, or an upstream OpenTelemetry Collector, such as OpenTelemetry Collector Contrib | One exists and the services can reach it. **Recommended for production.** | `OTEL_EXPORTER_OTLP_ENDPOINT=http://<collector>:4318` | The OpenTelemetry Collector |
+| OpenTelemetry Collector: the DDOT Collector, which Datadog recommends and is generally available on Kubernetes, or an upstream OpenTelemetry Collector, such as OpenTelemetry Collector Contrib | One exists and the services can reach it. **Recommended for production.** | `OTEL_EXPORTER_OTLP_ENDPOINT=http://<collector>:4318` | The OpenTelemetry Collector |
 | Datadog Agent with its OTLP HTTP receiver on | One exists, and no OpenTelemetry Collector does | `OTEL_EXPORTER_OTLP_ENDPOINT=http://<datadog-agent>:4318` | The Datadog Agent |
 | Datadog OTLP intake | The user prefers it, or no OpenTelemetry Collector or Datadog Agent is practical: a trial, a first setup, or an environment where one can't be installed, such as serverless. Not on the `ddog-gov.com` sites, which have no OTLP intake | `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS`, below | Each service |
 
@@ -110,7 +110,7 @@ DD_AGENT_HOST=<datadog-agent-host>
 |---|---|---|
 | Java, Go | `true` | `true`. Logging-library logs are not exported: keep the upstream SDK when the service needs them, or record logs as not configured |
 | Python, .NET | `false`, or each line reaches Datadog twice | `true` |
-| Node.js | `false`: `true` turns off log injection | `true` exports only OpenTelemetry Logs API logs: keep the upstream SDK when the service needs its pino or winston logs, or record logs as not configured |
+| Node.js | `true` from `dd-trace` 5.139.0 (v5 line) or 6.28.0 (v6 line). On older versions, `false`: `true` turns off log injection there | `true` exports only OpenTelemetry Logs API logs: keep the upstream SDK when the service needs its pino or winston logs, or record logs as not configured |
 
 When no one can answer, keep the DDOT SDK and record those logs as not configured.
 
