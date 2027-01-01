@@ -30,7 +30,7 @@ This skill adds OpenTelemetry (OTel) SDKs to an app's server-side services. The 
 Datadog's guide for coding agents, `ADAPT-EXISTING-CONFIG.md`, holds the OpenTelemetry facts: versions, settings, known limitations and workarounds. This skill holds the workflow, and the facts that the guide doesn't have yet, such as how to attach each upstream SDK, and the direct route to the intake. Each rule of the guide has an ID: `C-xx` for OpenTelemetry Collectors, `O-xx` for the OpenTelemetry Operator and Go, `S-xx` for the SDKs, `A-xx` for the Datadog Agent. Download it at the pinned revision, never from `main`:
 
 ```bash
-GUIDE_REV=93bd31120de7d81bc3a20ecd6d32e43c7b890be6
+GUIDE_REV=474093c571cef0f249ec2e4f9ec4448d4d6e0fb6
 GUIDE_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot
 GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
 G="$GUIDE_DIR/ADAPT-EXISTING-CONFIG.md"
