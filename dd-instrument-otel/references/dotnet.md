@@ -68,16 +68,18 @@ To swap such an app to the DDOT SDK, move it to the automatic instrumentation fi
 
 On any route. Tested with the .NET tracer 3.60.0 on .NET 10, straight to the Datadog intake: the spans of the app's `ActivitySource`, its `Meter` metrics, the runtime metrics and its `ILogger` logs with trace IDs all reached Datadog, with no source list.
 
-1. **Install the .NET tracer instead of the upstream archive.** Find the newest version with `gh api repos/DataDog/dd-trace-dotnet/releases/latest -q .tag_name`. The release archive follows the runtime image: `datadog-dotnet-apm-<version>.tar.gz` (glibc x64), `datadog-dotnet-apm-<version>.arm64.tar.gz` or `datadog-dotnet-apm-<version>-musl.tar.gz`. It is a `.tar.gz`, so the extra stage isn't needed:
+1. **Install the .NET tracer instead of the upstream archive.** Find the newest version with `gh api repos/DataDog/dd-trace-dotnet/releases/latest -q .tag_name`. The release archive follows the runtime image: `datadog-dotnet-apm-<version>.tar.gz` (glibc x64), `datadog-dotnet-apm-<version>.arm64.tar.gz` or `datadog-dotnet-apm-<version>-musl.tar.gz`. It is a `.tar.gz`, so the extra stage isn't needed. This example is for glibc x64. For arm64, change the archive name and remove the `LD_PRELOAD` line, because the profiler is off there (guide rule S-06). For an image built on both, choose the archive from `TARGETARCH`:
 
    ```dockerfile
    ARG DD_TRACE_DOTNET_VERSION=<version>
    ADD https://github.com/DataDog/dd-trace-dotnet/releases/download/v${DD_TRACE_DOTNET_VERSION}/datadog-dotnet-apm-${DD_TRACE_DOTNET_VERSION}.tar.gz /tmp/datadog.tgz
    RUN mkdir -p /opt/datadog && tar -xzf /tmp/datadog.tgz -C /opt/datadog && rm /tmp/datadog.tgz
+   # LD_PRELOAD is only for the Continuous Profiler: remove it without DD_PROFILING_ENABLED=true
    ENV CORECLR_ENABLE_PROFILING=1 \
        CORECLR_PROFILER={846F5F1C-F9AE-4B07-969E-05C26BC060D8} \
        CORECLR_PROFILER_PATH=/opt/datadog/Datadog.Trace.ClrProfiler.Native.so \
-       DD_DOTNET_TRACER_HOME=/opt/datadog
+       DD_DOTNET_TRACER_HOME=/opt/datadog \
+       LD_PRELOAD=/opt/datadog/linux-x64/Datadog.Linux.ApiWrapper.x64.so
    ```
 
 2. **Remove `DOTNET_STARTUP_HOOKS` and `OTEL_DOTNET_AUTO_HOME`,** and the `OTEL_DOTNET_AUTO_*` variables: the upstream startup hook would start a second SDK. `CORECLR_PROFILER` must hold the Datadog CLSID, not the upstream one.

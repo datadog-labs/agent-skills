@@ -30,7 +30,7 @@ This skill adds OpenTelemetry (OTel) SDKs to an app's server-side services. The 
 Datadog's guide for coding agents, `ADAPT-EXISTING-CONFIG.md`, holds the OpenTelemetry facts: versions, settings, known limitations and workarounds. This skill holds the workflow, and the facts that the guide doesn't have yet, such as how to attach each upstream SDK, and the direct route to the intake. Each rule of the guide has an ID: `C-xx` for OpenTelemetry Collectors, `O-xx` for the OpenTelemetry Operator and Go, `S-xx` for the SDKs, `A-xx` for the Datadog Agent. Download it at the pinned revision, never from `main`:
 
 ```bash
-GUIDE_REV=3fea6e0b073ab2dcccc50df455ca6260fff07bcf
+GUIDE_REV=c5d82368512897d0bcd90f9a8ac1d7e6e1a172ce
 GUIDE_BASE=https://raw.githubusercontent.com/DataDog/opentelemetry-examples/$GUIDE_REV/guides/kubernetes/configuration/opentelemetry-kube-stack/ddot
 GUIDE_DIR="${TMPDIR:-/tmp}/dd-apm-guide-$GUIDE_REV"; mkdir -p "$GUIDE_DIR"
 G="$GUIDE_DIR/ADAPT-EXISTING-CONFIG.md"
@@ -51,8 +51,9 @@ awk -v h="### Configure the DDOT Collector service" '/^###? /{p=($0==h)} p' "$G"
 |---|---|
 | S-03 | Always |
 | S-01, S-07, S-10, `### 2. Install or reuse one SDK` | A service gets a DDOT SDK |
+| S-02, S-06 | The user wants a Datadog feature of the DDOT SDKs, such as the Continuous Profiler or Dynamic Instrumentation. Also A-03 for Dynamic Instrumentation on Kubernetes |
 | S-14 | A service gets or keeps an upstream SDK |
-| S-13 | A service moves from a Datadog SDK to a DDOT SDK |
+| S-13 | A service moves from a Datadog SDK to a DDOT SDK, or a Go service gets the DDOT SDK |
 | S-09 | The image already contains a Java agent |
 | O-06 for the DDOT SDK, O-08 for the upstream SDK | A Go service |
 | `### Roll out and roll back in Docker Compose`, `### Verify in Docker Compose` | Services in Docker Compose |
@@ -60,6 +61,9 @@ awk -v h="### Configure the DDOT Collector service" '/^###? /{p=($0==h)} p' "$G"
 | S-12 | The services send OTLP to a Datadog Agent |
 | C-01, C-02, C-06 | The services send OTLP to a DDOT Collector |
 | C-15, C-16, C-06 | The services send OTLP to an upstream OpenTelemetry Collector |
+| C-04, C-09, C-11 | You check or change the pipelines of an OpenTelemetry Collector |
+| C-07, C-08 | You add an OpenTelemetry Collector, or the user asks to monitor an existing one |
+| `### Collect the container logs and metrics in Docker Compose` | A DDOT Collector or a Datadog Agent collects the container logs in Docker Compose |
 | `### Service identity and endpoints`, `### Prevent double instrumentation in Docker` | Services in Docker, Docker Compose or Amazon ECS |
 | `### Run the OpenTelemetry Collector outside Kubernetes`, `### Configure the DDOT Collector service` | You recommend or add an OpenTelemetry Collector outside Kubernetes |
 

@@ -65,6 +65,6 @@ On any route:
 1. Replace `opentelemetry-distro`, `opentelemetry-exporter-otlp-proto-http` and the `opentelemetry-instrumentation-*` packages with `ddtrace[opentelemetry]`, and the `opentelemetry-*` pins of guide rule S-01 with their comment. The pins are also needed with the released `ddtrace` 4.18.0: it set up no log handler with `opentelemetry-api` 1.46.2, and one with 1.45.3. Keep `opentelemetry-api` when the app calls it.
 2. Replace the two `initialize` lines with `import ddtrace.auto`, at the same place. When the service already starts with `ddtrace-run`, keep that command and add no `import ddtrace.auto`: both load the same SDK.
 3. Add the DDOT SDK activation variables of [deployment.md](deployment.md), with the Python items of S-01, such as the client-side stats setting when a Datadog Agent is reachable.
-4. When the app calls only Datadog APIs, also `import opentelemetry.metrics` in the entry module, as S-01 explains. `ddtrace` 4.18.0 needs it too.
+4. Unless the app already imports `opentelemetry`, add `import opentelemetry.metrics` to the entry module, as S-01 explains, including when the app calls no telemetry API at all. Without it, `ddtrace` 4.18.0 sends traces but no runtime metrics and no OTLP logs, and prints no warning. Check that `cpython.gc.collections` arrives.
 
 To swap back, reverse the four steps.

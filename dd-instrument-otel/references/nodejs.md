@@ -87,7 +87,7 @@ Only when step 4 of `SKILL.md` included logs, with `OTEL_LOGS_EXPORTER=otlp`. Gu
 
 ## DDOT SDK for Node.js (recommended)
 
-On any route. Where nothing tails the standard output, a service that needs its pino or winston logs keeps the upstream SDK ("Logs with DDOT SDKs" in [deployment.md](deployment.md)).
+On any route. Where nothing tails the standard output, a service that needs its pino or winston logs keeps the upstream SDK ("Logs with DDOT SDKs" in [deployment.md](deployment.md)). Where it is tailed, pino's `hostname` attribute replaces the host of each log in Datadog: report it, with the fix of guide rule S-10.
 
 1. Replace `@opentelemetry/auto-instrumentations-node` with `dd-trace`, on the release line that supports the project's Node.js version, from the guide section `### 2. Install or reuse one SDK`. On an unsupported runtime it doesn't load, and doesn't say so.
 2. Replace the `NODE_OPTIONS` entry with `--require dd-trace/init`.

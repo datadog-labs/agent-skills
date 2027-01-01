@@ -32,7 +32,7 @@ When no one can answer, as in a headless run, use compile-time instrumentation w
 
 ## Go version
 
-Each OTel module release, `otelc` and `contrib` modules included, requires a minimum Go version, and `go get` raises the `go` line in `go.mod` to match. After `go get`, compare that line with its old value. When it rose, revert and pick older releases whose `.mod` files (`https://proxy.golang.org/<module>/@v/<version>.mod`) allow the project's Go version, or ask the user before upgrading Go. Check the build image too: the official `golang` images set `GOTOOLCHAIN=local`, so a `FROM golang:<version>` older than the `go` line fails to build instead of downloading a newer toolchain. Keep all `go.opentelemetry.io/otel*` modules on the same release.
+Each OTel module release, `otelc` and `contrib` modules included, requires a minimum Go version, and `go get` raises the `go` line in `go.mod` to match. After `go get`, compare that line with its old value. A change from `1.26` to `1.26.0` isn't a rise. When it rose, revert and pick older releases whose `.mod` files (`https://proxy.golang.org/<module>/@v/<version>.mod`) allow the project's Go version, or ask the user before upgrading Go. Check the build image too: the official `golang` images set `GOTOOLCHAIN=local`, so a `FROM golang:<version>` older than the `go` line fails to build instead of downloading a newer toolchain. Keep all `go.opentelemetry.io/otel*` modules on the same release.
 
 ## Compile-time instrumentation with otelc
 
@@ -48,6 +48,8 @@ Each OTel module release, `otelc` and `contrib` modules included, requires a min
    ```dockerfile
    RUN go tool otelc go build -o /app ./cmd/server
    ```
+
+   A build outside Docker leaves a `.otelc-build/` folder: add it to `.gitignore`.
 
    When a Makefile or CI step owns the `go build` command, keep it and add `otelc` through the toolchain instead: put `otelc` on the build's `PATH` with `go install go.opentelemetry.io/otelc/tool/cmd/otelc@<version>`, the version pinned in `go.mod`, run `otelc setup` once, then set `GOFLAGS="-toolexec=otelc toolexec"` for the build.
 4. **Configure it** with the variables from [deployment.md](deployment.md). `OTEL_GO_DISABLED_INSTRUMENTATIONS`, a comma-separated list such as `nethttp`, turns instrumentations off at run time.
@@ -136,7 +138,7 @@ lp := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewBatchProcessor(log
 global.SetLoggerProvider(lp)
 ```
 
-Add `lp.Shutdown(ctx)` to the returned shutdown. Then send slog records to `otelslog.NewHandler("<service-name>")`. That handler replaces console output, so when the app also needs its existing console handler, fan records out to both handlers rather than dropping one. Keep the bootstrap's `otel.SetErrorHandler` call: once `slog.SetDefault` takes over the `log` package, OTel's default error handler would send export errors into the OTLP pipeline, and Verify would find none on stderr.
+Add `lp.Shutdown(ctx)` to the returned shutdown. Then send slog records to `otelslog.NewHandler("<service-name>")`. That handler replaces console output, so when the app also needs its existing console handler, fan records out to both handlers rather than dropping one, with `slog.NewMultiHandler` from Go 1.26. Keep the bootstrap's `otel.SetErrorHandler` call: once `slog.SetDefault` takes over the `log` package, OTel's default error handler would send export errors into the OTLP pipeline, and Verify would find none on stderr.
 
 ## DDOT SDK for Go (recommended)
 
@@ -150,7 +152,7 @@ On any route, with the DDOT SDK activation variables of [deployment.md](deployme
 Direct export to the Datadog intake was tested with Orchestrion v1.15.0 and `dd-trace-go` v2.12.0: server spans with the OpenTelemetry semantic conventions and the APM RED metrics from `compute_stats` arrive.
 
 1. Replace `otelc` with [Orchestrion](https://github.com/DataDog/orchestrion): `go get -tool github.com/DataDog/orchestrion`, then `go tool orchestrion pin`, and build with `go tool orchestrion go build`.
-2. **Import only the integrations the app needs** in `orchestrion.tool.go`, next to the `orchestrion`, `dd-trace-go/v2/orchestrion` and `ddtrace/tracer` imports that `pin` writes, as O-06 explains, so a framework and `net/http` don't both create a server span. Check the file again after each `pin`.
+2. **Import only the integrations the app needs** in `orchestrion.tool.go`, next to the `orchestrion`, `dd-trace-go/v2/orchestrion` and `dd-trace-go/v2/ddtrace/tracer` imports, as O-06 explains. Orchestrion v1.15.0 writes only the first one and `orchestrion/all/v2`: when you replace `all/v2`, add the other two yourself. Choose the integrations so a framework and `net/http` don't both create a server span, and include the one of the logging library, such as `log/slog`, to get the trace and span IDs in the log lines. Check the file again after each `pin`.
 3. **OpenTelemetry API spans:** with `dd-trace-go` v2.12.0, spans and attributes that the app creates with the OpenTelemetry API do not reach Datadog under Orchestrion ([orchestrion#936](https://github.com/DataDog/orchestrion/issues/936)). Check whether the release in use fixes it when the app relies on API spans.
 4. **Runtime metrics need the blank import of S-07,** in package `main`, commented as a workaround. When the same source also builds the upstream SDK, put the import in its own file with a build tag that only the Orchestrion build sets, such as `//go:build ddot` with `go tool orchestrion go build -tags ddot`, so upstream builds don't link `dd-trace-go`.
 5. **Logs:** `log` and `log/slog` output needs standard output collection ("Logs with DDOT SDKs" in [deployment.md](deployment.md)).
@@ -199,6 +201,7 @@ Wire it into `main` the same way as the upstream bootstrap. Tested straight to t
 
 - **Baggage:** set `DD_TRACE_PROPAGATION_STYLE=tracecontext,baggage`, commented as a workaround: `dd-trace-go` doesn't read `baggage` from `OTEL_PROPAGATORS`. The Go item of guide rule S-13 gives the exceptions and when to remove it.
 - **Expected warnings:** `OTEL_LOGS_EXPORTER is not supported`; `Both "OTEL_PROPAGATORS" and "DD_TRACE_PROPAGATION_STYLE" are set` with the baggage workaround; and, without a Datadog Agent, connection failures to `localhost:8126`. None of them stops OTLP export.
+- **Expected extra spans:** with Orchestrion, each export of metrics also creates a client span, `POST` to `/v1/metrics`. Name it in `OPENTELEMETRY.md`.
 - **One SDK per binary:** with compile-time instrumentation, a traditional `setupOTel` stays only in builds without Orchestrion, gated by `built.WithOrchestrion` (O-06) or a build tag.
 
 To swap back, reverse the steps.

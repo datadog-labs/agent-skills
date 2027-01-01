@@ -76,12 +76,12 @@ OTEL_EXPORTER_OTLP_HEADERS=dd-api-key=<KEY>,compute_stats=true
 
 ## Logs with upstream SDKs
 
-Send each log line to Datadog once. Upstream SDKs export the logs of the usual logging libraries while the app keeps printing them, so first check whether something collects the standard output: an OpenTelemetry Collector with a `file_log` receiver, or a Datadog Agent with container log collection on (`DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL`, `datadog.logs.containerCollectAll`, or an `ad.datadoghq.com/<container>.logs` annotation or label).
+Send each log line to Datadog once. Upstream SDKs export the logs of the usual logging libraries while the app keeps printing them, so first check whether something collects the standard output: an OpenTelemetry Collector with a `file_log` receiver, or a Datadog Agent with container log collection on (`DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL`, `datadog.logs.containerCollectAll`, or an `ad.datadoghq.com/<container>.logs` annotation or label). Look outside the project too: another collector on the same Docker host or node can tail every container, and sends a second copy. Report it, and don't change it.
 
 - **Nothing collects it,** as on the direct route by default: keep `OTEL_LOGS_EXPORTER=otlp`.
 - **Something collects it:** choose a path with guide rule S-14, "send each log line once". Excluding a container from the collection is a change for the owner of the OpenTelemetry Collector or the Datadog Agent.
 
-**Log source.** When the SDK exports the logs, with DDOT and upstream SDKs, add `datadog.log.source=<source>` to `OTEL_RESOURCE_ATTRIBUTES`: `java`, `python`, `nodejs`, `go` or `csharp`. It selects the Datadog log integration pipeline.
+**Log source.** When the SDK exports the logs, with DDOT and upstream SDKs, add `datadog.log.source=<source>` to `OTEL_RESOURCE_ATTRIBUTES`: `java`, `python`, `nodejs`, `go` or `csharp`. It selects the Datadog log integration pipeline. Leave it out when the SDK exports no application logs, as the DDOT SDKs for Java, Node.js and Go do for the logging libraries. Logs that a Datadog Agent tails take their source from the log annotation or label of the container: set `source` and `service` there.
 
 ## DDOT SDK activation variables
 
@@ -124,7 +124,7 @@ In a container, the host detectors of the upstream SDKs make Datadog show each c
 | Route and environment | Host attributes |
 |---|---|
 | Direct or OpenTelemetry Collector, Kubernetes | Add `k8s.node.name` from the downward API, as "Kubernetes and Helm" shows. Datadog reads `k8s.node.name` before `host.name`. |
-| Direct, Docker or Docker Compose | The telemetry has no host. To link it to one, add `host.name=<name of the machine>` to `OTEL_RESOURCE_ATTRIBUTES`, with the name that Datadog already shows for that machine. Through an OpenTelemetry Collector, the OpenTelemetry Collector names the host. |
+| Direct, Docker or Docker Compose | The telemetry has no host. To link it to one, add `host.name=<name of the machine>` to `OTEL_RESOURCE_ATTRIBUTES`, with the name that Datadog already shows for that machine. When you don't know that name, set nothing, and say so in `OPENTELEMETRY.md`. Through an OpenTelemetry Collector, the OpenTelemetry Collector names the host. |
 | Direct or OpenTelemetry Collector, systemd | Add `host.name=%H` to `OTEL_RESOURCE_ATTRIBUTES` in the unit; systemd replaces `%H` with the host name. The upstream OpenTelemetry Java agent and Node.js detect it by themselves: keep their host detectors on. |
 | Datadog Agent, any environment | Send no host attributes: the Datadog Agent names the host itself, and a different `host.name`, `host.id` or `k8s.node.name` shows up as a second host. Leave `k8s.node.name` out, and turn off the host detectors, above. |
 
@@ -184,16 +184,15 @@ Set no `OTEL_SERVICE_NAME` or `OTEL_RESOURCE_ATTRIBUTES` on the containers it in
 
 ### Without the OpenTelemetry Operator
 
-When the user declines, or no one can answer, apply guide rule S-08 to each container: the annotations, the `admission.datadoghq.com/enabled: "false"` label, and the `env` entries that read the annotations back. Record the OpenTelemetry Operator recommendation in `OPENTELEMETRY.md`.
+When the user declines, or no one can answer, apply guide rule S-08 to each container: the annotations, the `admission.datadoghq.com/enabled: "false"` label, and the `env` entries that read the annotations back. In `OPENTELEMETRY.md`, record that the OpenTelemetry Operator was recommended, and whether the user declined it or no one could answer.
 
 The label stops every injection of the Datadog Cluster Agent, `DD_AGENT_HOST` and feature settings included. When a Datadog Agent runs in the cluster, look for injected `DD_*` variables in a running pod first (`kubectl get pod <pod> -n <namespace> -o yaml | grep -o 'name: DD_.*'`, which prints names only), and set in the manifest the ones a DDOT SDK still needs.
 
 Adapt the `env` block of S-08:
 
 - **Every service:** add the shared variables that it doesn't have: `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` and `OTEL_PROPAGATORS`.
-- **Service namespace:** add a variable that reads its annotation, and a `service.namespace=$(...)` entry in `OTEL_RESOURCE_ATTRIBUTES`. Kubernetes expands `$(VAR)` only for variables defined earlier in the list.
 - **Upstream SDK:** leave out the "DDOT SDK configuration" group, and add the variables of guide rule S-14 for its language.
-- **Through a Datadog Agent:** use the endpoint of guide rule S-12, and leave out the node name variable and its `k8s.node.name` entry ("Host attributes"). A Go service built with `otelc` can't leave `host.name` out: keep the variable and set `host.name` from it (guide rule O-08), then have the user check in Datadog that the node doesn't show up as a second host.
+- **Through a Datadog Agent:** use the endpoint of guide rule S-12, and leave out the node name variable and its `k8s.node.name` entry ("Host attributes"). A Go service built with `otelc` can't leave `host.name` out: keep the variable, and set `host.name` to the exact name that `agent hostname` prints in the Datadog Agent's pod (guide rule O-08). The node name alone can show up as a second host.
 - **Direct route only:** set the endpoint to `https://otlp.<DD_SITE>`, and add the header, built from the API key Secret:
 
   ```yaml
@@ -206,7 +205,7 @@ Adapt the `env` block of S-08:
     value: dd-api-key=$(OTLP_DD_API_KEY),compute_stats=true
   ```
 
-A missing annotation gives an empty value, without an error. When the project has no value for an annotation, such as the cluster name, remove its variable and its `OTEL_RESOURCE_ATTRIBUTES` entry too.
+A missing annotation gives an empty value, without an error. Kubernetes expands `$(VAR)` only for variables defined earlier in the list. When the project has no value for an annotation, such as the cluster name or the service namespace, remove its variable and its `OTEL_RESOURCE_ATTRIBUTES` entry too.
 
 - **Raw manifests or kustomize:** patch each container's `env:` once, preferably with one kustomize patch. A shared ConfigMap through `envFrom` can hold the literal, non-secret values, but not `OTEL_RESOURCE_ATTRIBUTES`: Kubernetes doesn't expand `$(VAR)` in a ConfigMap.
 - **Helm:** render the annotations and the `env` entries from one shared template, with the environment, the cluster name and the endpoint as chart values.
@@ -249,7 +248,8 @@ The non-secret variables are literal values, so a Dockerfile `ENV` line or a sys
 
 **Check its pipeline** before routing services to it, and record what is missing as a change for its owner:
 
-- an `otlp` receiver with the `http` protocol, on an address the services can reach, such as `0.0.0.0:4318`;
+- an `otlp` receiver with the `http` protocol, on an address the services can reach, such as `0.0.0.0:4318` (guide rule C-09);
+- no processor that replaces the identity, the host or the environment of the services with its own (guide rules C-04, C-11);
 - an export to Datadog in the traces, metrics and logs pipelines, with the APM RED metrics computed before any sampling, as a pair that matches. Never mix the two pairs:
   - **DDOT Collector:** the `datadog` exporter with the `datadog` connector (guide rules C-01, C-02);
   - **upstream OpenTelemetry Collector:** the `otlp_http` exporter with the `span_metrics` connector (guide rules C-15, C-16), or the DDOT Collector's pair on the sites that have no OTLP intake;
@@ -279,4 +279,4 @@ Logs through the Datadog Agent also need Datadog Agent 7.48.0 or later, `DD_LOGS
 **Route the service to it** with `OTEL_EXPORTER_OTLP_ENDPOINT`, no header, and the host rules of "Host attributes":
 
 - Compose: `OTEL_EXPORTER_OTLP_ENDPOINT: http://<datadog-agent-service>:4318`, or the port that the Datadog Agent's HTTP endpoint sets.
-- Kubernetes and Helm: the endpoint of guide rule S-12. With OTLP ingest, it's the node IP, which `HOST_IP` reads from `status.hostIP`.
+- Kubernetes and Helm: the endpoint of guide rule S-12. With OTLP ingest, it's the node IP, which `HOST_IP` reads from `status.hostIP`. Check first that the Datadog Agent's container has a `hostPort` for the OTLP port. When it doesn't, use its Service, if it has this port and `internalTrafficPolicy: Local`.
