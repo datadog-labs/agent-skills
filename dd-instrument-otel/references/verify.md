@@ -65,7 +65,7 @@ The .NET automatic instrumentation and the .NET tracer write theirs to files, un
 |---|---|---|
 | 403 on every signal | The key does not belong to this site, or the endpoint is another site's | Match `DD_SITE` and the key |
 | 413 | The request is larger than the intake accepts | Lower `OTEL_BSP_MAX_EXPORT_BATCH_SIZE` or `OTEL_BLRP_MAX_EXPORT_BATCH_SIZE` |
-| An error on metrics only, after the header check | Cumulative temporality | Set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` |
+| No error, but counters and histograms are missing in Datadog | Cumulative temporality: the intake answers with a success, then drops them | Set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` |
 | Connection refused or reset, or an HTTP/2 error, on Python; `gRPC status code 13` on the Java SDK with autoconfiguration | gRPC sent to an HTTP endpoint | Set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` |
 | Connection refused on the OpenTelemetry Collector or Datadog Agent route | The receiver is off or unreachable from the service | Check the receiver address, as [deployment.md](deployment.md) shows |
 
