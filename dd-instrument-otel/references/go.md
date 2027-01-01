@@ -121,7 +121,11 @@ func setupOTel(ctx context.Context) (func(context.Context) error, error) {
 
 ## Logs
 
-Only when step 4 of `SKILL.md` included logs, and only for an app that logs with `log/slog`. With `otelc`, check whether the pinned instrumentations include a `log/slog` bridge; when none does, record logs as not configured. With the traditional SDK setup, add `go.opentelemetry.io/otel/sdk/log`, `go.opentelemetry.io/otel/log/global` and `go.opentelemetry.io/contrib/bridges/otelslog`, then inside `setupOTel`, after the resource:
+Only when step 4 of `SKILL.md` included logs, and only for an app that logs with `log/slog`. For other logging libraries, record logs as not configured.
+
+**With `otelc`:** apply "Logs with `otelc`" of guide rule O-08: add the `otelslog` handler in the application code, with no `LoggerProvider` setup, because `otelc` already does it. It's the one code change of this path, so name it in the summary.
+
+**With the traditional SDK setup,** add `go.opentelemetry.io/otel/sdk/log`, `go.opentelemetry.io/otel/log/global` and `go.opentelemetry.io/contrib/bridges/otelslog`, then inside `setupOTel`, after the resource:
 
 ```go
 logExp, err := autoexport.NewLogExporter(ctx)
@@ -132,7 +136,7 @@ lp := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewBatchProcessor(log
 global.SetLoggerProvider(lp)
 ```
 
-Add `lp.Shutdown(ctx)` to the returned shutdown. Then send slog records to `otelslog.NewHandler("<service-name>")`. That handler replaces console output, so when the app also needs its existing console handler, fan records out to both handlers rather than dropping one. Keep the bootstrap's `otel.SetErrorHandler` call: once `slog.SetDefault` takes over the `log` package, OTel's default error handler would send export errors into the OTLP pipeline, and Verify would find none on stderr. For other logging libraries, record logs as not configured.
+Add `lp.Shutdown(ctx)` to the returned shutdown. Then send slog records to `otelslog.NewHandler("<service-name>")`. That handler replaces console output, so when the app also needs its existing console handler, fan records out to both handlers rather than dropping one. Keep the bootstrap's `otel.SetErrorHandler` call: once `slog.SetDefault` takes over the `log` package, OTel's default error handler would send export errors into the OTLP pipeline, and Verify would find none on stderr.
 
 ## DDOT SDK for Go (recommended)
 

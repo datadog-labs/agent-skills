@@ -40,17 +40,21 @@ For a web server, run one bounded request and stop the server; never leave it ru
    ```
 
    On a route through an OpenTelemetry Collector or a Datadog Agent, export only `OTEL_EXPORTER_OTLP_ENDPOINT` with its address. Export the shared variables of [deployment.md](deployment.md) and the service's attach setting too (`JAVA_TOOL_OPTIONS`, `NODE_OPTIONS`), unless the existing start command or Compose file already sets them.
-2. **Start the server** with its existing command in the background, with exporter logging turned up and short export intervals, and write its output to a gitignored file: `OTEL_LOG_LEVEL=info OTEL_METRIC_EXPORT_INTERVAL=5000 OTEL_BSP_SCHEDULE_DELAY=1000 <start command> > otel-smoke.log 2>&1 &`. Node.js prints export errors only when `OTEL_LOG_LEVEL` is set.
+2. **Start the server** with its existing command in the background, with exporter logging turned up and short export intervals, and write its output to a gitignored file: `OTEL_LOG_LEVEL=info OTEL_METRIC_EXPORT_INTERVAL=5000 OTEL_BSP_SCHEDULE_DELAY=1000 <start command> > otel-smoke.log 2>&1 &`. Node.js and Go built with `otelc` print export errors only when `OTEL_LOG_LEVEL` is set.
 3. **When the server is ready, request one local route** with the runtime's own HTTP client, because `curl` may be unavailable:
    - Node.js: `node -e "fetch('http://localhost:<port>/').then(r => console.log(r.status))"`
    - Python: `python -c "import urllib.request as u; print(u.urlopen('http://localhost:<port>/').status)"`
    - Java, Go or .NET: `curl -s -o /dev/null -w '%{http_code}\n' http://localhost:<port>/`, or one of the lines above when Node.js or Python is installed.
-4. **Wait about 10 seconds,** because the batch processors send every few seconds and a Python process stopped by `SIGTERM` can skip its final flush. Then stop the server with `kill -TERM <pid>`. For a Compose project, use `docker compose up -d`, the same request, `docker compose logs <service> > otel-smoke.log` and `docker compose down`.
+4. **Wait about 10 seconds,** because the batch processors send every few seconds and a Python process stopped by `SIGTERM` can skip its final flush. Then stop the server with `kill -TERM <pid>`.
 5. **Delete `otel-smoke.log`** when you are done.
+
+**Docker Compose.** Build the images first, because `docker compose up -d` reuses an existing image: `docker compose build <services>`, then `docker compose up -d`, the same request, `docker compose logs <service> > otel-smoke.log` and `docker compose down`. Pass `OTEL_LOG_LEVEL` and the short intervals in a temporary override file. When the Compose file runs prebuilt images from a registry, a change to a Dockerfile or to the code has no effect until new images are published: build and test them locally, and name their publication in the summary as a step left for the user.
+
+**Kubernetes.** Ask before you deploy to a cluster that the user didn't name for tests. Turn the log level up with `kubectl set env deployment/<name> -n <namespace> OTEL_LOG_LEVEL=info`, and remove it after the check with `OTEL_LOG_LEVEL-`. Send the request with `kubectl port-forward`, or from a pod. A command started in an instrumented container inherits its attach settings, so clear them, or the test client is instrumented too and adds its own spans: `kubectl exec deployment/<name> -n <namespace> -- env NODE_OPTIONS= node -e "<request>"`, and the same with `JAVA_TOOL_OPTIONS=`. Then read `kubectl logs deployment/<name> -n <namespace>`.
 
 ## Export check
 
-Search the captured output for exporter failures, for example `grep -inE 'export|otlp' otel-smoke.log | grep -iE 'fail|error|40[0-9]|413|refused'`. Every SDK in this skill reports a failed export: Node.js through its diagnostic logger (as `Forbidden` rather than `403`), Python as a logged warning or error, Go on standard error, and Java agents in their own log. The .NET automatic instrumentation and the .NET tracer write theirs to files, under `/var/log/opentelemetry/dotnet` and `/var/log/datadog/dotnet`: for the smoke test, set `OTEL_DOTNET_AUTO_LOGGER=console` on the upstream path, or read the files.
+Search the captured output for exporter failures, for example `grep -inE 'export|otlp' otel-smoke.log | grep -iE 'fail|error|40[0-9]|413|refused'`. An empty output proves nothing until export errors are turned on: set `OTEL_LOG_LEVEL` for Node.js, which reports them through its diagnostic logger (as `Forbidden` rather than `403`), and for Go built with `otelc` (guide rule O-08), which reports `OpenTelemetry SDK error`. The traditional Go setup reports them on standard error, Python as a logged warning or error, and Java agents in their own log. The .NET automatic instrumentation and the .NET tracer write theirs to files, under `/var/log/opentelemetry/dotnet` and `/var/log/datadog/dotnet`: for the smoke test, set `OTEL_DOTNET_AUTO_LOGGER=console` on the upstream path, or read the files.
 
 | Symptom | Meaning | Fix |
 |---|---|---|
@@ -59,6 +63,8 @@ Search the captured output for exporter failures, for example `grep -inE 'export
 | An error on metrics only, after the header check | Cumulative temporality | Set `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` |
 | Connection refused or reset, or an HTTP/2 error, on Python; `gRPC status code 13` on the Java SDK with autoconfiguration | gRPC sent to an HTTP endpoint | Set `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf` |
 | Connection refused on the OpenTelemetry Collector or Datadog Agent route | The receiver is off or unreachable from the service | Check the receiver address, as [deployment.md](deployment.md) shows |
+
+**What reaches an OpenTelemetry Collector.** When you can change its configuration for a test, add the `debug` exporter with `verbosity: detailed` to its pipelines, next to the existing exporters, in a temporary copy or override. Check one trace across the services, the metrics and the logs, and their `service.name`, `deployment.environment.name` and `host.name`. Keep the `debug` exporter out of the final changes: it prints every record, which can hold personal data. Don't do this on a shared or production OpenTelemetry Collector.
 
 Ignore the failed connections to `localhost:8126` of a DDOT SDK without a Datadog Agent: they aren't OTLP export errors. No failure after the wait, for each configured signal, is level 3 evidence. Without a key on the direct route, the exports get 403, so stop at level 2 and name the step left for the user, such as creating the API key secret.
 

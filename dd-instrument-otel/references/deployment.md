@@ -108,7 +108,7 @@ Check the SDK version against the minimums of the guide section `### 2. Install 
 The binary stays the same, but the data changes. Before the swap, load guide rule S-13, tell the user what changes for the service's language, move one service first, and compare it before and after. Cover each of these points of S-13:
 
 - **Trace volume and cost:** they can grow, because the sampling of the Datadog Agent no longer applies. Record the ingested spans first.
-- **Services that start the traces and keep a Datadog SDK,** such as an `nginx` proxy with the Datadog module: without the two sampling variables of S-13, the request counts of the moved services are too low. Tell the user that these variables raise the ingested volume.
+- **Services that start the traces and keep a Datadog SDK,** such as an `nginx` proxy with the Datadog module: without the two sampling variables of S-13, the request counts of the moved services are too low. Tell the user that these variables raise the ingested volume. The proxy is another service, so change it only after the user agrees. When no one can answer, leave it as it is, and record in `OPENTELEMETRY.md` and the summary the two variables to set, and that the request counts stay too low until then.
 - **Monitors, SLOs and dashboards:** operation names, resources, HTTP tags and runtime metric names can change. List what uses the old names, and update it first.
 - **Service identity:** it must not change. When `DD_SERVICE` isn't set, use the service name that Datadog shows today.
 - **Datadog features in use:** keep their settings and `DD_AGENT_HOST`.
@@ -193,7 +193,7 @@ Adapt the `env` block of S-08:
 - **Every service:** add the shared variables that it doesn't have: `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` and `OTEL_PROPAGATORS`.
 - **Service namespace:** add a variable that reads its annotation, and a `service.namespace=$(...)` entry in `OTEL_RESOURCE_ATTRIBUTES`. Kubernetes expands `$(VAR)` only for variables defined earlier in the list.
 - **Upstream SDK:** leave out the "DDOT SDK configuration" group, and add the variables of guide rule S-14 for its language.
-- **Through a Datadog Agent:** use the endpoint of guide rule S-12, and leave out the node name variable and its `k8s.node.name` entry ("Host attributes").
+- **Through a Datadog Agent:** use the endpoint of guide rule S-12, and leave out the node name variable and its `k8s.node.name` entry ("Host attributes"). A Go service built with `otelc` can't leave `host.name` out: keep the variable and set `host.name` from it (guide rule O-08), then have the user check in Datadog that the node doesn't show up as a second host.
 - **Direct route only:** set the endpoint to `https://otlp.<DD_SITE>`, and add the header, built from the API key Secret:
 
   ```yaml
