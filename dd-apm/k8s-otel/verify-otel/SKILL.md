@@ -2,7 +2,7 @@
 name: verify-otel
 description: Verify DDOT (Datadog OpenTelemetry) end-to-end on Kubernetes after install-otel or adapt-otel - one active DDOT SDK or OpenTelemetry SDK per pod, its effective configuration, receipt of each signal by the OpenTelemetry Collector and in Datadog, and no duplicates. Only use after adapt-otel changes are deployed.
 metadata:
-  version: "1.2.2"
+  version: "1.2.3"
   author: datadog-labs
   repository: https://github.com/datadog-labs/agent-skills
   tags: datadog,apm,kubernetes,opentelemetry,otel,ddot,verification
@@ -187,6 +187,10 @@ pup traces search --query "env:<ENV> service:<SERVICE_NAME> @k8s.cluster.name:<K
 # APM trace metrics of the Datadog connector: trace.<operation name of the entry span>.hits, so find the operation names of the
 # server spans first, with the traces search above, for example servlet.request and netty.request in Java, http.server.request in Go
 pup metrics query --query "sum:trace.<OPERATION_NAME>.hits{env:<ENV>,kube_cluster_name:<K8S_CLUSTER_NAME>} by {service}.as_count()" --from 10m | jq -r '.data.series[]?.expression'
+# Request counts, not only their presence: compare the sum with the requests of the same time window in the access log of the
+# proxy or in the load generator, at normal traffic and at the peak. Query two minutes after the window: the last metrics
+# arrive late. A lower count: the service that starts the traces is on a Datadog SDK and drops traces (S-13)
+pup metrics query --query "sum:trace.<OPERATION_NAME>.hits{env:<ENV>,service:<SERVICE_NAME>}.as_count()" --from <WINDOW_START> --to <WINDOW_END> | jq '[.data.series[]?.pointlist[]?[1] // 0] | add'
 # To check the correlation, start from a span: take the trace_id of a span that the traces search returned, and search the
 # logs for it (trace_id:<TRACE_ID>). The other direction, from a log's trace_id to the traces search, often finds nothing:
 # only the indexed spans are searchable
@@ -222,6 +226,7 @@ ERROR: traces arrive but not metrics or logs — check that signal's exporter an
 
 - One trace tree per request: group the spans of the service by `operation_name` and `@otel.library.name` in Datadog. As many `http.client.request` spans as `okhttp.request` spans in a Java service means an upstream OpenTelemetry library and the DDOT SDK both instrument OkHttp.
 - One server span per request and operation name: two `server` spans of one service with the same operation name for the same request, even from different components, such as two `http.server.request` spans from `net/http` and `gin-gonic/gin` in Go with Orchestrion's `all/v2`, count each request twice in the same APM trace metric. Server spans with different operation names are expected in Java: the DDOT Java agent creates `servlet.request` and `spring.handler`, or `netty.request` and a controller span, for each request, each with its own trace metric. Known exception, from S-13: in Next.js, the spans of the `http` and `next` components (`web.request` and `next.request` under the Datadog SDK) both become `http.server.request`, so its trace metric counts each request twice. Report it as expected, with S-13's workaround for the user: filter the trace metric on the resource names of one of the two spans.
+- No request metric under an operation name of the Datadog SDK that the move replaced, such as `trace.flask.request.hits` in Python, for the new pods: the SDK then also sends its own metrics to the Datadog Agent (S-01).
 - The signatures of the upstream libraries that duplicate the DDOT Java agent: a child `http.client.request` span without a component under each `okhttp.request` span (`OkHttpTelemetry`), and a sibling `http.client.request` span, such as `POST /`, next to each `aws.http` span (the AWS SDK instrumentation).
 - One copy of each log line (S-10): not both OTLP logs and the Datadog Agent or the `daemon` OpenTelemetry Collector tailing the same pod logs. Check it for the path of each workload's logs: when the `daemon` OpenTelemetry Collector tails them (`file_log`), the second query below; when the Datadog Agent tails them, such as at level 1 of C-14 for APM only, the OTLP logs of the service (`@otel.scope.name:*`) must be none while the SDK's OTLP logs are off (`DD_LOGS_OTEL_ENABLED` not `true`): the second query would match every log the Datadog Agent tails, and prove nothing.
 - No metric series reported by both the OpenTelemetry Collectors and the Datadog Agent (A-01), for example `container.cpu.usage` of one container from the Datadog Agent's core checks and from the `kubeletstats` receiver. A-01 covers the Datadog Agent's features, not its `container` and `kubelet` core checks: report a duplicate from these as `blocked` by the guide, with the metric names. Datadog merges the series of the same name and tags, so the query of the metric doesn't show the two sources: compare the checks that `agent status` lists in the Datadog Agent pod, and their metric samples, with the receivers of the OpenTelemetry Collectors, and report what overlaps.
