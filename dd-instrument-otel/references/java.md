@@ -32,9 +32,11 @@ Step 2 of `SKILL.md` makes this choice, in this order:
 
    ```dockerfile
    ARG OTEL_JAVAAGENT_VERSION=<version>
-   ADD https://repo1.maven.org/maven2/io/opentelemetry/javaagent/opentelemetry-javaagent/${OTEL_JAVAAGENT_VERSION}/opentelemetry-javaagent-${OTEL_JAVAAGENT_VERSION}.jar /otel/javaagent.jar
+   ADD --chmod=755 https://repo1.maven.org/maven2/io/opentelemetry/javaagent/opentelemetry-javaagent/${OTEL_JAVAAGENT_VERSION}/opentelemetry-javaagent-${OTEL_JAVAAGENT_VERSION}.jar /otel/javaagent.jar
    ENV JAVA_TOOL_OPTIONS="-javaagent:/otel/javaagent.jar"
    ```
+
+   Keep `--chmod=755`: without it, only root can read the downloaded jar, and in an image that runs as another user the JVM stops at startup with `Error opening zip file or JAR manifest missing`. `644` fails too, because it also applies to the `/otel` folder.
 
    Put these lines in the runtime stage, after any build step: every JVM that starts after this `ENV`, Maven and Gradle included, loads the agent. Without a Dockerfile, copy the same artifact (`io.opentelemetry.javaagent:opentelemetry-javaagent`) into the build output with the build tool, for example Maven's `dependency:copy` goal or a Gradle `Copy` task.
 2. **Attach it without changing the start command.** Set `JAVA_TOOL_OPTIONS=-javaagent:<path to jar>` in the start surface. When `JAVA_TOOL_OPTIONS` already has a value, append to it. A start script that expands `${JAVA_TOOL_OPTIONS}` on the `java` command line loads the agent twice: remove that expansion, since the JVM already reads the variable.
